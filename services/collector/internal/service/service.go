@@ -860,6 +860,10 @@ type inboxParams struct {
 	Path           string  `json:"path"`
 	DeclaredSource *string `json:"declared_source"`
 	AsOf           *string `json:"as_of"`
+	// Overrides：列名 → 序列 ID 的人工纠正。
+	// 列名自动映射命中率有限（同义词、缩写、双语表头），
+	// 没有覆盖机制时用户只能改源文件重传。
+	Overrides map[string]string `json:"overrides"`
 }
 
 func (s *Service) handleInboxIngest(_ *string, raw json.RawMessage) (any, *rpc.Error) {
@@ -893,6 +897,7 @@ func (s *Service) handleInboxIngest(_ *string, raw json.RawMessage) (any, *rpc.E
 		DeclaredSource:  declared,
 		IntermediateDir: intermediateDir(dataHome),
 		RejectedDir:     filepath.Join(inboxDir(workspace, dataHome), "rejected"),
+		Overrides:       p.Overrides,
 		Now:             time.Now(),
 	}
 	if p.AsOf != nil {

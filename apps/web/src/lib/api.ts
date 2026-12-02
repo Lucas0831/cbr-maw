@@ -312,3 +312,54 @@ export async function addReview(
 export function caseFileUrl(runId: string): string {
   return `/api/investigations/${encodeURIComponent(runId)}/case-file`;
 }
+
+export interface UploadMapping {
+  file: string;
+  series_id: string;
+  rows: number;
+  release_time_rule: string;
+  mapping_basis?: string;
+}
+
+export interface UploadPreview {
+  ok: boolean;
+  upload_id?: string;
+  file_name?: string;
+  accepted?: UploadMapping[];
+  rejected?: Array<{ file?: string; reason: string }>;
+  error?: string;
+}
+
+export async function previewUpload(file: File, asOf?: string): Promise<UploadPreview> {
+  const fd = new FormData();
+  fd.append('file', file);
+  const q = asOf ? `?as_of=${encodeURIComponent(asOf)}` : '';
+  const r = await fetch(`/api/upload/preview${q}`, { method: 'POST', body: fd });
+  return r.json();
+}
+
+export async function commitUpload(payload: {
+  upload_id: string;
+  overrides?: Record<string, string>;
+  as_of?: string;
+}): Promise<{ ok: boolean; persisted?: Array<{ series_id: string; db_rows: number }>; failures?: Array<{ series_id: string; reason: string }>; rows?: number; error?: string }> {
+  const r = await fetch('/api/upload/commit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return r.json();
+}
+
+export interface SeriesMeta {
+  series_id: string;
+  name?: string;
+  unit?: string;
+  frequency?: string;
+}
+
+export async function fetchSeriesCatalog(): Promise<SeriesMeta[]> {
+  const r = await fetch('/api/series/catalog');
+  const data = (await r.json()) as { series: SeriesMeta[] };
+  return data.series ?? [];
+}

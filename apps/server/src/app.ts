@@ -843,6 +843,113 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     return c.json({ entries: entries.slice(-100).reverse(), stats: computeLedgerStats(entries) });
   });
 
+  // ---- 上传映射向导 -------------------------------------------------------
+  // 两段式：先 preview（只清洗，不落库），让用户确认/纠正列名映射，再 commit。
+  // 自动映射对同义词、缩写、双语表头的命中率有限；没有纠正机制时
+  // 用户只能改源文件重传。
+  const uploadCache = new Map<string, string>();
+
+  app.post('/api/upload/preview', async (c) => {
+    const formData = await c.req.formData();
+    const file = formData.get('file');
+    if (!file || !(file instanceof File)) return c.json({ error: '未检测到上传文件' }, 400);
+    const buf = Buffer.from(await file.arrayBuffer());
+    const inboxDir = path.join(dataHome, 'inbox');
+    fs.mkdirSync(inboxDir, { recursive: true });
+    const savedPath = path.join(inboxDir, `${Date.now()}_${file.name}`);
+    fs.writeFileSync(savedPath, buf);
+    try {
+      const res = await collector.request<{
+        accepted?: Array<{
+          file: string;
+          series_id: string;
+          rows: number;
+          release_time_rule: string;
+          intermediate_path?: string;
+          mapping_basis?: string;
+        }>;
+        rejected?: Array<{ file?: string; reason: string }>;
+      }>('inbox.ingest', { path: savedPath, as_of: c.req.query('as_of') || undefined }, 120000);
+      uploadCache.set(savedPath, file.name);
+      return c.json({
+        ok: true,
+        upload_id: savedPath,
+        file_name: file.name,
+        accepted: res?.accepted ?? [],
+        rejected: res?.rejected ?? [],
+      });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.post('/api/upload/commit', async (c) => {
+    const body = (await c.req.json()) as {
+      upload_id?: string;
+      overrides?: Record<string, string>;
+      as_of?: string;
+    };
+    if (!body.upload_id || !uploadCache.has(body.upload_id)) {
+      return c.json({ ok: false, error: '上传会话已失效，请重新选择文件' }, 400);
+    }
+    try {
+      // 带纠正映射重新清洗，再逐个中间文件落库。
+      const res = await collector.request<{
+        batch_id?: string;
+        accepted?: Array<{ series_id: string; rows: number; intermediate_path?: string }>;
+        rejected?: Array<{ reason: string }>;
+      }>(
+        'inbox.ingest',
+        { path: body.upload_id, as_of: body.as_of, overrides: body.overrides ?? {} },
+        180000,
+      );
+
+      const persisted: Array<{ series_id: string; db_rows: number }> = [];
+      const failures: Array<{ series_id: string; reason: string }> = [];
+      for (const item of res?.accepted ?? []) {
+        if (!item.intermediate_path) {
+          failures.push({ series_id: item.series_id, reason: '未返回中间文件路径' });
+          continue;
+        }
+        try {
+          const out = await pipeline.ingestFile({
+            source: `upload:${uploadCache.get(body.upload_id)}`,
+            filePath: item.intermediate_path,
+            idempotencyKey: `commit_${res?.batch_id ?? Date.now()}_${item.series_id}`,
+            timeoutMs: 180000,
+          });
+          persisted.push({ series_id: item.series_id, db_rows: out.rows });
+        } catch (err) {
+          failures.push({ series_id: item.series_id, reason: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      uploadCache.delete(body.upload_id);
+      return c.json({
+        ok: persisted.length > 0,
+        persisted,
+        failures,
+        rejected: res?.rejected ?? [],
+        rows: persisted.reduce((s, p) => s + p.db_rows, 0),
+      });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  /** 已知序列清单，供映射向导的下拉框使用。 */
+  app.get('/api/series/catalog', async (c) => {
+    try {
+      const res = await kernel.request<{ columns?: string[]; rows?: unknown[][] }>('db.query', {
+        view: 'series_catalog',
+        as_of: '9999-12-31',
+        limit: 500,
+      });
+      return c.json({ series: zipRows(res?.columns, res?.rows) });
+    } catch (err) {
+      return c.json({ series: [], error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   // ---- 告警配置 -----------------------------------------------------------
   app.get('/api/notify/config', (c) => c.json(notifyConfig));
 

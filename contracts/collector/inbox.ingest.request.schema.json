@@ -42,6 +42,13 @@
             "null"
           ],
           "description": "时点（ISO 8601 或 YYYY-MM-DD）"
+        },
+        "overrides": {
+          "type": "object",
+          "description": "列名 → 序列 ID 的人工纠正映射；用于修正自动映射失败的列。",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "required": [

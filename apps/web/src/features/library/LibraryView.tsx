@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FileUp, RefreshCw, Search } from 'lucide-react';
-import { uploadDroppedFile } from '../../lib/api';
+import { UploadWizard } from './UploadWizard';
+import { useAppStore } from '../../store/useAppStore';
 
 const STATE_BADGE: Record<string, { label: string; cls: string }> = {
   reachable: { label: '已获取', cls: 'border-[var(--ok-border)] bg-[var(--ok-tint)] text-[var(--ok-ink)]' },
@@ -13,6 +14,7 @@ const STATE_BADGE: Record<string, { label: string; cls: string }> = {
 };
 
 export const LibraryView: React.FC = () => {
+  const asOf = useAppStore((st) => st.asOf);
   const [tab, setTab] = useState<'sources' | 'inbox' | 'memory'>('sources');
   const [memQuery, setMemQuery] = useState('跨境金融风险');
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
@@ -106,25 +108,20 @@ export const LibraryView: React.FC = () => {
         )}
 
         {tab === 'inbox' && (
-          <div className="surface-card flex flex-col items-center justify-center border-dashed p-12 text-center">
-            <FileUp className="h-8 w-8 text-[var(--text-tertiary)]" strokeWidth={1.5} />
-            <p className="mt-3 text-xs font-medium text-[var(--text-primary)]">
-              选择或拖拽本地 Excel / CSV / PDF / 文本资料
-            </p>
-            <p className="mt-1 text-xs text-[var(--text-tertiary)]">
-              表格将自动执行 4 条清洗铁律并对齐时点；文本资料将切分索引至知识记忆库。
-            </p>
-            <input
-              type="file"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                const res = await uploadDroppedFile(f);
-                setUploadMsg(res.summary ?? '处理完成');
+          <div className="space-y-3">
+            <UploadWizard
+              asOf={asOf}
+              onDone={(rows) => {
+                setUploadMsg(`已入库 ${rows} 行观测`);
+                void refetchSources();
+                void refetchMemory();
               }}
-              className="mt-4 text-xs text-[var(--text-secondary)]"
             />
-            {uploadMsg && <p className="mt-3 text-xs text-[var(--ok-ink)]">{uploadMsg}</p>}
+            {uploadMsg && <p className="text-xs text-[var(--ok-ink)]">{uploadMsg}</p>}
+            <p className="text-[10px] leading-relaxed text-[var(--text-tertiary)]">
+              表格会先预览列映射再入库；文本/PDF 会切分索引至知识记忆库，可在研判追问中引用。
+              入库后的序列会实时进入 CFSI 与各工具的计算范围。
+            </p>
           </div>
         )}
 
