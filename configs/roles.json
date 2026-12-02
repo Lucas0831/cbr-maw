@@ -24,6 +24,7 @@
       "tool_permissions": [
         "risk_measure",
         "systemic_risk",
+        "dimension_dispersion",
         "capital_flow",
         "scenario",
         "forecast",
@@ -99,6 +100,7 @@
       "tool_permissions": [
         "risk_measure",
         "systemic_risk",
+        "capital_linkage",
         "capital_flow",
         "scenario",
         "forecast",
@@ -174,6 +176,7 @@
       "tool_permissions": [
         "risk_measure",
         "funding_cost",
+        "capital_flow",
         "scenario",
         "forecast",
         "knowledge_search"
@@ -246,6 +249,7 @@
       "tool_permissions": [
         "risk_measure",
         "funding_cost",
+        "capital_flow",
         "scenario",
         "forecast",
         "knowledge_search"
@@ -310,11 +314,11 @@
     "max_latency_ms_per_agent": 240000,
     "max_wall_clock_ms": 900000,
     "max_delegations": 3,
-    "numeric_tolerance_abs": 0.000001,
+    "numeric_tolerance_abs": 1e-06,
     "numeric_tolerance_rel": 0.001,
     "cost_per_tool_call": 0.001,
     "cost_per_1k_tokens": 0.001,
-    "cost_per_latency_ms": 0.00001,
+    "cost_per_latency_ms": 1e-05,
     "coordination_weight_mu": 0.1,
     "max_limitations": 8
   }

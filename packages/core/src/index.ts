@@ -6,6 +6,7 @@ export * from './agents/gate/permission-gate.js';
 export * from './agents/orchestrator.js';
 export * from './agents/chat.js';
 export * from './ingest/file-drop.js';
+export * from './ingest/pipeline.js';
 export * from './export/brief.js';
 export * from './experiments/runner.js';
 export * from './multimodal/adapter.js';

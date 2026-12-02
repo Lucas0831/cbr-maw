@@ -100,7 +100,7 @@
     {
       "id": "em_ah_premium",
       "kind": "http_json",
-      "enabled": true,
+      "enabled": false,
       "series": [
         "crossborder.flows.ah_premium"
       ],
@@ -138,8 +138,8 @@
       "tier": "t1Public",
       "access_mode": "publicHttp",
       "authorization_status": "notRequired",
-      "endpoint_status": "known",
-      "notes": ""
+      "endpoint_status": "notApplicable",
+      "notes": "东财 push2his 在当前网络不可达；保留配置以便网络恢复后启用。"
     },
     {
       "id": "em_sp500",
@@ -485,6 +485,461 @@
       "endpoint_status": "known",
       "notes": "备源：em_sp500 不可用时自动接替",
       "backup_for": "em_sp500"
+    },
+    {
+      "id": "em_cgb_10y",
+      "kind": "http_json",
+      "enabled": true,
+      "series": [
+        "market.cn_bond.cgb_10y"
+      ],
+      "interval_seconds": 3600,
+      "release_lag_days": 0,
+      "publish_hour": 18,
+      "publish_minute": 0,
+      "tz_offset": "+08:00",
+      "params": {
+        "url": "https://datacenter-web.eastmoney.com/api/data/v1/get",
+        "query": {
+          "reportName": "RPTA_WEB_TREASURYYIELD",
+          "columns": "ALL",
+          "pageSize": "500",
+          "pageNumber": "1",
+          "sortColumns": "SOLAR_DATE",
+          "sortTypes": "-1"
+        },
+        "rows_path": "result.data",
+        "date_field": "SOLAR_DATE",
+        "value_field": "EMM00166466",
+        "unit": "%",
+        "source": "eastmoney/treasury",
+        "headers": {
+          "Referer": "https://data.eastmoney.com/"
+        },
+        "release_lag_days": 0,
+        "publish_hour": 18,
+        "tz_offset": "+08:00"
+      },
+      "subject": "",
+      "source_name": "eastmoney/treasury",
+      "tier": "t1Public",
+      "access_mode": "publicHttp",
+      "authorization_status": "notRequired",
+      "endpoint_status": "toVerify",
+      "notes": "10年期中国国债收益率；东财数据中心分页 500"
+    },
+    {
+      "id": "em_cgb_2y",
+      "kind": "http_json",
+      "enabled": true,
+      "series": [
+        "market.cn_bond.cgb_2y"
+      ],
+      "interval_seconds": 3600,
+      "release_lag_days": 0,
+      "publish_hour": 18,
+      "publish_minute": 0,
+      "tz_offset": "+08:00",
+      "params": {
+        "url": "https://datacenter-web.eastmoney.com/api/data/v1/get",
+        "query": {
+          "reportName": "RPTA_WEB_TREASURYYIELD",
+          "columns": "ALL",
+          "pageSize": "500",
+          "pageNumber": "1",
+          "sortColumns": "SOLAR_DATE",
+          "sortTypes": "-1"
+        },
+        "rows_path": "result.data",
+        "date_field": "SOLAR_DATE",
+        "value_field": "EMM00588704",
+        "unit": "%",
+        "source": "eastmoney/treasury",
+        "headers": {
+          "Referer": "https://data.eastmoney.com/"
+        },
+        "release_lag_days": 0,
+        "publish_hour": 18,
+        "tz_offset": "+08:00"
+      },
+      "subject": "",
+      "source_name": "eastmoney/treasury",
+      "tier": "t1Public",
+      "access_mode": "publicHttp",
+      "authorization_status": "notRequired",
+      "endpoint_status": "toVerify",
+      "notes": ""
+    },
+    {
+      "id": "em_us10y",
+      "kind": "http_json",
+      "enabled": true,
+      "series": [
+        "market.global.us10y"
+      ],
+      "interval_seconds": 3600,
+      "release_lag_days": 1,
+      "publish_hour": 9,
+      "publish_minute": 0,
+      "tz_offset": "+08:00",
+      "params": {
+        "url": "https://datacenter-web.eastmoney.com/api/data/v1/get",
+        "query": {
+          "reportName": "RPTA_WEB_TREASURYYIELD",
+          "columns": "ALL",
+          "pageSize": "500",
+          "pageNumber": "1",
+          "sortColumns": "SOLAR_DATE",
+          "sortTypes": "-1"
+        },
+        "rows_path": "result.data",
+        "date_field": "SOLAR_DATE",
+        "value_field": "EMG00001310",
+        "unit": "%",
+        "source": "eastmoney/treasury",
+        "headers": {
+          "Referer": "https://data.eastmoney.com/"
+        },
+        "release_lag_days": 1,
+        "publish_hour": 9,
+        "tz_offset": "+08:00"
+      },
+      "subject": "",
+      "source_name": "eastmoney/treasury",
+      "tier": "t1Public",
+      "access_mode": "publicHttp",
+      "authorization_status": "notRequired",
+      "endpoint_status": "toVerify",
+      "notes": ""
+    },
+    {
+      "id": "em_cpi",
+      "kind": "http_json",
+      "enabled": true,
+      "series": [
+        "macro.cpi.yoy"
+      ],
+      "interval_seconds": 86400,
+      "release_lag_days": 10,
+      "publish_hour": 9,
+      "publish_minute": 0,
+      "tz_offset": "+08:00",
+      "params": {
+        "url": "https://datacenter-web.eastmoney.com/api/data/v1/get",
+        "query": {
+          "reportName": "RPT_ECONOMY_CPI",
+          "columns": "ALL",
+          "pageSize": "500",
+          "pageNumber": "1",
+          "sortColumns": "REPORT_DATE",
+          "sortTypes": "-1"
+        },
+        "rows_path": "result.data",
+        "date_field": "REPORT_DATE",
+        "value_field": "NATIONAL_SAME",
+        "unit": "%",
+        "source": "eastmoney/macro",
+        "headers": {
+          "Referer": "https://data.eastmoney.com/"
+        },
+        "release_lag_days": 10,
+        "publish_hour": 9,
+        "tz_offset": "+08:00"
+      },
+      "subject": "",
+      "source_name": "eastmoney/macro",
+      "tier": "t1Public",
+      "access_mode": "publicHttp",
+      "authorization_status": "notRequired",
+      "endpoint_status": "toVerify",
+      "notes": ""
+    },
+    {
+      "id": "em_pmi",
+      "kind": "http_json",
+      "enabled": true,
+      "series": [
+        "macro.pmi.manufacturing"
+      ],
+      "interval_seconds": 86400,
+      "release_lag_days": 1,
+      "publish_hour": 9,
+      "publish_minute": 0,
+      "tz_offset": "+08:00",
+      "params": {
+        "url": "https://datacenter-web.eastmoney.com/api/data/v1/get",
+        "query": {
+          "reportName": "RPT_ECONOMY_PMI",
+          "columns": "ALL",
+          "pageSize": "500",
+          "pageNumber": "1",
+          "sortColumns": "REPORT_DATE",
+          "sortTypes": "-1"
+        },
+        "rows_path": "result.data",
+        "date_field": "REPORT_DATE",
+        "value_field": "MAKE_INDEX",
+        "unit": "点",
+        "source": "eastmoney/macro",
+        "headers": {
+          "Referer": "https://data.eastmoney.com/"
+        },
+        "release_lag_days": 1,
+        "publish_hour": 9,
+        "tz_offset": "+08:00"
+      },
+      "subject": "",
+      "source_name": "eastmoney/macro",
+      "tier": "t1Public",
+      "access_mode": "publicHttp",
+      "authorization_status": "notRequired",
+      "endpoint_status": "toVerify",
+      "notes": ""
+    },
+    {
+      "id": "em_shibor_1w",
+      "kind": "http_json",
+      "enabled": true,
+      "series": [
+        "market.cn_bond.repo_7d"
+      ],
+      "interval_seconds": 3600,
+      "release_lag_days": 0,
+      "publish_hour": 18,
+      "publish_minute": 0,
+      "tz_offset": "+08:00",
+      "params": {
+        "url": "https://datacenter-web.eastmoney.com/api/data/v1/get",
+        "query": {
+          "reportName": "RPT_IMP_INTRESTRATEN",
+          "columns": "ALL",
+          "pageSize": "500",
+          "pageNumber": "1",
+          "sortColumns": "REPORT_DATE",
+          "sortTypes": "-1",
+          "filter": "(MARKET=\"上海银行同业拆借市场\")(REPORT_PERIOD=\"1周(1W)\")"
+        },
+        "rows_path": "result.data",
+        "date_field": "REPORT_DATE",
+        "value_field": "IR_RATE",
+        "unit": "%",
+        "source": "eastmoney/shibor",
+        "headers": {
+          "Referer": "https://data.eastmoney.com/"
+        },
+        "release_lag_days": 0,
+        "publish_hour": 18,
+        "tz_offset": "+08:00"
+      },
+      "subject": "",
+      "source_name": "eastmoney/shibor",
+      "tier": "t1Public",
+      "access_mode": "publicHttp",
+      "authorization_status": "notRequired",
+      "endpoint_status": "toVerify",
+      "notes": "用 Shibor 1W 作为银行间 7 天资金利率的公开替代口径（原 repo_7d 无公开端点）"
+    },
+    {
+      "id": "tencent_ah_premium",
+      "kind": "http_json",
+      "enabled": false,
+      "series": [
+        "crossborder.flows.ah_premium"
+      ],
+      "interval_seconds": 3600,
+      "release_lag_days": 0,
+      "publish_hour": 18,
+      "publish_minute": 0,
+      "tz_offset": "+08:00",
+      "params": {
+        "unit": "点",
+        "source": "tencent/fqkline",
+        "release_lag_days": 0,
+        "publish_hour": 18,
+        "tz_offset": "+08:00",
+        "url": "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
+        "query": {
+          "param": "hkHSAHP,day,,,640,qfq"
+        },
+        "rows_path": [
+          "data",
+          "hkHSAHP",
+          "day"
+        ],
+        "row_split": ",",
+        "date_field": 0,
+        "value_field": 2,
+        "headers": {
+          "Referer": "https://gu.qq.com/"
+        }
+      },
+      "subject": "",
+      "source_name": "tencent/fqkline",
+      "tier": "t1Public",
+      "access_mode": "publicHttp",
+      "authorization_status": "notRequired",
+      "endpoint_status": "notApplicable",
+      "notes": "AH 溢价指数：东财 push2his 在当前网络不可达，腾讯 hkHSAHP 返回空数组（上游停更）。该序列仅支持「用户拖拽上传」补齐，不提供实时采集。"
+    },
+    {
+      "id": "tencent_hsi",
+      "kind": "http_json",
+      "enabled": true,
+      "series": [],
+      "interval_seconds": 3600,
+      "release_lag_days": 0,
+      "publish_hour": 18,
+      "publish_minute": 0,
+      "tz_offset": "+08:00",
+      "params": {
+        "unit": "点",
+        "source": "tencent/fqkline",
+        "release_lag_days": 0,
+        "publish_hour": 18,
+        "tz_offset": "+08:00",
+        "url": "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
+        "query": {
+          "param": "hkHSI,day,,,640,qfq"
+        },
+        "rows_path": [
+          "data",
+          "hkHSI",
+          "day"
+        ],
+        "row_split": ",",
+        "date_field": 0,
+        "value_field": 2,
+        "headers": {
+          "Referer": "https://gu.qq.com/"
+        }
+      },
+      "subject": "",
+      "source_name": "tencent/fqkline",
+      "tier": "t1Public",
+      "access_mode": "publicHttp",
+      "authorization_status": "notRequired",
+      "endpoint_status": "verified",
+      "notes": "恒生指数（外溢渠道观测，未映射为压力序列）"
+    },
+    {
+      "id": "cboe_vix_csv",
+      "kind": "http_csv",
+      "enabled": true,
+      "series": [
+        "market.global.vix"
+      ],
+      "interval_seconds": 86400,
+      "release_lag_days": 1,
+      "publish_hour": 9,
+      "publish_minute": 0,
+      "tz_offset": "+08:00",
+      "params": {
+        "unit": "点",
+        "source": "cboe/vix",
+        "release_lag_days": 1,
+        "publish_hour": 9,
+        "tz_offset": "+08:00",
+        "url": "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
+        "date_column": "DATE",
+        "value_column": "CLOSE",
+        "date_format": "01/02/2006",
+        "headers": {
+          "Referer": "https://www.cboe.com/"
+        }
+      },
+      "subject": "",
+      "source_name": "cboe/vix",
+      "tier": "t1Public",
+      "access_mode": "publicHttp",
+      "authorization_status": "notRequired",
+      "endpoint_status": "verified",
+      "notes": "CBOE 官方历史 CSV；全量回溯至 1990"
+    },
+    {
+      "id": "em_northbound_sh",
+      "kind": "http_json",
+      "enabled": false,
+      "series": [
+        "crossborder.flows.northbound_net"
+      ],
+      "interval_seconds": 86400,
+      "release_lag_days": 0,
+      "publish_hour": 18,
+      "publish_minute": 0,
+      "tz_offset": "+08:00",
+      "params": {
+        "unit": "亿元",
+        "source": "eastmoney/mutual",
+        "release_lag_days": 0,
+        "publish_hour": 18,
+        "tz_offset": "+08:00",
+        "headers": {
+          "Referer": "https://data.eastmoney.com/"
+        },
+        "url": "https://datacenter-web.eastmoney.com/api/data/v1/get",
+        "query": {
+          "reportName": "RPT_MUTUAL_DEAL_HISTORY",
+          "columns": "ALL",
+          "pageSize": "500",
+          "pageNumber": "1",
+          "sortColumns": "TRADE_DATE",
+          "sortTypes": "-1",
+          "filter": "(MUTUAL_TYPE=\"001\")"
+        },
+        "rows_path": "result.data",
+        "date_field": "TRADE_DATE",
+        "value_field": "NET_DEAL_AMT"
+      },
+      "subject": "",
+      "source_name": "eastmoney/mutual",
+      "tier": "t1Public",
+      "access_mode": "publicHttp",
+      "authorization_status": "notRequired",
+      "endpoint_status": "unitMismatch",
+      "notes": "东财 RPT_MUTUAL_DEAL_HISTORY 的 NET_DEAL_AMT 与工作区 crossborder.flows.*_net（单位：亿元）口径不一致，比值不稳定，直接接入会污染序列。需先标定换算规则或改用原数据源；暂仅支持上传补齐。另：沪股通(001)自 2024-08-16 起官方停止日频披露。"
+    },
+    {
+      "id": "em_northbound_sz",
+      "kind": "http_json",
+      "enabled": false,
+      "series": [
+        "crossborder.flows.southbound_net"
+      ],
+      "interval_seconds": 86400,
+      "release_lag_days": 0,
+      "publish_hour": 18,
+      "publish_minute": 0,
+      "tz_offset": "+08:00",
+      "params": {
+        "unit": "亿元",
+        "source": "eastmoney/mutual",
+        "release_lag_days": 0,
+        "publish_hour": 18,
+        "tz_offset": "+08:00",
+        "headers": {
+          "Referer": "https://data.eastmoney.com/"
+        },
+        "url": "https://datacenter-web.eastmoney.com/api/data/v1/get",
+        "query": {
+          "reportName": "RPT_MUTUAL_DEAL_HISTORY",
+          "columns": "ALL",
+          "pageSize": "500",
+          "pageNumber": "1",
+          "sortColumns": "TRADE_DATE",
+          "sortTypes": "-1",
+          "filter": "(MUTUAL_TYPE=\"002\")"
+        },
+        "rows_path": "result.data",
+        "date_field": "TRADE_DATE",
+        "value_field": "NET_DEAL_AMT"
+      },
+      "subject": "",
+      "source_name": "eastmoney/mutual",
+      "tier": "t1Public",
+      "access_mode": "publicHttp",
+      "authorization_status": "notRequired",
+      "endpoint_status": "unitMismatch",
+      "notes": "东财 RPT_MUTUAL_DEAL_HISTORY 的 NET_DEAL_AMT 与工作区 crossborder.flows.*_net（单位：亿元）口径不一致，比值不稳定，直接接入会污染序列。需先标定换算规则或改用原数据源；暂仅支持上传补齐。另：沪股通(001)自 2024-08-16 起官方停止日频披露。"
     }
   ]
 }

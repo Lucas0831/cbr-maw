@@ -69,6 +69,10 @@ type Accepted struct {
 	Evidence        *evidence.FileEvidence `json:"evidence"`
 	// MappingBasis 说明该 series_id 是精确命中 / 列名命中 / 文件名命中 / 自定义。
 	MappingBasis string `json:"mapping_basis,omitempty"`
+	// IntermediatePath 是本次产出的规范化 NDJSON 中间文件路径。
+	// 必须对外暴露：调用方（TS 编排层）需据此调用 kernel 的 pit.ingest 落库，
+	// 否则 inbox.ingest 只写文件不入库，上传的数据永远不会进入工作区。
+	IntermediatePath string `json:"intermediate_path,omitempty"`
 
 	writtenPath string
 }

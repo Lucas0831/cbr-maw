@@ -416,7 +416,7 @@ func (s *Service) handleSourcesHealth(_ *string, _ json.RawMessage) (any, *rpc.E
 		h, ok := s.health[src.ID]
 		if !ok {
 			reason := "尚未探测/抓取"
-			h = &sourceHealth{State: string(sources.StateUnreachable), FailureReason: &reason}
+			h = &sourceHealth{State: string(sources.StateUnknown), FailureReason: &reason}
 		}
 		threshold := s.ledger.Defaults.StaleThresholdDays
 		if srcIsMonthly(src) {

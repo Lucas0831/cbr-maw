@@ -107,6 +107,7 @@ export class InvestigationOrchestrator {
     this.emit(onEvent, runId, 'MI', 'stage_start', `锁定分析时点 ${asOf.slice(0, 10)}，计算共同风险基础信号`);
     let cfsiValue: number | null = null;
     let cfsiPercentile: number | null = null;
+    let cfsiLevel: RiskLevel | null = null;
     let horizonProbs: { h5: number | null; h10: number | null; h20: number | null } = {
       h5: null,
       h10: null,
@@ -116,11 +117,21 @@ export class InvestigationOrchestrator {
     try {
       const cfsiRes = await this.deps.kernel.request<{
         cfsi?: number;
-        percentile?: number;
+        level?: string;
+        tau?: number;
         limitations?: string[];
       }>('cfsi.compute', { as_of: asOf });
-      if (typeof cfsiRes?.cfsi === 'number') cfsiValue = cfsiRes.cfsi;
-      if (typeof cfsiRes?.percentile === 'number') cfsiPercentile = cfsiRes.percentile;
+      if (typeof cfsiRes?.cfsi === 'number') {
+        cfsiValue = cfsiRes.cfsi;
+        // kernel 的 cfsi 是训练期经验 CDF 映射的压力分位（0–100），
+        // 契约字段 cfsi_percentile 语义为 0–1 分位，故除以 100。
+        cfsiPercentile = Number((cfsiRes.cfsi / 100).toFixed(4));
+      }
+      // 定级以 kernel 的训练期分位带（q75 / τ=q90 / q99）为唯一真源，
+      // 不在 TS 侧二次发明阈值（曾与 kernel 的 level 冲突）。
+      if (cfsiRes?.level === 'low' || cfsiRes?.level === 'medium' || cfsiRes?.level === 'high' || cfsiRes?.level === 'critical') {
+        cfsiLevel = cfsiRes.level;
+      }
       if (Array.isArray(cfsiRes?.limitations)) {
         for (const l of cfsiRes.limitations) {
           if (!limitations.includes(l)) limitations.push(l);
@@ -134,15 +145,9 @@ export class InvestigationOrchestrator {
       const sigRes = await this.deps.kernel.request<{
         signal_id?: string;
         value?: number;
-        probs?: { h5?: number; h10?: number; h20?: number };
+        level?: string;
+        limitations?: string[];
       }>('signal.compute', { as_of: asOf });
-      if (sigRes?.probs) {
-        horizonProbs = {
-          h5: sigRes.probs.h5 ?? null,
-          h10: sigRes.probs.h10 ?? null,
-          h20: sigRes.probs.h20 ?? null,
-        };
-      }
       if (typeof sigRes?.value === 'number') {
         const sigEvId = `ev_sig_${runId.slice(-6)}`;
         evidencePool.set(sigEvId, {
@@ -155,8 +160,33 @@ export class InvestigationOrchestrator {
           title: '共同多模态风险基础信号',
         });
       }
+      // 5/10/20 日期限概率由 forecast 工具给出（signal.compute 只返回单一 value）。
+      // 三档必须齐全；任一档失败如实置 null，不复制其它期限的值。
+      const horizons: Array<[5 | 10 | 20, 'h5' | 'h10' | 'h20']> = [
+        [5, 'h5'],
+        [10, 'h10'],
+        [20, 'h20'],
+      ];
+      for (const [horizon, key] of horizons) {
+        try {
+          const fc = await this.deps.kernel.request<{ evidence?: EvidenceItem & { data?: { probability?: number } } }>(
+            'tools.invoke',
+            {
+              tool: 'forecast',
+              params: { as_of: asOf, horizon, include_drivers: true },
+              idempotency_key: `${runId}_forecast_${horizon}`,
+            },
+          );
+          const prob = fc?.evidence?.data?.probability;
+          if (typeof prob === 'number') {
+            horizonProbs[key] = Number(prob.toFixed(4));
+          }
+        } catch {
+          // 单档失败不影响其它档；保持 null 以如实反映缺失
+        }
+      }
     } catch {
-      // signal optional
+      limitations.push('共同风险信号未能计算，5/10/20 日期限概率缺失。');
     }
 
     this.emit(onEvent, runId, 'MI', 'stage_end', '共同风险基础信号与时点过滤就绪', undefined, {
@@ -193,11 +223,18 @@ export class InvestigationOrchestrator {
       let toolCallsCount = 0;
 
       if (!flags.weak_evidence) {
-        const toolsToRun = role === 'regulator'
-          ? ['risk_measure', 'systemic_risk', 'dimension_dispersion', 'knowledge_search']
-          : role === 'investor'
-            ? ['risk_measure', 'systemic_risk', 'capital_linkage', 'knowledge_search']
-            : ['risk_measure', 'funding_cost', 'capital_flow', 'knowledge_search'];
+        // 可用工具集从 roles.json 的 tool_permissions 推导（权限单一真源），
+        // 再按角色侧重排序取前 4 个。硬编码工具名会导致必然的越权拦截。
+        const preferred: Record<string, string[]> = {
+          regulator: ['risk_measure', 'systemic_risk', 'dimension_dispersion', 'capital_flow', 'scenario', 'forecast'],
+          institution: ['risk_measure', 'funding_cost', 'capital_flow', 'scenario', 'forecast'],
+          investor: ['risk_measure', 'systemic_risk', 'capital_linkage', 'capital_flow', 'scenario', 'forecast'],
+        };
+        const permitted = new Set(policy.tool_permissions ?? []);
+        const toolsToRun = (preferred[role] ?? [])
+          .filter((t) => permitted.has(t))
+          .slice(0, 4)
+          .concat(permitted.has('knowledge_search') ? ['knowledge_search'] : []);
 
         for (const toolName of toolsToRun) {
           const perm = this.gate.canInvokeTool(mode === 'single' ? 'single' : role, toolName);
@@ -212,7 +249,7 @@ export class InvestigationOrchestrator {
               ? { query: `跨境金融风险 ${policy.display_name}`, top_k: 3, as_of: asOf }
               : { as_of: asOf };
             const inv = await this.deps.kernel.request<{
-              evidence?: EvidenceItem;
+              evidence?: Omit<EvidenceItem, 'kind'>;
               hits?: Array<{ chunk_id: string; text: string; title?: string; source_id?: string; published_at?: string; locator?: string }>;
             }>('tools.invoke', {
               tool: toolName,
@@ -221,8 +258,11 @@ export class InvestigationOrchestrator {
             });
             toolCallsCount++;
             if (inv?.evidence) {
-              evidencePool.set(inv.evidence.evidence_id, inv.evidence);
-              roleEvidence.push(inv.evidence);
+              // 内核的 tools.invoke 证据不含 kind（契约里由编排层赋予语义），
+              // 缺失会让 `e.kind === 'tool'` 判断失败，进而误判“无定量支撑”。
+              const item: EvidenceItem = { ...inv.evidence, kind: 'tool' };
+              evidencePool.set(item.evidence_id, item);
+              roleEvidence.push(item);
             } else if (Array.isArray(inv?.hits)) {
               for (const h of inv.hits) {
                 const kbId = h.chunk_id || `ev_kb_${crypto.randomBytes(3).toString('hex')}`;
@@ -426,7 +466,8 @@ export class InvestigationOrchestrator {
 
     // 6. R5 交付核验、FR-05 定量封顶与 FR-11 行动映射损失
     const quantVerified = [...evidencePool.values()].some((e) => e.kind === 'tool' && typeof e.value === 'number');
-    let overallLevel = deriveRiskLevel(cfsiPercentile);
+    // 定级真源：kernel 的训练期分位带 level；kernel 不可用时才回退到分位映射。
+    let overallLevel: RiskLevel = cfsiLevel ?? deriveRiskLevel(cfsiPercentile);
     let confidence = quantVerified ? 0.82 : 0.42;
 
     if (!quantVerified) {

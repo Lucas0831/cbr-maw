@@ -9,6 +9,7 @@ const STATE_BADGE: Record<string, { label: string; cls: string }> = {
   need_login: { label: '需登录', cls: 'border-[var(--warn-border)] bg-[var(--warn-tint)] text-[var(--warn-ink)]' },
   restricted: { label: '访问受限', cls: 'border-[var(--danger-border)] bg-[var(--danger-tint)] text-[var(--danger-ink)]' },
   unreachable: { label: '不可达', cls: 'border-[var(--danger-border)] bg-[var(--danger-tint)] text-[var(--danger-ink)]' },
+  unknown: { label: '未探测', cls: 'border-[var(--border-default)] bg-[var(--surface-inset)] text-[var(--text-tertiary)]' },
 };
 
 export const LibraryView: React.FC = () => {

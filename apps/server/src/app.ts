@@ -10,6 +10,7 @@ import {
   type InitStatus,
 } from '@cbr-maw/contracts';
 import {
+  DataPipeline,
   FileSecretStore,
   InvestigationOrchestrator,
   JevJudgeClient,
@@ -93,6 +94,7 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     dataHome,
   });
   const chatAgent = new ScholarChatAgent(router);
+  const pipeline = new DataPipeline({ kernel, collector, dataHome, repoRoot });
 
   const app = new Hono();
   app.use('/api/*', cors());
@@ -161,12 +163,10 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     const obsPath = path.join(repoRoot, 'data/campaigns', id, 'obs.jsonl');
     if (!fs.existsSync(obsPath)) return c.json({ ok: false, error: '未找到该历史危机档案' }, 404);
     try {
-      await kernel.request('pit.ingest', {
-        source: 'campaign-pack',
-        path: obsPath,
-        idempotency_key: `campaign_${id}`,
-      }, 60000);
-      return c.json({ ok: true, campaign_id: id });
+      // 档案包内含派生序列（cgb_index / term_spread / cnh_cny_gap / cn_us_spread），
+      // 内核拒绝直接写入，必须由 DataPipeline 剔除后落库。
+      const outcome = await pipeline.activateCampaign(id);
+      return c.json({ ok: true, campaign_id: id, ...outcome });
     } catch (err) {
       return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
     }
@@ -271,8 +271,68 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       dataHome,
       collector,
       kernel,
+      asOf: c.req.query('as_of') || undefined,
     });
     return c.json(res);
+  });
+
+  // 实时采集：collector collect.run → 规范化 NDJSON → kernel pit.ingest
+  app.post('/api/collect/run', async (c) => {
+    const body = (await c.req.json()) as { source_id?: string; as_of?: string };
+    if (!body.source_id) return c.json({ ok: false, error: '缺少 source_id' }, 400);
+    try {
+      const outcome = await pipeline.collectAndIngest(body.source_id, body.as_of);
+      return c.json({ ok: true, ...outcome });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  // 批量采集全部启用来源（用于冷启动后的增量刷新）
+  app.post('/api/collect/all', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { as_of?: string };
+    try {
+      const list = await collector.request<{ sources?: Array<{ id: string; enabled?: boolean }> }>(
+        'sources.list',
+        { include_disabled: false },
+      );
+      const ids = (list?.sources ?? []).filter((s) => s.enabled !== false).map((s) => s.id);
+      const results: Array<{ source_id: string; ok: boolean; rows?: number; error?: string }> = [];
+      for (const id of ids) {
+        try {
+          const outcome = await pipeline.collectAndIngest(id, body.as_of);
+          results.push({ source_id: id, ok: true, rows: outcome.rows });
+        } catch (err) {
+          results.push({ source_id: id, ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      return c.json({ ok: true, results });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  // 冷启动：装载内置历史种子（真实历史观测，非 mock），使工具链滚动窗口立刻可用
+  app.post('/api/bootstrap/seed', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { path?: string };
+    const seedPath = body.path ?? path.join(dataHome, 'seed_primary_obs.jsonl');
+    try {
+      const outcome = await pipeline.bootstrapSeed(seedPath);
+      return c.json({ ok: true, ...outcome });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  // 知识库索引：幂等，未建索引时 knowledge_search 会 E_DATA_MISSING
+  app.post('/api/kb/index', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { force?: boolean };
+    try {
+      const res = await pipeline.ensureKbIndex(Boolean(body.force));
+      return c.json({ ok: true, ...res });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
   });
 
   app.get('/api/situation/overview', async (c) => {

@@ -56,6 +56,8 @@ export const SourceStateSchema = z.enum([
   'restricted',
   'unreachable',
   'stale',
+  // 从未探测/抓取过。必须与 unreachable 区分：后者是“探测失败”，前者是“未检测”。
+  'unknown',
 ]);
 export type SourceState = z.infer<typeof SourceStateSchema>;
 

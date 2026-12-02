@@ -176,22 +176,41 @@ export class SidecarSupervisor {
     }
   }
 
-  async shutdown(): Promise<void> {
+  /**
+   * 优雅停止：先发 `shutdown` RPC 让内核退出主循环（DuckDB 在关闭时 checkpoint），
+   * 再等进程真正退出。超时不能太短——大批量 `pit.ingest` 期间 WAL 可能达数十 MB，
+   * checkpoint 需要时间；强行 SIGTERM 会留下不可重放的 WAL（数据丢失）。
+   */
+  async shutdown(timeoutMs = 60000): Promise<void> {
     this.stopHeartbeat();
-    if (!this.proc) return;
+    const proc = this.proc;
+    if (!proc) return;
+    this.proc = null;
+    this.initialized = false;
+
+    const { promise: exited, resolve: onExit } = Promise.withResolvers<void>();
+    if (proc.exitCode !== null || proc.signalCode !== null) onExit();
+    else proc.once('exit', () => onExit());
+
     try {
       await Promise.race([
         this.client?.request('shutdown', {}),
-        new Promise((r) => setTimeout(r, 1500)),
+        new Promise((r) => setTimeout(r, timeoutMs)),
       ]);
     } catch {
-      // ignore
+      // shutdown RPC 失败也要继续等退出
     }
-    if (this.proc) {
-      this.proc.kill('SIGTERM');
-      this.proc = null;
+
+    const finished = await Promise.race([
+      exited.then(() => true),
+      new Promise<boolean>((r) => setTimeout(() => r(false), timeoutMs)),
+    ]);
+
+    if (!finished) {
+      proc.kill('SIGTERM');
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
     }
-    this.initialized = false;
+    this.client = null;
   }
 }
 

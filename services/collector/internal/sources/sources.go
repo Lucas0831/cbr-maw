@@ -423,4 +423,7 @@ const (
 	StateNeedLogin   State = "need_login"
 	StateRestricted  State = "restricted"
 	StateUnreachable State = "unreachable"
+	// StateUnknown 表示该来源从未被探测或抓取过。
+	// 不能用 StateUnreachable 代替：那会让 UI 把“未检测”显示成“不可达”，是虚假状态。
+	StateUnknown State = "unknown"
 )

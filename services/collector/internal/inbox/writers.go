@@ -56,7 +56,8 @@ func writeObservations(memberName, hint string, group observationGroup, dropped 
 			FilePath:       memberName,
 			ReadAt:         opts.Now.Format(time.RFC3339),
 		},
-		writtenPath: written,
+		writtenPath:      written,
+		IntermediatePath: written,
 	}, nil
 }
 
@@ -102,7 +103,8 @@ func writeDocuments(memberName, hint string, docs []parse.Document, fileBytes []
 			FilePath:       memberName,
 			ReadAt:         opts.Now.Format(time.RFC3339),
 		},
-		writtenPath: written,
+		writtenPath:      written,
+		IntermediatePath: written,
 	}, nil
 }
 
