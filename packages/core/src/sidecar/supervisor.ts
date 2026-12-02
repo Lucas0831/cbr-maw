@@ -39,7 +39,7 @@ export class SidecarSupervisor {
   private seq = 0;
   public readonly stderrLogs: string[] = [];
 
-  constructor(private readonly opts: SidecarOptions) {}
+  constructor(private opts: SidecarOptions) {}
 
   get isReady(): boolean {
     return this.proc !== null && this.initialized;
@@ -211,6 +211,26 @@ export class SidecarSupervisor {
       await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
     }
     this.client = null;
+  }
+
+  /**
+   * 切换工作区：内核只在 `initialize` 时接受 workspace，且记忆目录与工作区一一对应
+   * （`<workspace>.memory`），因此必须重启进程而不是热切换。
+   * 用于「教程演示库 ↔ 真实工作区」之间切换。
+   */
+  async switchWorkspace(workspace: string): Promise<void> {
+    if (this.opts.workspace === workspace) {
+      await this.ensureStarted();
+      return;
+    }
+    await this.shutdown();
+    this.opts = { ...this.opts, workspace };
+    this.restartCount = 0;
+    await this.ensureStarted();
+  }
+
+  get workspacePath(): string {
+    return this.opts.workspace;
   }
 }
 

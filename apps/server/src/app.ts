@@ -391,10 +391,41 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   });
 
   app.post('/api/experiments/run', async (c) => {
-    const body = (await c.req.json()) as Parameters<typeof runAblationExperiment>[0];
-    const report = runAblationExperiment(body);
-    experimentStore.set(report.experiment_id, report);
-    return c.json(report);
+    const body = (await c.req.json()) as {
+      preset: 'P1' | 'P2' | 'P3';
+      arms: Array<'single' | 'independent' | 'collaborative'>;
+      weak_evidence: boolean;
+      enable_mi_memory: boolean;
+      lock_models: boolean;
+      dates: string[];
+    };
+    const flagsBase = AblationFlagsSchema.parse({
+      weak_evidence: body.weak_evidence,
+      enable_mi_memory: body.enable_mi_memory,
+      lock_models: body.lock_models,
+    });
+    try {
+      // 真跑 orchestrator：每个 (臂 × 日期) 一次完整研判，指标取自真实决策卡。
+      const report = await runAblationExperiment({
+        config: {
+          preset: body.preset,
+          arms: body.arms,
+          weak_evidence: body.weak_evidence,
+          enable_mi_memory: body.enable_mi_memory,
+          lock_models: body.lock_models,
+          dates: body.dates,
+        },
+        runArm: async (mode, date, weakEvidence) =>
+          orchestrator.run({
+            asOf: date.length > 10 ? date : `${date}T18:00:00+08:00`,
+            flags: { ...flagsBase, mode, weak_evidence: weakEvidence },
+          }),
+      });
+      experimentStore.set(report.experiment_id, report);
+      return c.json(report);
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
   });
 
   app.get('/api/experiments', (c) => {
@@ -539,6 +570,95 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       return c.json({ as_of: asOf, cards: zipRows(raw?.columns, raw?.rows) });
     } catch (err) {
       return c.json({ as_of: asOf, cards: [], error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // ---- 教程演示库（demo）------------------------------------------------
+  // 教程用独立 demo.duckdb，加载一次后即可完整体验（工具链需要 120/252 日滚动窗口，
+  // 因此必须是完整历史切片而非 33 天档案窗口）。结束即删除，切回真实工作区。
+  const demoDir = path.join(dataHome, 'demo');
+  const demoDb = path.join(demoDir, 'demo.duckdb');
+  const realDb = workspaceDb;
+  let demoActive = false;
+
+  app.get('/api/tutorial/status', (c) => {
+    return c.json({
+      active: demoActive,
+      demo_loaded: fs.existsSync(demoDb),
+      workspace: kernel.workspacePath,
+    });
+  });
+
+  app.post('/api/tutorial/start', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { seed_path?: string };
+    const seedPath = body.seed_path ?? path.join(dataHome, 'seed_primary_obs.jsonl');
+    try {
+      if (!fs.existsSync(demoDb)) {
+        fs.mkdirSync(demoDir, { recursive: true });
+        // 首选：随安装包分发的预构建 demo 库（拷贝即用，秒级）。
+        // 用户已选定 bundle_duckdb 方案——现场灌 4.5 万行需要 4 分钟以上。
+        const bundled = path.join(repoRoot, 'data/demo/demo.duckdb');
+        if (fs.existsSync(bundled)) {
+          fs.copyFileSync(bundled, demoDb);
+          const bundledMem = `${bundled}.memory`;
+          if (fs.existsSync(bundledMem)) {
+            fs.cpSync(bundledMem, `${demoDb}.memory`, { recursive: true });
+          }
+          await kernel.switchWorkspace(demoDb);
+          demoActive = true;
+          const info = await kernel.request<{ series_count?: number; obs_count?: number }>('workspace.info', {});
+          return c.json({ ok: true, active: true, bundled: true, ...info });
+        }
+        if (!fs.existsSync(seedPath)) {
+          return c.json({ ok: false, error: `教程种子不存在：${seedPath}` }, 400);
+        }
+        // 回退：没有预构建库时现场灌（首次约 4 分钟）。
+        // 绝不能走 pipeline.ingestFile：那会写进当前（真实）工作区，污染用户数据。
+        const builder = new SidecarSupervisor({
+          name: 'kernel',
+          binaryPath: kernelBin,
+          args: ['--workspace', demoDb, '--data-home', demoDir, '--resource-home', repoRoot],
+          workspace: demoDb,
+          dataHome: demoDir,
+          resourceHome: repoRoot,
+        });
+        try {
+          await builder.ensureStarted();
+          await builder.request(
+            'pit.ingest',
+            { source: 'tutorial-seed', path: seedPath, idempotency_key: 'tutorial_seed_v1' },
+            600000,
+          );
+          await builder.request(
+            'kb.index',
+            { corpus_dir: path.join(repoRoot, 'data/knowledge/corpus'), force: true },
+            180000,
+          );
+        } finally {
+          await builder.shutdown(120000);
+        }
+      }
+      await kernel.switchWorkspace(demoDb);
+      demoActive = true;
+      const info = await kernel.request<{ series_count?: number; obs_count?: number }>('workspace.info', {});
+      return c.json({ ok: true, active: true, ...info });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.post('/api/tutorial/finish', async (c) => {
+    try {
+      await kernel.switchWorkspace(realDb);
+      demoActive = false;
+      // 用完即删：教程数据不留在磁盘上，重看教程会重新装载。
+      fs.rmSync(demoDb, { force: true });
+      fs.rmSync(`${demoDb}.wal`, { force: true });
+      fs.rmSync(`${demoDb}.memory`, { recursive: true, force: true });
+      fs.rmSync(`${demoDb}.tmp`, { recursive: true, force: true });
+      return c.json({ ok: true, active: false, demo_removed: !fs.existsSync(demoDb) });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
     }
   });
 

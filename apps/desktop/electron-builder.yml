@@ -16,6 +16,9 @@ extraResources:
     to: contracts
   - from: ../../data/campaigns
     to: data/campaigns
+  # 教程演示库：随包分发，教程启动时直接拷贝（现场灌需 4 分钟以上）
+  - from: ../../data/demo
+    to: data/demo
   - from: ../../data/knowledge
     to: data/knowledge
   - from: ../../apps/web/dist

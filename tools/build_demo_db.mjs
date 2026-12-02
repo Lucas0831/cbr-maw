@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+/**
+ * 构建教程演示库 `data/demo/demo.duckdb`（构建产物，不入 git）。
+ *
+ * 为什么需要预构建：
+ *   - 教程必须能“完整体验所有功能”，而工具链需要 120/252 日滚动窗口，
+ *     33 天的危机档案窗口只能跑通 3/9 个工具；
+ *   - 现场灌 4.9 万行约需 4~4.5 分钟，对首次进入教程的用户不可接受；
+ *   - 预构建后教程启动只是拷贝文件（约 2 秒）。
+ *
+ * 用法：node tools/build_demo_db.mjs [--seed <path>] [--out <path>]
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const KERNEL = path.join(ROOT, 'build/bin/cbr-kernel');
+
+function arg(name, fallback) {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+}
+
+const seedPath = arg('seed', path.join(ROOT, '.local-workspace/seed_primary_obs.jsonl'));
+const outPath = arg('out', path.join(ROOT, 'data/demo/demo.duckdb'));
+const corpusDir = path.join(ROOT, 'data/knowledge/corpus');
+
+if (!fs.existsSync(KERNEL)) {
+  console.error(`缺少内核可执行体：${KERNEL}`);
+  process.exit(1);
+}
+if (!fs.existsSync(seedPath)) {
+  console.error(`缺少种子文件：${seedPath}`);
+  process.exit(1);
+}
+
+for (const suffix of ['', '.wal', '.tmp', '.memory']) {
+  fs.rmSync(`${outPath}${suffix}`, { recursive: true, force: true });
+}
+fs.mkdirSync(path.dirname(outPath), { recursive: true });
+
+const requests = [
+  {
+    jsonrpc: '2.0',
+    id: '1',
+    method: 'initialize',
+    params: {
+      contract_version: '1.0.0',
+      client_version: '1.0.0',
+      workspace: outPath,
+      data_home: path.dirname(outPath),
+      resource_home: ROOT,
+    },
+  },
+  {
+    jsonrpc: '2.0',
+    id: '2',
+    method: 'pit.ingest',
+    params: { source: 'tutorial-seed', path: seedPath, idempotency_key: 'tutorial_seed_v1' },
+  },
+  {
+    jsonrpc: '2.0',
+    id: '3',
+    method: 'kb.index',
+    params: { corpus_dir: corpusDir, force: true },
+  },
+  { jsonrpc: '2.0', id: '4', method: 'workspace.info', params: {} },
+  { jsonrpc: '2.0', id: '5', method: 'shutdown', params: {} },
+];
+
+const child = spawn(KERNEL, ['--workspace', outPath, '--data-home', path.dirname(outPath), '--resource-home', ROOT], {
+  stdio: ['pipe', 'pipe', 'pipe'],
+});
+
+let stdout = '';
+child.stdout.on('data', (b) => {
+  stdout += b.toString('utf8');
+});
+child.stderr.on('data', (b) => process.stderr.write(b));
+
+for (const req of requests) child.stdin.write(`${JSON.stringify(req)}\n`);
+
+const code = await new Promise((resolve) => child.on('exit', resolve));
+const lines = stdout
+  .split('\n')
+  .filter(Boolean)
+  .map((l) => {
+    try {
+      return JSON.parse(l);
+    } catch {
+      return null;
+    }
+  })
+  .filter(Boolean);
+
+const ingest = lines.find((l) => l.id === '2');
+if (code !== 0 || !ingest || ingest.error) {
+  console.error('教程库构建失败', { code, ingest });
+  process.exit(1);
+}
+const info = lines.find((l) => l.id === '4')?.result ?? {};
+const sizeMb = (fs.statSync(outPath).size / 1024 / 1024).toFixed(1);
+console.log(
+  `教程库已生成：${path.relative(ROOT, outPath)}  ${sizeMb} MB  序列 ${info.series_count ?? '?'}  观测 ${info.obs_count ?? '?'}`,
+);

@@ -194,3 +194,24 @@ export async function fetchDataCards(asOf: string): Promise<{ as_of: string; car
   const r = await fetch(`/api/data-cards?as_of=${encodeURIComponent(asOf)}`);
   return r.json();
 }
+
+export interface TutorialStatus {
+  active: boolean;
+  demo_loaded: boolean;
+  workspace: string;
+}
+
+export async function fetchTutorialStatus(): Promise<TutorialStatus> {
+  const r = await fetch('/api/tutorial/status');
+  return r.json();
+}
+
+export async function startTutorialSession(): Promise<{ ok: boolean; error?: string; series_count?: number }> {
+  const r = await fetch('/api/tutorial/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  return r.json();
+}
+
+export async function finishTutorialSession(): Promise<{ ok: boolean; demo_removed?: boolean; error?: string }> {
+  const r = await fetch('/api/tutorial/finish', { method: 'POST' });
+  return r.json();
+}

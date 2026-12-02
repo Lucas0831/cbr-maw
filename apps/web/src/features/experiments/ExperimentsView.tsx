@@ -10,7 +10,10 @@ interface ArmRow {
   legacy_signal_loss: number;
   draft_rejection_rate: number;
   evidence_gated_completion: number;
+  samples: number;
   p_value: number | null;
+  runs_ok: number;
+  runs_failed: number;
 }
 
 export const ExperimentsView: React.FC = () => {
@@ -21,25 +24,42 @@ export const ExperimentsView: React.FC = () => {
   const [running, setRunning] = useState(false);
   const [reportId, setReportId] = useState<string | null>(null);
   const [rows, setRows] = useState<ArmRow[]>([]);
+  const [backend, setBackend] = useState<string | null>(null);
+  const [honestyNote, setHonestyNote] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [dates, setDates] = useState<string[]>(['2024-08-05', '2022-03-16', '2020-03-19']);
 
   const handleRun = async () => {
     setRunning(true);
-    const resp = await fetch('/api/experiments/run', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        preset,
-        arms: ['single', 'independent', 'collaborative'],
-        weak_evidence: weakEvidence,
-        enable_mi_memory: true,
-        lock_models: lockModels,
-        dates: ['2024-08-05', '2022-03-16', '2020-03-19'],
-      }),
-    });
-    const data = await resp.json();
-    setReportId(data.experiment_id);
-    setRows(data.results ?? []);
-    setRunning(false);
+    setRunError(null);
+    try {
+      const resp = await fetch('/api/experiments/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          preset,
+          arms: ['single', 'independent', 'collaborative'],
+          weak_evidence: weakEvidence,
+          enable_mi_memory: true,
+          lock_models: lockModels,
+          dates,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || data.error) {
+        setRunError(data.error ?? `实验运行失败（HTTP ${resp.status}）`);
+        setRows([]);
+        return;
+      }
+      setReportId(data.experiment_id);
+      setRows(data.results ?? []);
+      setBackend(data.backend ?? null);
+      setHonestyNote(data.honesty_note ?? null);
+    } catch (err) {
+      setRunError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRunning(false);
+    }
   };
 
   return (
@@ -59,7 +79,7 @@ export const ExperimentsView: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-medium text-[var(--accent-ink)] tactile-press disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5" strokeWidth={1.5} />
-            <span>{running ? '运行中...' : '运行对照实验'}</span>
+            <span>{running ? `真跑中（${dates.length} 日期 × 3 臂 ≈ ${dates.length * 3} 轮研判）...` : '运行对照实验'}</span>
           </button>
           <button
             type="button"
@@ -71,6 +91,21 @@ export const ExperimentsView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {runError && (
+        <div className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-tint)] px-3.5 py-2.5 text-xs text-[var(--danger-ink)]">
+          {runError}
+        </div>
+      )}
+      {backend && (
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-tertiary)]">
+          <span className="rounded border border-[var(--border-default)] px-1.5 py-0.5 font-mono-code">
+            后端口径：{backend}
+          </span>
+          {reportId && <span className="font-mono-code">{reportId}</span>}
+          <span>日期：{dates.join(' / ')}</span>
+        </div>
+      )}
 
       {/* 实验参数配置条 */}
       <div className="surface-card flex flex-wrap items-center gap-4 p-3.5 text-xs">
@@ -133,6 +168,7 @@ export const ExperimentsView: React.FC = () => {
               <th className="px-3 py-2.5">旧 CBR 信号损失对照</th>
               <th className="px-3 py-2.5">草稿拒绝率</th>
               <th className="px-3 py-2.5">证据门槛完成率</th>
+              <th className="px-3 py-2.5">样本量</th>
               <th className="px-3 py-2.5">p 值</th>
             </tr>
           </thead>
@@ -147,6 +183,12 @@ export const ExperimentsView: React.FC = () => {
                   <td className="px-3 py-2.5 font-mono-code text-[var(--text-tertiary)]">{r.legacy_signal_loss}</td>
                   <td className="px-3 py-2.5 font-mono-code">{(r.draft_rejection_rate * 100).toFixed(1)}%</td>
                   <td className="px-3 py-2.5 font-mono-code">{r.evidence_gated_completion.toFixed(2)}</td>
+                  <td className="px-3 py-2.5 font-mono-code">
+                    {r.samples}
+                    {r.runs_failed > 0 && (
+                      <span className="ml-1 text-[var(--warn-ink)]">({r.runs_failed} 失败)</span>
+                    )}
+                  </td>
                   <td className="px-3 py-2.5 font-mono-code">{r.p_value ?? '—'}</td>
                 </tr>
               ))
@@ -162,11 +204,17 @@ export const ExperimentsView: React.FC = () => {
                 <td className="px-3 py-2.5 font-mono-code">—</td>
                 <td className="px-3 py-2.5 font-mono-code">{currentCard ? (currentCard.quantitative_verified ? '1.00' : '0.00') : '—'}</td>
                 <td className="px-3 py-2.5 font-mono-code">—</td>
+                <td className="px-3 py-2.5 font-mono-code">—</td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
+      {honestyNote && (
+        <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-[11px] leading-relaxed text-[var(--text-tertiary)]">
+          {honestyNote}
+        </p>
+      )}
     </div>
   );
 };

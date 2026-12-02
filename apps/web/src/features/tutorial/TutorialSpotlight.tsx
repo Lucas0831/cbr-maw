@@ -1,5 +1,6 @@
-import React from 'react';
-import { ArrowRight, Compass, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Compass, Loader2, X } from 'lucide-react';
+import { finishTutorialSession, startTutorialSession } from '../../lib/api';
 import { useAppStore } from '../../store/useAppStore';
 
 const TUTORIAL_STEPS = [
@@ -27,6 +28,39 @@ const TUTORIAL_STEPS = [
 
 export const TutorialSpotlight: React.FC = () => {
   const { tutorialActive, tutorialStep, nextTutorialStep, stopTutorial } = useAppStore();
+  const [demoState, setDemoState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [demoError, setDemoError] = useState<string | null>(null);
+  const sessionStarted = useRef(false);
+
+  // 教程使用独立 demo 库（完整历史切片），退出时切回真实工作区并删除 demo 库。
+  useEffect(() => {
+    if (!tutorialActive) {
+      if (sessionStarted.current) {
+        sessionStarted.current = false;
+        void finishTutorialSession();
+      }
+      return;
+    }
+    if (sessionStarted.current || demoState !== 'idle') return;
+    sessionStarted.current = true;
+    setDemoState('loading');
+    startTutorialSession()
+      .then((res) => {
+        if (res.ok) {
+          setDemoState('ready');
+        } else {
+          setDemoState('error');
+          setDemoError(res.error ?? '教程数据装载失败');
+          sessionStarted.current = false;
+        }
+      })
+      .catch((err: unknown) => {
+        setDemoState('error');
+        setDemoError(err instanceof Error ? err.message : String(err));
+        sessionStarted.current = false;
+      });
+  }, [tutorialActive, demoState]);
+
   if (!tutorialActive) return null;
 
   const current = TUTORIAL_STEPS[tutorialStep] ?? TUTORIAL_STEPS[0];
@@ -51,6 +85,18 @@ export const TutorialSpotlight: React.FC = () => {
 
         <h4 className="mt-2 text-xs font-semibold text-[var(--text-primary)]">{current.title}</h4>
         <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">{current.body}</p>
+
+        {demoState === 'loading' && (
+          <div className="mt-2 flex items-center gap-1.5 rounded-md bg-[var(--surface-inset)] px-2 py-1.5 text-[11px] text-[var(--text-tertiary)]">
+            <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.5} />
+            <span>正在装载教程演示库（完整历史切片，首次约 3 分钟）…</span>
+          </div>
+        )}
+        {demoState === 'error' && (
+          <div className="mt-2 rounded-md border border-[var(--danger-border)] bg-[var(--danger-tint)] px-2 py-1.5 text-[11px] text-[var(--danger-ink)]">
+            {demoError}
+          </div>
+        )}
 
         <div className="mt-3 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5">
           <button

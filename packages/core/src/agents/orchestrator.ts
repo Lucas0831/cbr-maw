@@ -263,22 +263,29 @@ export class InvestigationOrchestrator {
               ? { query: `跨境金融风险 ${policy.display_name}`, top_k: 3, as_of: asOf }
               : { as_of: asOf };
             const inv = await this.deps.kernel.request<{
-              evidence?: Omit<EvidenceItem, 'kind'>;
-              hits?: Array<{ chunk_id: string; text: string; title?: string; source_id?: string; published_at?: string; locator?: string }>;
+              evidence?: Omit<EvidenceItem, 'kind'> & {
+                data?: {
+                  results?: Array<{
+                    chunk_id: string;
+                    text: string;
+                    title?: string;
+                    source_id?: string;
+                    published_at?: string;
+                    locator?: string;
+                  }>;
+                };
+              };
             }>('tools.invoke', {
               tool: toolName,
               params,
               idempotency_key: `${runId}_${role}_${toolName}`,
             });
             toolCallsCount++;
-            if (inv?.evidence) {
-              // 内核的 tools.invoke 证据不含 kind（契约里由编排层赋予语义），
-              // 缺失会让 `e.kind === 'tool'` 判断失败，进而误判“无定量支撑”。
-              const item: EvidenceItem = { ...inv.evidence, kind: 'tool' };
-              evidencePool.set(item.evidence_id, item);
-              roleEvidence.push(item);
-            } else if (Array.isArray(inv?.hits)) {
-              for (const h of inv.hits) {
+            // knowledge_search 把命中放在 evidence.data.results（不是顶层 hits）。
+            // 若按 tool 证据处理，文本引用就永远进不了证据池，PRD 5.3 的引文溯源失效。
+            const kbResults = inv?.evidence?.data?.results;
+            if (toolName === 'knowledge_search' && Array.isArray(kbResults)) {
+              for (const h of kbResults) {
                 const kbId = h.chunk_id || `ev_kb_${crypto.randomBytes(3).toString('hex')}`;
                 const item: EvidenceItem = {
                   evidence_id: kbId,
@@ -293,6 +300,14 @@ export class InvestigationOrchestrator {
                 evidencePool.set(kbId, item);
                 roleEvidence.push(item);
               }
+              continue;
+            }
+            if (inv?.evidence) {
+              // 内核的 tools.invoke 证据不含 kind（契约里由编排层赋予语义），
+              // 缺失会让 `e.kind === 'tool'` 判断失败，进而误判“无定量支撑”。
+              const item: EvidenceItem = { ...inv.evidence, kind: 'tool' };
+              evidencePool.set(item.evidence_id, item);
+              roleEvidence.push(item);
             }
           } catch {
             // 工具单次数据不足不阻断主体，记录在案

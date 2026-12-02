@@ -27,17 +27,61 @@ describe('core domain', () => {
     expect(res.confidence).toBeNull();
   });
 
-  it('runs ablation experiment and exports LaTeX/Markdown', () => {
-    const rep = runAblationExperiment({
-      preset: 'P3',
-      arms: ['single', 'independent', 'collaborative'],
-      weak_evidence: false,
-      enable_mi_memory: true,
-      lock_models: true,
-      dates: ['2024-08-05'],
+  it('aggregates ablation results from real decision cards', async () => {
+    const rep = await runAblationExperiment({
+      config: {
+        preset: 'P3',
+        arms: ['single', 'independent', 'collaborative'],
+        weak_evidence: false,
+        enable_mi_memory: true,
+        lock_models: true,
+        dates: ['2024-08-05', '2022-03-16'],
+      },
+      runArm: async (mode) =>
+        ({
+          loss: {
+            weighted_action_loss: mode === 'collaborative' ? 0.5 : 0.8,
+            unresolved_conflict_penalty: 0.1,
+            coordination_cost: 0.02,
+            legacy_signal_loss: 1.325,
+          },
+          role_cards: [
+            {
+              draft_claims_total: 4,
+              draft_claims_rejected: mode === 'collaborative' ? 0 : 2,
+            },
+          ],
+        }) as never,
     });
     expect(rep.results).toHaveLength(3);
+    expect(rep.backend).toBe('real_llm');
+    const collab = rep.results.find((r) => r.arm.includes('协同'));
+    expect(collab?.l_action).toBeCloseTo(0.5, 4);
+    expect(collab?.samples).toBe(2);
+    // 样本量 < 5 时必须如实返回 null，不得编造显著性。
+    expect(collab?.p_value).toBeNull();
     expect(exportExperimentReport(rep, 'latex')).toContain('\\begin{tabular}');
     expect(exportExperimentReport(rep, 'md')).toContain('L_action');
+  });
+
+  it('records failed runs instead of fabricating numbers', async () => {
+    const rep = await runAblationExperiment({
+      config: {
+        preset: 'P1',
+        arms: ['collaborative'],
+        weak_evidence: true,
+        enable_mi_memory: false,
+        lock_models: true,
+        dates: ['2024-08-05', '2022-03-16'],
+      },
+      runArm: async () => {
+        throw new Error('llm unavailable');
+      },
+    });
+    expect(rep.results[0].runs_failed).toBe(2);
+    expect(rep.results[0].runs_ok).toBe(0);
+    expect(rep.results[0].evidence_gated_completion).toBe(0);
+    expect(rep.results[0].l_action).toBe(0);
+    expect(rep.backend).toBe('partial');
   });
 });
