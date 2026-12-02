@@ -1,0 +1,199 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import readline from 'node:readline';
+import { JSONRPCClient, JSONRPCServer } from 'json-rpc-2.0';
+import { CONTRACT_VERSION } from '@cbr-maw/contracts';
+
+export interface SidecarOptions {
+  name: 'kernel' | 'collector';
+  binaryPath: string;
+  args: string[];
+  workspace: string;
+  dataHome: string;
+  resourceHome: string;
+  clientVersion?: string;
+}
+
+export class SidecarError extends Error {
+  constructor(
+    public readonly kind: string,
+    message: string,
+    public readonly retryable = false,
+  ) {
+    super(message);
+    this.name = 'SidecarError';
+  }
+}
+
+/**
+ * NDJSON over stdio JSON-RPC 2.0 进程管理器：
+ * 懒启动、握手版本校验、5s 心跳（跳过在途长耗时 RPC）、最多 3 次退避重启。
+ */
+export class SidecarSupervisor {
+  private proc: ChildProcessWithoutNullStreams | null = null;
+  private client: JSONRPCClient | null = null;
+  private initialized = false;
+  private inFlightCount = 0;
+  private restartCount = 0;
+  private heartbeatTimer: NodeJS.Timeout | null = null;
+  private startPromise: Promise<void> | null = null;
+  private seq = 0;
+  public readonly stderrLogs: string[] = [];
+
+  constructor(private readonly opts: SidecarOptions) {}
+
+  get isReady(): boolean {
+    return this.proc !== null && this.initialized;
+  }
+
+  async ensureStarted(): Promise<void> {
+    if (this.isReady) return;
+    if (this.startPromise) return this.startPromise;
+    this.startPromise = this._start().finally(() => {
+      this.startPromise = null;
+    });
+    return this.startPromise;
+  }
+
+  private async _start(): Promise<void> {
+    if (this.restartCount > 3) {
+      throw new SidecarError('E_PLATFORM_UNSUPPORTED', `${this.opts.name} 内核多次重启失败，已标记不可用`);
+    }
+
+    const child = spawn(this.opts.binaryPath, this.opts.args, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    this.proc = child;
+    this.initialized = false;
+
+    const rpcClient = new JSONRPCClient(
+      async (payload) => {
+        if (!child.stdin.writable) {
+          throw new SidecarError('E_INTERNAL', `${this.opts.name} stdin 不可写`, true);
+        }
+        child.stdin.write(JSON.stringify(payload) + '\n', 'utf8');
+      },
+      () => String(++this.seq),
+    );
+    this.client = rpcClient;
+
+    child.on('error', (err) => {
+      this.stderrLogs.push(`[spawn-err] ${err.message}`);
+      rpcClient.rejectAllPendingRequests(`sidecar ${this.opts.name} spawn error: ${err.message}`);
+    });
+
+    const rl = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
+    rl.on('line', (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      try {
+        const msg = JSON.parse(trimmed);
+        rpcClient.receive(msg);
+      } catch {
+        this.stderrLogs.push(`[parse-err] ${trimmed.slice(0, 200)}`);
+      }
+    });
+
+    const errRl = readline.createInterface({ input: child.stderr, crlfDelay: Infinity });
+    errRl.on('line', (line) => {
+      if (this.stderrLogs.length > 200) this.stderrLogs.shift();
+      this.stderrLogs.push(line);
+    });
+
+    child.on('exit', (code) => {
+      this.proc = null;
+      this.initialized = false;
+      this.stopHeartbeat();
+      rpcClient.rejectAllPendingRequests(`sidecar ${this.opts.name} exited with code ${code}`);
+    });
+
+    const initRes = (await Promise.race([
+      rpcClient.request('initialize', {
+        contract_version: CONTRACT_VERSION,
+        client_version: this.opts.clientVersion ?? '1.0.0',
+        workspace: this.opts.workspace,
+        data_home: this.opts.dataHome,
+        resource_home: this.opts.resourceHome,
+        capabilities: [],
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new SidecarError('E_TIMEOUT', `${this.opts.name} initialize 超时`, true)), 10000),
+      ),
+    ])) as { contract_version?: string };
+
+    if (initRes?.contract_version && initRes.contract_version !== CONTRACT_VERSION) {
+      await this.shutdown();
+      throw new SidecarError(
+        'E_CONTRACT_MISMATCH',
+        `契约版本不匹配：期望 ${CONTRACT_VERSION}，实际 ${initRes.contract_version}`,
+      );
+    }
+
+    this.initialized = true;
+    this.restartCount = 0;
+    this.startHeartbeat();
+  }
+
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    this.heartbeatTimer = setInterval(async () => {
+      if (!this.isReady || this.inFlightCount > 0) return;
+      try {
+        await this.request('ping', {}, 5000);
+      } catch {
+        // 心跳失败由下次请求触发重启
+      }
+    }, 5000);
+    this.heartbeatTimer.unref?.();
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  async request<T = unknown>(method: string, params: Record<string, unknown> = {}, timeoutMs = 30000): Promise<T> {
+    await this.ensureStarted();
+    if (!this.client) {
+      throw new SidecarError('E_NOT_INITIALIZED', `${this.opts.name} 未初始化`);
+    }
+    this.inFlightCount++;
+    try {
+      const result = await Promise.race([
+        this.client.request(method, params),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new SidecarError('E_TIMEOUT', `${method} 超时 (${timeoutMs}ms)`, true)), timeoutMs),
+        ),
+      ]);
+      return result as T;
+    } catch (err: unknown) {
+      if (err instanceof SidecarError) throw err;
+      const e = err as { code?: number; message?: string; data?: { kind?: string; retryable?: boolean } };
+      throw new SidecarError(e?.data?.kind ?? 'E_INTERNAL', e?.message ?? String(err), e?.data?.retryable ?? false);
+    } finally {
+      this.inFlightCount--;
+    }
+  }
+
+  async shutdown(): Promise<void> {
+    this.stopHeartbeat();
+    if (!this.proc) return;
+    try {
+      await Promise.race([
+        this.client?.request('shutdown', {}),
+        new Promise((r) => setTimeout(r, 1500)),
+      ]);
+    } catch {
+      // ignore
+    }
+    if (this.proc) {
+      this.proc.kill('SIGTERM');
+      this.proc = null;
+    }
+    this.initialized = false;
+  }
+}
+
+// Keep unused import referenced for future bidirectional notifications
+export { JSONRPCServer };

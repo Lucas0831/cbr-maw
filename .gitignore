@@ -1,0 +1,12 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+.local-workspace/
+services/kernel/target/
+*.duckdb
+*.duckdb.wal
+*.duckdb.tmp
+.DS_Store
+*.log

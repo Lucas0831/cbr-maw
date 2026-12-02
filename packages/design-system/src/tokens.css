@@ -1,0 +1,165 @@
+/* CBR-MAW Vercel × Linear 工业级 OKLCH 设计系统真源 */
+:root {
+  color-scheme: dark;
+  --surface-sunken: oklch(0.13 0.004 255);
+  --surface-base: oklch(0.165 0.005 255);
+  --surface-elevated: oklch(0.20 0.006 255);
+  --surface-inset: oklch(0.145 0.004 255);
+
+  --border-subtle: oklch(1 0 0 / 0.07);
+  --border-default: oklch(1 0 0 / 0.11);
+  --border-strong: oklch(1 0 0 / 0.18);
+
+  --text-primary: oklch(0.96 0.004 255);
+  --text-secondary: oklch(0.73 0.008 255);
+  --text-tertiary: oklch(0.56 0.008 255);
+
+  --accent-primary: oklch(0.96 0.004 255);
+  --accent-ink: oklch(0.13 0.004 255);
+
+  /* 语义状态色：ink 专用于文字（WCAG 2.2 AA ≥ 4.5:1），solid 仅用于点/线/图标 */
+  --ok-solid: #22c55e;
+  --ok-ink: #4ade80;
+  --ok-tint: rgba(34, 197, 94, 0.12);
+  --ok-border: rgba(34, 197, 94, 0.28);
+
+  --info-solid: #3b82f6;
+  --info-ink: #60a5fa;
+  --info-tint: rgba(59, 130, 246, 0.12);
+  --info-border: rgba(59, 130, 246, 0.28);
+
+  --warn-solid: #f59e0b;
+  --warn-ink: #fbbf24;
+  --warn-tint: rgba(245, 158, 11, 0.12);
+  --warn-border: rgba(245, 158, 11, 0.28);
+
+  --danger-solid: #ef4444;
+  --danger-ink: #f87171;
+  --danger-tint: rgba(239, 68, 68, 0.12);
+  --danger-border: rgba(239, 68, 68, 0.30);
+
+  --idle-solid: #6b7280;
+  --idle-ink: #9ca3af;
+  --idle-tint: rgba(156, 163, 175, 0.12);
+  --idle-border: rgba(156, 163, 175, 0.22);
+
+  /* 角色色（与状态色隔离） */
+  --role-regulator-ink: #60a5fa;
+  --role-regulator-tint: rgba(59, 130, 246, 0.12);
+  --role-institution-ink: #22d3ee;
+  --role-institution-tint: rgba(6, 182, 212, 0.12);
+  --role-investor-ink: #a78bfa;
+  --role-investor-tint: rgba(139, 92, 246, 0.12);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --surface-sunken: oklch(0.975 0.002 255);
+  --surface-base: oklch(1 0 0);
+  --surface-elevated: oklch(0.96 0.003 255);
+  --surface-inset: oklch(0.965 0.002 255);
+
+  --border-subtle: oklch(0.92 0.004 255);
+  --border-default: oklch(0.87 0.005 255);
+  --border-strong: oklch(0.74 0.006 255);
+
+  --text-primary: oklch(0.17 0.006 255);
+  --text-secondary: oklch(0.42 0.008 255);
+  --text-tertiary: oklch(0.54 0.008 255);
+
+  --accent-primary: oklch(0.18 0.006 255);
+  --accent-ink: oklch(0.99 0 0);
+
+  --ok-solid: #16a34a;
+  --ok-ink: #15803d;
+  --ok-tint: #f0fdf4;
+  --ok-border: #bbf7d0;
+
+  --info-solid: #2563eb;
+  --info-ink: #1d4ed8;
+  --info-tint: #eff6ff;
+  --info-border: #bfdbfe;
+
+  --warn-solid: #d97706;
+  --warn-ink: #b45309;
+  --warn-tint: #fffbeb;
+  --warn-border: #fde68a;
+
+  --danger-solid: #dc2626;
+  --danger-ink: #b91c1c;
+  --danger-tint: #fef2f2;
+  --danger-border: #fecaca;
+
+  --idle-solid: #9ca3af;
+  --idle-ink: #4b5563;
+  --idle-tint: #f3f4f6;
+  --idle-border: #e5e7eb;
+
+  --role-regulator-ink: #1d4ed8;
+  --role-regulator-tint: #eff6ff;
+  --role-institution-ink: #0e7490;
+  --role-institution-tint: #ecfeff;
+  --role-investor-ink: #6d28d9;
+  --role-investor-tint: #f5f3ff;
+}
+
+* {
+  border-color: var(--border-default);
+}
+
+html,
+body {
+  background-color: var(--surface-sunken);
+  color: var(--text-primary);
+  font-family: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-mono-code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-card {
+  background-color: var(--surface-base);
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.04);
+}
+
+.bg-grid-hairline {
+  background-image:
+    linear-gradient(to right, var(--border-subtle) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border-subtle) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.tactile-press:active {
+  transform: scale(0.985);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

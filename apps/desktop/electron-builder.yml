@@ -1,0 +1,33 @@
+appId: com.cbrmaw.desktop
+productName: CBR-MAW
+directories:
+  output: ../../build/desktop
+asar: true
+npmRebuild: false
+files:
+  - dist/**
+  - package.json
+extraResources:
+  - from: ../../build/bin
+    to: build/bin
+  - from: ../../configs
+    to: configs
+  - from: ../../contracts
+    to: contracts
+  - from: ../../data/campaigns
+    to: data/campaigns
+  - from: ../../data/knowledge
+    to: data/knowledge
+  - from: ../../apps/web/dist
+    to: apps/web/dist
+win:
+  target:
+    - nsis
+    - portable
+linux:
+  target:
+    - AppImage
+    - deb
+mac:
+  target:
+    - dmg

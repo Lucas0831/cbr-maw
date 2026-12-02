@@ -1,0 +1,287 @@
+import { z } from 'zod';
+
+export const CONTRACT_VERSION = '1.0.0';
+export const A2UI_PROTOCOL_VERSION = 'a2ui/0.9-cbr';
+
+export const TOOL_NAMES = [
+  'risk_measure',
+  'systemic_risk',
+  'capital_flow',
+  'funding_cost',
+  'scenario',
+  'forecast',
+  'knowledge_search',
+  'dimension_dispersion',
+  'capital_linkage',
+] as const;
+
+export type ToolName = (typeof TOOL_NAMES)[number];
+
+export const RoleIdSchema = z.enum([
+  'regulator',
+  'institution',
+  'financing',
+  'investor',
+  'crossValidator',
+  'single',
+]);
+export type RoleId = z.infer<typeof RoleIdSchema>;
+
+export const SubjectActionSchema = z.enum([
+  'In',
+  'Watch',
+  'Out',
+  'Discount',
+  'Hedge',
+  'Equilibrium',
+  'Buy',
+  'Hold',
+  'Sell',
+]);
+export type SubjectAction = z.infer<typeof SubjectActionSchema>;
+
+export const RiskLevelSchema = z.enum(['low', 'medium', 'high', 'critical']);
+export type RiskLevel = z.infer<typeof RiskLevelSchema>;
+
+export const AnalysisModeSchema = z.enum(['collaborative', 'independent', 'single']);
+export type AnalysisMode = z.infer<typeof AnalysisModeSchema>;
+
+export const MarketColorConventionSchema = z.enum(['cn', 'intl', 'mono']);
+export type MarketColorConvention = z.infer<typeof MarketColorConventionSchema>;
+
+export const SourceStateSchema = z.enum([
+  'reachable',
+  'need_auth',
+  'need_login',
+  'restricted',
+  'unreachable',
+  'stale',
+]);
+export type SourceState = z.infer<typeof SourceStateSchema>;
+
+export const ClaimTypeSchema = z.enum(['numeric', 'text', 'directional']);
+export type ClaimType = z.infer<typeof ClaimTypeSchema>;
+
+export const EvidenceKindSchema = z.enum(['tool', 'kb', 'signal']);
+export type EvidenceKind = z.infer<typeof EvidenceKindSchema>;
+
+export const EvidenceItemSchema = z.object({
+  evidence_id: z.string(),
+  kind: EvidenceKindSchema,
+  tool: z.string().optional(),
+  version: z.string().optional(),
+  value: z.number().nullable().optional(),
+  unit: z.string().optional(),
+  as_of: z.string(),
+  inputs_hash: z.string().optional(),
+  hash: z.string().optional(),
+  params: z.record(z.unknown()).optional(),
+  title: z.string().optional(),
+  source: z.string().optional(),
+  published_at: z.string().optional(),
+  locator: z.string().optional(),
+  excerpt: z.string().optional(),
+});
+export type EvidenceItem = z.infer<typeof EvidenceItemSchema>;
+
+export const ClaimSchema = z.object({
+  claim_id: z.string(),
+  role: RoleIdSchema,
+  claim_type: ClaimTypeSchema,
+  subject: z.string(),
+  text: z.string(),
+  value: z.number().nullable().optional(),
+  unit: z.string().nullable().optional(),
+  direction: z.enum(['up', 'down', 'flat', 'none']).nullable().optional(),
+  evidence_ids: z.array(z.string()),
+  confidence: z.number().min(0).max(1),
+  status: z.enum(['verified', 'conflicted', 'unverified', 'rejected']).default('verified'),
+});
+export type Claim = z.infer<typeof ClaimSchema>;
+
+export const RoleRiskCardSchema = z.object({
+  role: RoleIdSchema,
+  display_name: z.string(),
+  horizon_days: z.number(),
+  risk_level: RiskLevelSchema,
+  recommended_action: SubjectActionSchema,
+  action_label_zh: z.string(),
+  action_rationale: z.string(),
+  action_revised: z
+    .object({
+      from: SubjectActionSchema,
+      to: SubjectActionSchema,
+      reason: z.string(),
+    })
+    .optional(),
+  headline: z.string(),
+  claims: z.array(ClaimSchema),
+  draft_claims_total: z.number(),
+  draft_claims_rejected: z.number(),
+  tool_calls_count: z.number(),
+  tokens_used: z.number(),
+  latency_ms: z.number(),
+  degraded: z.boolean().default(false),
+  degraded_reason: z.string().optional(),
+});
+export type RoleRiskCard = z.infer<typeof RoleRiskCardSchema>;
+
+export const ConflictKindSchema = z.enum(['fact', 'directional', 'preference', 'modality_conflict']);
+export type ConflictKind = z.infer<typeof ConflictKindSchema>;
+
+export const ConflictRecordSchema = z.object({
+  conflict_id: z.string(),
+  kind: ConflictKindSchema,
+  topic: z.string(),
+  roles_involved: z.array(RoleIdSchema),
+  positions: z.record(z.string()),
+  resolved: z.boolean(),
+  resolved_by: z.enum(['tool_recompute', 'evidence_grade', 'hitl', 'preserved_preference', 'unresolved']),
+  resolution_note: z.string(),
+});
+export type ConflictRecord = z.infer<typeof ConflictRecordSchema>;
+
+export const SemanticCheckSchema = z.object({
+  claim_id: z.string(),
+  verdict: z.enum(['confirmed', 'refuted', 'uncertain']),
+  confidence: z.number().nullable(),
+  rationale: z.string(),
+  judge_available: z.boolean(),
+});
+export type SemanticCheck = z.infer<typeof SemanticCheckSchema>;
+
+export const LossBreakdownSchema = z.object({
+  per_subject_action_loss: z.record(z.number()),
+  weighted_action_loss: z.number(),
+  unresolved_conflict_penalty: z.number(),
+  jev_refuted_ratio: z.number(),
+  coordination_cost: z.number(),
+  cost_adjusted_objective: z.number(),
+  legacy_signal_loss: z.number(),
+});
+export type LossBreakdown = z.infer<typeof LossBreakdownSchema>;
+
+export const DecisionCardSchema = z.object({
+  run_id: z.string(),
+  as_of: z.string(),
+  campaign_id: z.string().optional(),
+  mode: AnalysisModeSchema,
+  risk_level: RiskLevelSchema,
+  confidence: z.number().min(0).max(1),
+  quantitative_verified: z.boolean(),
+  lead_time_days: z.number(),
+  headline: z.string(),
+  cfsi_value: z.number().nullable(),
+  cfsi_percentile: z.number().nullable(),
+  horizon_probs: z.object({
+    h5: z.number().nullable(),
+    h10: z.number().nullable(),
+    h20: z.number().nullable(),
+  }),
+  transmission_chain: z.array(z.string()),
+  role_cards: z.array(RoleRiskCardSchema),
+  evidence: z.array(EvidenceItemSchema),
+  conflicts: z.array(ConflictRecordSchema),
+  semantic_checks: z.array(SemanticCheckSchema),
+  verification: z.object({
+    passed: z.boolean(),
+    citation_ok: z.boolean(),
+    pit_leakage_count: z.number(),
+    numeric_consistency_ok: z.boolean(),
+    permission_violations: z.number(),
+    unresolved_conflicts: z.number(),
+    budget_truncated: z.boolean(),
+  }),
+  loss: LossBreakdownSchema,
+  hitl_required: z.boolean(),
+  hitl_reasons: z.array(z.string()),
+  hitl_status: z.enum(['none', 'pending', 'approved', 'rejected', 'overridden']).default('none'),
+  limitations: z.array(z.string()),
+  total_tokens: z.number(),
+  total_latency_ms: z.number(),
+  created_at: z.string(),
+});
+export type DecisionCard = z.infer<typeof DecisionCardSchema>;
+
+export const RunEventSchema = z.object({
+  ts: z.string(),
+  run_id: z.string(),
+  stage: z.enum(['MI', 'MEMORY', 'R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'HITL', 'ERROR']),
+  role: RoleIdSchema.optional(),
+  kind: z.enum(['stage_start', 'stage_end', 'tool_call', 'tool_result', 'permission_denied', 'claim_rejected', 'conflict', 'verdict', 'done', 'error']),
+  message: z.string(),
+  detail: z.record(z.unknown()).optional(),
+});
+export type RunEvent = z.infer<typeof RunEventSchema>;
+
+export const AblationFlagsSchema = z.object({
+  mode: AnalysisModeSchema.default('collaborative'),
+  enable_mi_memory: z.boolean().default(true),
+  enable_llr_reflection: z.boolean().default(true),
+  enable_hlr_reflection: z.boolean().default(true),
+  weak_evidence: z.boolean().default(false),
+  lock_models: z.boolean().default(true),
+});
+export type AblationFlags = z.infer<typeof AblationFlagsSchema>;
+
+export const A2uiMessageSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('createSurface'),
+    protocolVersion: z.string(),
+    surfaceId: z.string(),
+    rootComponentId: z.string(),
+  }),
+  z.object({
+    type: z.literal('updateComponents'),
+    surfaceId: z.string(),
+    components: z.array(
+      z.object({
+        id: z.string(),
+        component: z.string(),
+        props: z.record(z.unknown()).default({}),
+        children: z.array(z.string()).optional(),
+      })
+    ),
+  }),
+  z.object({
+    type: z.literal('updateDataModel'),
+    surfaceId: z.string(),
+    path: z.string().default('/'),
+    value: z.unknown(),
+  }),
+  z.object({
+    type: z.literal('deleteSurface'),
+    surfaceId: z.string(),
+  }),
+]);
+export type A2uiMessage = z.infer<typeof A2uiMessageSchema>;
+
+export interface CampaignMeta {
+  id: string;
+  title: string;
+  subtitle: string;
+  as_of: string;
+  date: string;
+  window_start: string;
+  tag: string;
+  difficulty: string;
+  narrative: string;
+  suggested_prompts: string[];
+  obs_count: number;
+  docs_count: number;
+  sparkline: Array<{ date: string; value: number }>;
+}
+
+export interface InitStatus {
+  kernel_ready: boolean;
+  collector_ready: boolean;
+  llm_configured: boolean;
+  llm_masked_key: string | null;
+  llm_provider: string;
+  llm_model: string;
+  jev_available: boolean;
+  embedding_mode: 'fastembed' | 'fts_fallback' | 'unknown';
+  workspace_obs_count: number;
+  workspace_series_count: number;
+  campaigns_ready: boolean;
+}

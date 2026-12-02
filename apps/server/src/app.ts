@@ -1,0 +1,468 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { streamSSE } from 'hono/streaming';
+import {
+  AblationFlagsSchema,
+  type CampaignMeta,
+  type DecisionCard,
+  type InitStatus,
+} from '@cbr-maw/contracts';
+import {
+  FileSecretStore,
+  InvestigationOrchestrator,
+  JevJudgeClient,
+  ScholarChatAgent,
+  SidecarSupervisor,
+  SlotRouter,
+  computeHlrWeightUpdate,
+  computeMediaToneSeries,
+  evaluateMoeExperts,
+  exportDecisionBriefMarkdown,
+  exportExperimentReport,
+  handleDroppedFile,
+  maskSecret,
+  parseOfflineFeaturePack,
+  runAblationExperiment,
+  semanticize8Dimensions,
+  type ExperimentReport,
+  type SecretStore,
+} from '@cbr-maw/core';
+
+export interface CreateCbrAppOptions {
+  repoRoot: string;
+  dataHome: string;
+  secretStore?: SecretStore;
+}
+
+function zipRows(columns: string[] = [], rows: unknown[][] = []): Array<Record<string, unknown>> {
+  return rows.map((r) => {
+    const obj: Record<string, unknown> = {};
+    columns.forEach((col, i) => {
+      obj[col] = r[i];
+    });
+    return obj;
+  });
+}
+
+export function createCbrApp(opts: CreateCbrAppOptions) {
+  const { repoRoot, dataHome } = opts;
+  const workspaceDir = path.join(dataHome, 'workspace');
+  fs.mkdirSync(workspaceDir, { recursive: true });
+  const workspaceDb = path.join(workspaceDir, 'cbr.duckdb');
+
+  const ext = process.platform === 'win32' ? '.exe' : '';
+  const kernelBin = path.join(repoRoot, 'build/bin', `cbr-kernel${ext}`);
+  const collectorBin = path.join(repoRoot, 'build/bin', `cbr-collector${ext}`);
+
+  const kernel = new SidecarSupervisor({
+    name: 'kernel',
+    binaryPath: kernelBin,
+    args: ['--workspace', workspaceDb, '--data-home', dataHome, '--resource-home', repoRoot],
+    workspace: workspaceDb,
+    dataHome,
+    resourceHome: repoRoot,
+  });
+
+  const collector = new SidecarSupervisor({
+    name: 'collector',
+    binaryPath: collectorBin,
+    args: ['--workspace', workspaceDir, '--data-home', dataHome, '--resource-home', repoRoot, '--repo-root', repoRoot],
+    workspace: workspaceDir,
+    dataHome,
+    resourceHome: repoRoot,
+  });
+
+  const secrets = opts.secretStore ?? new FileSecretStore(dataHome);
+  const router = new SlotRouter(secrets, {
+    provider: 'deepseek',
+    baseUrl: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1',
+    model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
+    lockModels: true,
+  });
+  const jev = new JevJudgeClient(secrets);
+
+  const rolesConfig = JSON.parse(fs.readFileSync(path.join(repoRoot, 'configs/roles.json'), 'utf8'));
+  const orchestrator = new InvestigationOrchestrator({
+    kernel,
+    router,
+    jev,
+    rolesConfig,
+    promptsDir: path.join(repoRoot, 'configs/prompts'),
+    dataHome,
+  });
+  const chatAgent = new ScholarChatAgent(router);
+
+  const app = new Hono();
+  app.use('/api/*', cors());
+
+  app.get('/api/health', (c) => c.json({ ok: true, ts: new Date().toISOString() }));
+
+  app.get('/api/init/status', async (c) => {
+    const key = (await secrets.get('DEEPSEEK_API_KEY')) ?? (await secrets.get('CBR_API_KEY'));
+    let wsInfo: Record<string, unknown> = {};
+    let kernelReady = false;
+    try {
+      wsInfo = await kernel.request('workspace.info', {});
+      kernelReady = true;
+    } catch {
+      kernelReady = false;
+    }
+
+    let collectorReady = false;
+    try {
+      await collector.ensureStarted();
+      collectorReady = collector.isReady;
+    } catch {
+      collectorReady = false;
+    }
+
+    const status: InitStatus = {
+      kernel_ready: kernelReady,
+      collector_ready: collectorReady,
+      llm_configured: Boolean(key),
+      llm_masked_key: maskSecret(key),
+      llm_provider: router.getConfig().provider,
+      llm_model: router.getConfig().model,
+      jev_available: await jev.isAvailable(),
+      embedding_mode: 'fts_fallback',
+      workspace_obs_count: Number(wsInfo.obs_count ?? 0),
+      workspace_series_count: Number(wsInfo.series_count ?? 0),
+      campaigns_ready: fs.existsSync(path.join(repoRoot, 'data/campaigns/manifest.json')),
+    };
+    return c.json(status);
+  });
+
+  app.post('/api/init/verify-key', async (c) => {
+    const body = (await c.req.json()) as { apiKey?: string; provider?: string; baseUrl?: string; model?: string };
+    if (body.provider || body.baseUrl || body.model) {
+      router.updateConfig({
+        provider: body.provider ?? router.getConfig().provider,
+        baseUrl: body.baseUrl ?? router.getConfig().baseUrl,
+        model: body.model ?? router.getConfig().model,
+      });
+    }
+    if (body.apiKey && body.apiKey.trim().length > 0) {
+      await secrets.set('DEEPSEEK_API_KEY', body.apiKey.trim());
+    }
+    const res = await router.testConnection();
+    return c.json(res);
+  });
+
+  app.get('/api/campaigns', (c) => {
+    const p = path.join(repoRoot, 'data/campaigns/manifest.json');
+    if (!fs.existsSync(p)) return c.json([]);
+    return c.json(JSON.parse(fs.readFileSync(p, 'utf8')) as CampaignMeta[]);
+  });
+
+  app.post('/api/campaigns/:id/activate', async (c) => {
+    const id = c.req.param('id');
+    const obsPath = path.join(repoRoot, 'data/campaigns', id, 'obs.jsonl');
+    if (!fs.existsSync(obsPath)) return c.json({ ok: false, error: '未找到该历史危机档案' }, 404);
+    try {
+      await kernel.request('pit.ingest', {
+        source: 'campaign-pack',
+        path: obsPath,
+        idempotency_key: `campaign_${id}`,
+      }, 60000);
+      return c.json({ ok: true, campaign_id: id });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.post('/api/investigations/run', async (c) => {
+    const body = (await c.req.json()) as { asOf: string; campaignId?: string; flags?: unknown };
+    const flags = AblationFlagsSchema.parse(body.flags ?? {});
+    return streamSSE(c, async (stream) => {
+      try {
+        const card = await orchestrator.run({
+          asOf: body.asOf,
+          campaignId: body.campaignId,
+          flags,
+          onEvent: async (ev) => {
+            await stream.writeSSE({ event: 'run_event', data: JSON.stringify(ev) });
+          },
+        });
+        await stream.writeSSE({ event: 'decision_card', data: JSON.stringify(card) });
+      } catch (err) {
+        await stream.writeSSE({
+          event: 'error',
+          data: JSON.stringify({ message: err instanceof Error ? err.message : String(err) }),
+        });
+      }
+    });
+  });
+
+  app.get('/api/investigations', (c) => {
+    const dir = path.join(dataHome, 'traces');
+    if (!fs.existsSync(dir)) return c.json([]);
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort().reverse().slice(0, 30);
+    const list = files.map((f) => {
+      const card = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as DecisionCard;
+      return {
+        run_id: card.run_id,
+        as_of: card.as_of,
+        campaign_id: card.campaign_id,
+        mode: card.mode,
+        risk_level: card.risk_level,
+        headline: card.headline,
+        created_at: card.created_at,
+      };
+    });
+    return c.json(list);
+  });
+
+  app.get('/api/investigations/:id', (c) => {
+    const p = path.join(dataHome, 'traces', `${c.req.param('id')}.json`);
+    if (!fs.existsSync(p)) return c.json({ error: '未找到研判记录' }, 404);
+    return c.json(JSON.parse(fs.readFileSync(p, 'utf8')));
+  });
+
+  app.post('/api/investigations/:id/hitl', async (c) => {
+    const p = path.join(dataHome, 'traces', `${c.req.param('id')}.json`);
+    if (!fs.existsSync(p)) return c.json({ error: '未找到研判记录' }, 404);
+    const body = (await c.req.json()) as { status: 'approved' | 'rejected' | 'overridden' };
+    const card = JSON.parse(fs.readFileSync(p, 'utf8')) as DecisionCard;
+    card.hitl_status = body.status;
+    fs.writeFileSync(p, JSON.stringify(card, null, 2), 'utf8');
+    return c.json(card);
+  });
+
+  app.post('/api/chat/stream', async (c) => {
+    const body = (await c.req.json()) as {
+      question: string;
+      contextCard?: DecisionCard | null;
+      history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    };
+    return streamSSE(c, async (stream) => {
+      try {
+        await chatAgent.streamReply({
+          question: body.question,
+          contextCard: body.contextCard,
+          history: body.history,
+          abortSignal: c.req.raw.signal,
+          onTextDelta: async (delta) => {
+            await stream.writeSSE({ event: 'text_delta', data: JSON.stringify({ delta }) });
+          },
+          onA2ui: async (msg) => {
+            await stream.writeSSE({ event: 'a2ui', data: JSON.stringify(msg) });
+          },
+        });
+        await stream.writeSSE({ event: 'done', data: '{}' });
+      } catch (err) {
+        await stream.writeSSE({
+          event: 'error',
+          data: JSON.stringify({ message: err instanceof Error ? err.message : String(err) }),
+        });
+      }
+    });
+  });
+
+  app.post('/api/files/upload', async (c) => {
+    const formData = await c.req.formData();
+    const file = formData.get('file');
+    if (!file || !(file instanceof File)) return c.json({ error: '未检测到上传文件' }, 400);
+    const buf = Buffer.from(await file.arrayBuffer());
+    const res = await handleDroppedFile({
+      fileName: file.name,
+      buffer: buf,
+      dataHome,
+      collector,
+      kernel,
+    });
+    return c.json(res);
+  });
+
+  app.get('/api/situation/overview', async (c) => {
+    const asOf = c.req.query('as_of') || new Date().toISOString();
+    try {
+      const cfsi = await kernel.request('cfsi.compute', { as_of: asOf });
+      const rawHist = (await kernel.request('db.query', {
+        view: 'cfsi_history',
+        as_of: asOf,
+        limit: 180,
+      })) as { columns?: string[]; rows?: unknown[][] };
+      const rows = zipRows(rawHist?.columns, rawHist?.rows);
+      return c.json({ cfsi, history: { rows } });
+    } catch (err) {
+      return c.json({ cfsi: null, history: { rows: [] }, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/library/sources', async (c) => {
+    try {
+      const list = await collector.request('sources.list', { include_disabled: false });
+      const health = await collector.request('sources.health', {});
+      return c.json({ list, health });
+    } catch (err) {
+      return c.json({ list: { sources: [] }, health: { entries: [] }, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/library/sources/:id/probe', async (c) => {
+    const res = await collector.request('sources.probe', { source_id: c.req.param('id'), timeout_s: 15 });
+    return c.json(res);
+  });
+
+  app.get('/api/library/memory', async (c) => {
+    const q = c.req.query('q') || '跨境金融风险';
+    const asOf = c.req.query('as_of') || new Date().toISOString();
+    try {
+      const res = await kernel.request('memory.search', { query: q, as_of: asOf, top_k: 20 });
+      const stats = await kernel.request('memory.stats', {});
+      return c.json({ res, stats });
+    } catch (err) {
+      return c.json({ res: { hits: [] }, stats: {}, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  const experimentStore = new Map<string, ExperimentReport>();
+  const a2uiIdempotency = new Set<string>();
+
+  app.post('/api/a2ui/action', async (c) => {
+    const body = (await c.req.json()) as { action_id: string; idempotency_key: string; payload?: Record<string, unknown> };
+    if (a2uiIdempotency.has(body.idempotency_key)) {
+      return c.json({ ok: true, deduplicated: true, action_id: body.action_id });
+    }
+    a2uiIdempotency.add(body.idempotency_key);
+    return c.json({ ok: true, deduplicated: false, action_id: body.action_id, executed_at: new Date().toISOString() });
+  });
+
+  app.post('/api/experiments/run', async (c) => {
+    const body = (await c.req.json()) as Parameters<typeof runAblationExperiment>[0];
+    const report = runAblationExperiment(body);
+    experimentStore.set(report.experiment_id, report);
+    return c.json(report);
+  });
+
+  app.get('/api/experiments', (c) => {
+    return c.json([...experimentStore.values()].reverse());
+  });
+
+  app.get('/api/experiments/:id/export', (c) => {
+    const rep = experimentStore.get(c.req.param('id'));
+    if (!rep) return c.text('未找到实验记录', 404);
+    const fmt = (c.req.query('format') || 'md') as 'md' | 'csv' | 'latex';
+    return c.text(exportExperimentReport(rep, fmt), 200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+    });
+  });
+
+  app.get('/api/settings', async (c) => {
+    const key = (await secrets.get('DEEPSEEK_API_KEY')) ?? (await secrets.get('CBR_API_KEY'));
+    const jevKey = await secrets.get('TYPESAFE_API_KEY');
+    const cfg = router.getConfig();
+    return c.json({
+      provider: cfg.provider,
+      baseUrl: cfg.baseUrl,
+      model: cfg.model,
+      lockModels: cfg.lockModels,
+      maskedApiKey: maskSecret(key),
+      maskedJevKey: maskSecret(jevKey),
+    });
+  });
+
+  app.put('/api/settings', async (c) => {
+    const body = (await c.req.json()) as {
+      provider?: string;
+      baseUrl?: string;
+      model?: string;
+      lockModels?: boolean;
+      apiKey?: string;
+      jevKey?: string;
+    };
+    router.updateConfig({
+      provider: body.provider,
+      baseUrl: body.baseUrl,
+      model: body.model,
+      lockModels: body.lockModels,
+    });
+    if (body.apiKey && body.apiKey.trim()) await secrets.set('DEEPSEEK_API_KEY', body.apiKey.trim());
+    if (body.jevKey && body.jevKey.trim()) await secrets.set('TYPESAFE_API_KEY', body.jevKey.trim());
+    return c.json({ ok: true });
+  });
+
+  app.get('/api/research/mediatone', (c) => {
+    const agg = (c.req.query('agg') || 'mean') as 'mean' | 'weighted' | 'median';
+    const docsPath = path.join(repoRoot, 'data/campaigns/jpy-carry-2024/docs.jsonl');
+    const docs: Array<{ date: string; text: string }> = [];
+    if (fs.existsSync(docsPath)) {
+      for (const line of fs.readFileSync(docsPath, 'utf8').split('\n')) {
+        if (!line.trim()) continue;
+        const d = JSON.parse(line) as { publish_time?: string; title?: string; body?: string };
+        docs.push({ date: String(d.publish_time ?? '').slice(0, 10), text: `${d.title ?? ''} ${d.body ?? ''}` });
+      }
+    }
+    return c.json(computeMediaToneSeries(docs, agg));
+  });
+
+  app.post('/api/research/moe/preview', async (c) => {
+    const body = (await c.req.json()) as {
+      authorityScore?: number | null;
+      sentimentScore?: number | null;
+      activityScore?: number | null;
+      divergenceScore?: number | null;
+    };
+    const moe = evaluateMoeExperts({
+      authorityScore: body.authorityScore ?? 0.72,
+      sentimentScore: body.sentimentScore ?? 0.64,
+      activityScore: body.activityScore ?? 0.51,
+      divergenceScore: body.divergenceScore ?? 0.68,
+    });
+    const semantic8d = semanticize8Dimensions({
+      text_formality: body.authorityScore ?? 0.72,
+      audio_sentiment: body.sentimentScore ?? null,
+      image_sentiment: null,
+      video_persuasiveness: null,
+      text_image_sentiment: body.sentimentScore ?? 0.64,
+      text_video_credibility: null,
+      image_video_activity: body.activityScore ?? 0.51,
+      multimodal_state_score: moe.weighted_score,
+    });
+    return c.json({ moe, semantic8d });
+  });
+
+  app.post('/api/research/reflection/run', async (c) => {
+    const body = (await c.req.json()) as { caseId?: string; oldWeight?: number; predictedProb?: number; realizedHighStress?: boolean };
+    const update = computeHlrWeightUpdate({
+      caseId: body.caseId ?? 'case_2020_covid',
+      oldWeight: body.oldWeight ?? 1.0,
+      predictedProb: body.predictedProb ?? 0.82,
+      realizedHighStress: body.realizedHighStress ?? true,
+    });
+    return c.json(update);
+  });
+
+  app.post('/api/multimodal/import', async (c) => {
+    const body = (await c.req.json()) as { rawJson: string; modality: 'audio' | 'image' | 'video'; asOf?: string };
+    const pack = parseOfflineFeaturePack(body.rawJson, body.modality, body.asOf ?? new Date().toISOString());
+    return c.json(pack);
+  });
+
+  app.get('/api/brief/:runId', (c) => {
+    const p = path.join(dataHome, 'traces', `${c.req.param('runId')}.json`);
+    if (!fs.existsSync(p)) return c.text('未找到研判记录', 404);
+    const card = JSON.parse(fs.readFileSync(p, 'utf8')) as DecisionCard;
+    return c.text(exportDecisionBriefMarkdown(card), 200, {
+      'Content-Type': 'text/markdown; charset=utf-8',
+    });
+  });
+
+  app.get('/api/diagnostics', (c) => {
+    return c.json({
+      kernel_ready: kernel.isReady,
+      collector_ready: collector.isReady,
+      kernel_logs: kernel.stderrLogs.slice(-30),
+      collector_logs: collector.stderrLogs.slice(-30),
+      data_home: dataHome,
+    });
+  });
+
+  const shutdown = async () => {
+    await Promise.allSettled([kernel.shutdown(), collector.shutdown()]);
+  };
+
+  return { app, kernel, collector, shutdown };
+}
