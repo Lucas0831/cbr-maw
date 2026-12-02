@@ -49,3 +49,5 @@ export function formatSignedChange(
     colorClass: isRed ? 'text-[var(--danger-ink)]' : 'text-[var(--ok-ink)]',
   };
 }
+
+export * from './components.js';

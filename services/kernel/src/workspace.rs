@@ -6,10 +6,10 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 /// 当前 schema 版本（与 `initialize.result.schema_version` 一致）。
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// 已知历史版本（供 `workspace.migrate` 报错时列出）。
-pub const AVAILABLE_VERSIONS: [i64; 3] = [1, 2, 3];
+pub const AVAILABLE_VERSIONS: [i64; 4] = [1, 2, 3, 4];
 
 const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS meta(key VARCHAR PRIMARY KEY, value VARCHAR);
@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS signals(
   limitations VARCHAR,
   model_version VARCHAR,
   label_version VARCHAR,
-  evidence_id VARCHAR
+  evidence_id VARCHAR,
+  horizons VARCHAR
 );
 
 CREATE TABLE IF NOT EXISTS cfsi_history(
@@ -197,10 +198,15 @@ impl Workspace {
             ))
             .with_detail(json!({"target_version": target, "available": AVAILABLE_VERSIONS})));
         }
-        // v1→v2→v3 均为增量表/列；建表语句本身幂等，迁移只更新版本号。
+        // v1→v2→v3→v4 均为增量表/列；建表语句本身幂等，迁移只更新版本号。
         self.conn
             .execute_batch(SCHEMA_SQL)
             .map_err(|e| KernelError::internal(format!("迁移失败: {e}")))?;
+        // v4：signals 增加 horizons（分期限条件概率），老库缺少该列。
+        // 允许失败：库已是 v4 时列已存在。
+        let _ = self.conn.execute_batch(
+            "ALTER TABLE signals ADD COLUMN IF NOT EXISTS horizons VARCHAR",
+        );
         self.set_meta("schema_version", &target.to_string())?;
         Ok(())
     }

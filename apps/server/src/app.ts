@@ -12,6 +12,9 @@ import {
 import {
   DataPipeline,
   FileSecretStore,
+  MonitorService,
+  computeLedgerStats,
+  ensureDataLayout,
   InvestigationOrchestrator,
   JevJudgeClient,
   ScholarChatAgent,
@@ -95,6 +98,47 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   });
   const chatAgent = new ScholarChatAgent(router);
   const pipeline = new DataPipeline({ kernel, collector, dataHome, repoRoot });
+  ensureDataLayout(dataHome);
+
+  const monitorEvents: Array<{ title: string; body: string; runId: string; level: string; ts: string }> = [];
+
+  // 监控编排：早间巡检 + 盘中两级闸门 + 命中台账。
+  // 这里注入 runInvestigation，避免 core 反向依赖本文件的 orchestrator。
+  const monitor = new MonitorService({
+    dataHome,
+    kernel,
+    runInvestigation: async (asOf) =>
+      orchestrator.run({ asOf, flags: AblationFlagsSchema.parse({ mode: 'collaborative' }) }),
+    resolveCard: (runId) => {
+      const p = path.join(dataHome, 'traces', `${runId}.json`);
+      if (!fs.existsSync(p)) return null;
+      try {
+        return JSON.parse(fs.readFileSync(p, 'utf8')) as DecisionCard;
+      } catch {
+        return null;
+      }
+    },
+    fetchSignal: async (asOf) => {
+      const res = await kernel.request<{
+        level?: string;
+        value?: number;
+        horizons?: { '5'?: number | null; '10'?: number | null; '20'?: number | null };
+      }>('signal.compute', { as_of: asOf });
+      return {
+        level: res?.level ?? 'medium',
+        horizons: {
+          h5: res?.horizons?.['5'] ?? null,
+          h10: res?.horizons?.['10'] ?? null,
+          h20: res?.horizons?.['20'] ?? null,
+        },
+      };
+    },
+    notify: (payload) => {
+      // 统一出口：桌面端由 Electron 主进程接手系统通知；服务端模式写入事件日志。
+      monitorEvents.push({ ...payload, ts: new Date().toISOString() });
+      if (monitorEvents.length > 100) monitorEvents.shift();
+    },
+  });
 
   const app = new Hono();
   app.use('/api/*', cors());
@@ -662,6 +706,48 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     }
   });
 
+  // ---- 监控 ---------------------------------------------------------------
+  app.get('/api/monitor', (c) => {
+    const snap = monitor.snapshot();
+    return c.json({
+      ...snap,
+      config: monitor.getConfig(),
+      ledger: { entries: monitor.getLedger().slice(-50).reverse(), stats: computeLedgerStats(monitor.getLedger()) },
+      events: monitorEvents.slice(-20).reverse(),
+      dataHome,
+    });
+  });
+
+  app.put('/api/monitor/config', async (c) => {
+    const body = (await c.req.json()) as Partial<ReturnType<typeof monitor.getConfig>>;
+    return c.json({ ok: true, config: monitor.updateConfig(body) });
+  });
+
+  // 手动触发一次完整研判（走完整护栏检查，便于验证闸门行为）
+  app.post('/api/monitor/sweep', async (c) => {
+    try {
+      const res = await monitor.runSweepIfDue();
+      return c.json({ ok: true, ...res });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  // 手动触发一次盘中闸门评估（只跑轻量信号，不必然升级）
+  app.post('/api/monitor/intraday', async (c) => {
+    try {
+      const res = await monitor.runIntraday();
+      return c.json({ ok: true, ...res });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.get('/api/monitor/ledger', (c) => {
+    const entries = monitor.getLedger();
+    return c.json({ entries: entries.slice(-100).reverse(), stats: computeLedgerStats(entries) });
+  });
+
   app.get('/api/diagnostics', (c) => {
     return c.json({
       kernel_ready: kernel.isReady,
@@ -672,7 +758,11 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     });
   });
 
+  // 早间巡检定时器（每分钟检查，仅在到点且当日未跑时执行）
+  monitor.start();
+
   const shutdown = async () => {
+    monitor.stop();
     await Promise.allSettled([kernel.shutdown(), collector.shutdown()]);
   };
 

@@ -209,6 +209,51 @@ export const DecisionCardSchema = z.object({
     budget_truncated: z.boolean(),
   }),
   loss: LossBreakdownSchema,
+  // 置信度结构化分解：让"为什么是 0.62"可展开、可审计。
+  confidence_breakdown: z
+    .object({
+      factors: z.object({
+        evidenceCoverage: z.number(),
+        semanticPass: z.number(),
+        conflictClear: z.number(),
+        subjectAgreement: z.number(),
+        dataCoverage: z.number(),
+        judgeAvailable: z.number(),
+      }),
+      weights: z.object({
+        evidenceCoverage: z.number(),
+        semanticPass: z.number(),
+        conflictClear: z.number(),
+        subjectAgreement: z.number(),
+        dataCoverage: z.number(),
+        judgeAvailable: z.number(),
+      }),
+      limiting: z.array(z.string()),
+    })
+    .nullable()
+    .default(null),
+  // 覆盖度分级：official 才产生告警/进台账；reference 只展示；insufficient 拒绝出结论。
+  coverage: z
+    .object({
+      tier: z.enum(['official', 'reference', 'insufficient']),
+      dims_covered: z.number(),
+      dims_total: z.number(),
+      ratio: z.number(),
+      alert_eligible: z.boolean(),
+      ledger_eligible: z.boolean(),
+      label: z.string(),
+      gaps: z
+        .array(
+          z.object({
+            dimension: z.string(),
+            reason: z.string(),
+            action: z.enum(['collect', 'upload']),
+          }),
+        )
+        .default([]),
+    })
+    .nullable()
+    .default(null),
   hitl_required: z.boolean(),
   hitl_reasons: z.array(z.string()),
   hitl_status: z.enum(['none', 'pending', 'approved', 'rejected', 'overridden']).default('none'),
@@ -301,3 +346,90 @@ export interface InitStatus {
   workspace_series_count: number;
   campaigns_ready: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// 监控：三层差异 / 命中台账（跨 core 与 web 共享的纯类型，无运行时依赖）
+// ---------------------------------------------------------------------------
+
+export const DataLayerDeltaSchema = z.object({
+  new_series: z.array(z.string()),
+  coverage_from: z.number().nullable(),
+  coverage_to: z.number().nullable(),
+  dims_from: z.number().nullable(),
+  dims_to: z.number().nullable(),
+});
+export type DataLayerDelta = z.infer<typeof DataLayerDeltaSchema>;
+
+export const HorizonDeltaSchema = z.object({
+  h5: z.number().nullable(),
+  h10: z.number().nullable(),
+  h20: z.number().nullable(),
+});
+export type HorizonDelta = z.infer<typeof HorizonDeltaSchema>;
+
+export const ConclusionDeltaSchema = z.object({
+  risk_level: z.object({ from: z.string(), to: z.string() }).nullable(),
+  confidence: z.object({ from: z.number(), to: z.number() }).nullable(),
+  horizons: HorizonDeltaSchema,
+  actions: z.array(z.object({ role: z.string(), from: z.string(), to: z.string() })),
+  conflicts_added: z.number(),
+  conflicts_resolved: z.number(),
+  new_kb_citations: z.number(),
+});
+export type ConclusionDelta = z.infer<typeof ConclusionDeltaSchema>;
+
+export const AttributionSchema = z.object({
+  target: z.string(),
+  evidence_ids: z.array(z.string()),
+  statement: z.string(),
+});
+export type Attribution = z.infer<typeof AttributionSchema>;
+
+export const CardDeltaSchema = z.object({
+  has_baseline: z.boolean(),
+  baseline_run_id: z.string().optional(),
+  baseline_at: z.string().optional(),
+  data: DataLayerDeltaSchema,
+  conclusions: ConclusionDeltaSchema,
+  attributions: z.array(AttributionSchema),
+  material: z.boolean(),
+  quiet_reason: z.string().optional(),
+});
+export type CardDelta = z.infer<typeof CardDeltaSchema>;
+
+export const LedgerHorizonStatsSchema = z.object({
+  h5: z.number().nullable(),
+  h10: z.number().nullable(),
+  h20: z.number().nullable(),
+});
+export type LedgerHorizonStats = z.infer<typeof LedgerHorizonStatsSchema>;
+
+export const LedgerStatsSchema = z.object({
+  total: z.number(),
+  settled: z.number(),
+  hit_rate: LedgerHorizonStatsSchema,
+  false_alarm: LedgerHorizonStatsSchema,
+  miss: LedgerHorizonStatsSchema,
+});
+export type LedgerStats = z.infer<typeof LedgerStatsSchema>;
+
+export const MonitorConfigSchema = z.object({
+  sweepAt: z.string(),
+  intradayEnabled: z.boolean(),
+  cooldownMinutes: z.number(),
+  maxFullRunsPerDay: z.number(),
+  dailyTokenBudget: z.number(),
+  sweepEnabled: z.boolean(),
+});
+export type MonitorConfig = z.infer<typeof MonitorConfigSchema>;
+
+export const MonitorStateSchema = z.object({
+  lastSweepDate: z.string().nullable(),
+  lastFullRunAt: z.string().nullable(),
+  lastFullRunId: z.string().nullable(),
+  dayKey: z.string().nullable(),
+  fullRunsToday: z.number(),
+  tokensToday: z.number(),
+  lastGateAt: z.string().nullable(),
+});
+export type MonitorState = z.infer<typeof MonitorStateSchema>;

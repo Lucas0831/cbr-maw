@@ -8,6 +8,7 @@ pub mod db;
 pub mod embedder;
 pub mod error;
 pub mod features;
+pub mod horizons;
 pub mod ingest;
 pub mod kb;
 pub mod memory;
@@ -706,7 +707,7 @@ impl tools::source::DataSource for WorkspaceSource<'_> {
             .ws
             .conn
             .prepare(
-                "SELECT as_of, signal_id, value, level, dims, missing_dims, limitations, model_version, label_version, evidence_id \
+                "SELECT as_of, signal_id, value, level, dims, missing_dims, limitations, model_version, label_version, evidence_id, horizons \
                  FROM signals WHERE as_of <= CAST(? AS DATE) ORDER BY as_of DESC LIMIT 1",
             )
             .ok()?;
@@ -716,11 +717,19 @@ impl tools::source::DataSource for WorkspaceSource<'_> {
         let row = rows.next().ok()??;
         let day: chrono::NaiveDate = row.get(0).ok()?;
         let value: f64 = row.get(2).ok()?;
+        // 分期限条件概率：优先读已持久化的 horizons（v4 起）。
+        // 老库无该列/为空时如实返回 null，绝不复制单一 value 冒充三个期限。
+        let horizons: Value = row
+            .get::<usize, Option<String>>(10)
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .unwrap_or_else(|| json!({"5": Value::Null, "10": Value::Null, "20": Value::Null}));
         Some(json!({
             "as_of": day.format("%Y-%m-%d").to_string(),
             "signal_id": row.get::<usize, String>(1).ok(),
             "model_version": row.get::<usize, String>(7).ok(),
-            "horizons": {"5": value, "10": value, "20": value},
+            "horizons": horizons,
             "percentile": value,
             "level": row.get::<usize, String>(3).ok(),
             "drivers": [],

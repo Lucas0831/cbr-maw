@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { serve } from '@hono/node-server';
+import { resolveDataHome } from '@cbr-maw/core';
 import { createCbrApp } from './app.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');
@@ -15,7 +16,11 @@ if (fs.existsSync(envFile)) {
   }
 }
 
-const DATA_HOME = process.env.CBR_DATA_HOME || path.join(REPO_ROOT, '.local-workspace');
+// 数据根：CBR_DATA_HOME > ~/.cbr。仓库内的 .local-workspace 只作为开发默认。
+const DATA_HOME = resolveDataHome(
+  process.env.CBR_DATA_HOME ||
+    (process.env.NODE_ENV === 'production' ? undefined : path.join(REPO_ROOT, '.local-workspace')),
+);
 const { app, shutdown } = createCbrApp({ repoRoot: REPO_ROOT, dataHome: DATA_HOME });
 
 const port = Number(process.env.CBR_SERVER_PORT || 3847);

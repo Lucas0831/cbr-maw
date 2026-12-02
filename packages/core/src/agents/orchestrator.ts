@@ -20,6 +20,7 @@ import type { SidecarSupervisor } from '../sidecar/supervisor.js';
 import type { SlotRouter } from '../llm/slot-router.js';
 import type { JevJudgeClient } from '../llm/jev.js';
 import { PermissionGate, type RolePolicy } from './gate/permission-gate.js';
+import { assessCoverage, deriveConfidence, factorsFromCard, type CoverageAssessment } from '../research/coverage.js';
 
 export interface OrchestratorDeps {
   kernel: SidecarSupervisor;
@@ -108,6 +109,7 @@ export class InvestigationOrchestrator {
     let cfsiValue: number | null = null;
     let cfsiPercentile: number | null = null;
     let cfsiLevel: RiskLevel | null = null;
+    let coverage: CoverageAssessment | null = null;
     let horizonProbs: { h5: number | null; h10: number | null; h20: number | null } = {
       h5: null,
       h10: null,
@@ -122,6 +124,8 @@ export class InvestigationOrchestrator {
         cfsi?: number;
         level?: string;
         tau?: number;
+        dims?: Record<string, unknown>;
+        missing_dims?: string[];
         limitations?: string[];
       }>('cfsi.compute', { as_of: asOf });
       if (typeof cfsiRes?.cfsi === 'number') {
@@ -140,6 +144,11 @@ export class InvestigationOrchestrator {
           if (!limitations.includes(l)) limitations.push(l);
         }
       }
+      const dimKeys = Object.keys((cfsiRes?.dims as Record<string, unknown> | undefined) ?? {});
+      const missing = Array.isArray((cfsiRes as { missing_dims?: string[] })?.missing_dims)
+        ? ((cfsiRes as { missing_dims?: string[] }).missing_dims as string[])
+        : [];
+      coverage = assessCoverage({ availableDims: dimKeys, missingDims: missing });
     } catch {
       limitations.push('CFSI 压力指数未能完整计算（部分维度可能缺失）。');
     }
@@ -497,7 +506,19 @@ export class InvestigationOrchestrator {
     const quantVerified = [...evidencePool.values()].some((e) => e.kind === 'tool' && typeof e.value === 'number');
     // 定级真源：kernel 的训练期分位带 level；kernel 不可用时才回退到分位映射。
     let overallLevel: RiskLevel = cfsiLevel ?? deriveRiskLevel(cfsiPercentile);
-    let confidence = quantVerified ? 0.82 : 0.42;
+
+    // 置信度结构化推导（不再是常数）：证据覆盖 / 语义核验 / 冲突清晰度 /
+    // 主体一致度 / 数据覆盖 / 裁判可用性 加权。每项都对用户可展开。
+    const confidenceBreakdown = deriveConfidence(
+      factorsFromCard({
+        evidence: [...evidencePool.values()],
+        semantic_checks: semanticChecks,
+        conflicts,
+        role_cards: roleCards,
+        coverage: coverage ? { ratio: coverage.ratio } : undefined,
+      }),
+    );
+    let confidence = confidenceBreakdown.confidence;
 
     if (!quantVerified) {
       confidence = Math.min(confidence, 0.45);
@@ -506,6 +527,18 @@ export class InvestigationOrchestrator {
     }
     if (!semanticChecks.some((s) => s.judge_available)) {
       limitations.push('JEV 裁判未配置或不可达，语义核验已按规则门卫回退（无模型置信度）。');
+    }
+    // 覆盖度不足时必须说清楚后果：参考级不产生正式告警、不进命中台账。
+    if (coverage && coverage.tier !== 'official') {
+      limitations.push(
+        `数据覆盖度：${coverage.label}。当前结论${coverage.alertEligible ? '' : '不产生正式告警，也不进入命中台账'}。`,
+      );
+      if (coverage.gaps.length > 0) {
+        limitations.push(`缺口维度：${coverage.gaps.map((g) => g.dimension).join('、')}（补数据后恢复正式口径）。`);
+      }
+    }
+    if (coverage && coverage.tier === 'insufficient') {
+      throw new Error(`数据不足，拒绝出结论：${coverage.label}。请先补齐至少 3 个维度的驱动序列。`);
     }
 
     const unresolvedCount = conflicts.filter((c) => !c.resolved).length;
@@ -553,6 +586,23 @@ export class InvestigationOrchestrator {
       mode,
       risk_level: overallLevel,
       confidence: Number(confidence.toFixed(2)),
+      confidence_breakdown: {
+        factors: confidenceBreakdown.factors,
+        weights: confidenceBreakdown.weights,
+        limiting: confidenceBreakdown.limiting,
+      },
+      coverage: coverage
+        ? {
+            tier: coverage.tier,
+            dims_covered: coverage.dimsCovered,
+            dims_total: coverage.dimsTotal,
+            ratio: coverage.ratio,
+            alert_eligible: coverage.alertEligible,
+            ledger_eligible: coverage.ledgerEligible,
+            label: coverage.label,
+            gaps: coverage.gaps,
+          }
+        : null,
       quantitative_verified: quantVerified,
       lead_time_days: 5,
       headline: `${asOf.slice(0, 10)} 跨境金融风险协同研判：${levelZh(overallLevel)}（${roleCards.map((r) => `${r.display_name.slice(0, 2)}:${r.action_label_zh}`).join(' / ')}）`,

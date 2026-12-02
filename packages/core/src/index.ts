@@ -16,3 +16,8 @@ export * from './research/moe-experts.js';
 export * from './research/dual-path-measure.js';
 export * from './research/mediatone.js';
 export * from './research/reflection.js';
+export * from './research/coverage.js';
+export * from './monitor/delta.js';
+export * from './monitor/scheduler.js';
+export * from './monitor/service.js';
+export * from './config/paths.js';

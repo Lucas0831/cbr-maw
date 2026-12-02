@@ -7,6 +7,7 @@
 use crate::cfsi;
 use crate::error::{KernelError, Result};
 use crate::features;
+use crate::horizons;
 use crate::numeric::r;
 use crate::pit::SeriesCatalog;
 use crate::workspace::Workspace;
@@ -53,6 +54,26 @@ pub fn compute(ws: &Workspace, catalog: &SeriesCatalog, as_of: &str) -> Result<V
     let values: Vec<f64> = dims.values().filter_map(|v| v.as_f64()).collect();
     let value = values.iter().sum::<f64>() / values.len() as f64;
 
+    // 分期限条件概率：P(未来 N 日内进入高压力 | 当前压力分位)。
+    // 历史不足时用全局频率/内置先验兜底，并在 diagnostics 里标注。
+    let cfsi_now = cfsi_value["cfsi"].as_f64().unwrap_or(value * 100.0);
+    let (horizons_json, horizon_diagnostics) =
+        match horizons::compute_for_workspace(ws, catalog, as_of, cfsi_now) {
+            Ok((h, d)) => (h, d),
+            Err(err) => {
+                // 不可算时如实返回 null，不复制单一 value 冒充三个期限。
+                let nulls = json!({"5": Value::Null, "10": Value::Null, "20": Value::Null});
+                (
+                    nulls,
+                    json!([{
+                        "reason": format!("分期限概率不可算：{err}"),
+                        "fallback_used": true,
+                        "basis": "unavailable",
+                    }]),
+                )
+            }
+        };
+
     let mut limitations: Vec<Value> = cfsi_value["limitations"]
         .as_array()
         .cloned()
@@ -81,6 +102,8 @@ pub fn compute(ws: &Workspace, catalog: &SeriesCatalog, as_of: &str) -> Result<V
     let result = json!({
         "signal_id": signal_id,
         "value": r(value),
+        "horizons": horizons_json,
+        "horizon_diagnostics": horizon_diagnostics,
         "dims": dims,
         "missing_dims": missing_dims,
         "limitations": limitations,
@@ -99,8 +122,8 @@ pub fn compute(ws: &Workspace, catalog: &SeriesCatalog, as_of: &str) -> Result<V
 
     ws.conn
         .execute(
-            "INSERT OR REPLACE INTO signals(as_of, signal_id, value, level, dims, missing_dims, limitations, model_version, label_version, evidence_id) \
-             VALUES (CAST(? AS DATE), ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO signals(as_of, signal_id, value, level, dims, missing_dims, limitations, model_version, label_version, evidence_id, horizons) \
+             VALUES (CAST(? AS DATE), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             duckdb::params![
                 day,
                 result["signal_id"].as_str(),
@@ -112,6 +135,7 @@ pub fn compute(ws: &Workspace, catalog: &SeriesCatalog, as_of: &str) -> Result<V
                 MODEL_VERSION,
                 result["provenance"]["label_version"].as_str(),
                 evidence_id,
+                result["horizons"].to_string(),
             ],
         )
         .map_err(|e| KernelError::internal(e.to_string()))?;
@@ -125,7 +149,8 @@ pub fn as_risk_signal(signal: &Value) -> Value {
     json!({
         "as_of": signal["provenance"]["train_end"].as_str().map(|_| "").unwrap_or(""),
         "model_version": signal["model_version"],
-        "horizons": {"5": value, "10": value, "20": value},
+        // 使用真实分期限条件概率；缺失则保留 null（不复制单一值）。
+        "horizons": signal.get("horizons").cloned().unwrap_or_else(|| json!({"5": null, "10": null, "20": null})),
         "percentile": value,
         "level": signal["level"],
         "drivers": [],

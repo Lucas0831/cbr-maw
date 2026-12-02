@@ -8,7 +8,7 @@ import type {
   RunEvent,
 } from '@cbr-maw/contracts';
 
-export type SpaceId = 'investigation' | 'situation' | 'library' | 'experiments' | 'settings';
+export type SpaceId = 'monitor' | 'investigation' | 'situation' | 'library' | 'experiments' | 'settings';
 
 export interface ChatTurn {
   id: string;
@@ -29,7 +29,13 @@ interface AppState {
   cmdkOpen: boolean;
   setCmdkOpen: (v: boolean) => void;
 
-  // 仪式感开局与游戏级新手引导
+  // 首次启动欢迎页与新手引导
+  welcomeOpen: boolean;
+  setWelcomeOpen: (v: boolean) => void;
+  /** 完成首次引导：mode=tutorial 表示走了全仿真，skip 表示直接开始。 */
+  completeOnboarding: (opts: { mode: 'tutorial' | 'skip' }) => void;
+  /** 是否已经历过首次全仿真（之后只提供轻量指引）。 */
+  tutorialMode: 'full' | 'light';
   onboardingOpen: boolean;
   setOnboardingOpen: (v: boolean) => void;
   tutorialActive: boolean;
@@ -67,7 +73,7 @@ interface AppState {
 }
 
 export const useAppStore = create<AppState>((set) => ({
-  space: 'investigation',
+  space: 'monitor',
   setSpace: (space) => set({ space }),
   theme: 'light',
   toggleTheme: () =>
@@ -83,7 +89,16 @@ export const useAppStore = create<AppState>((set) => ({
   cmdkOpen: false,
   setCmdkOpen: (cmdkOpen) => set({ cmdkOpen }),
 
-  onboardingOpen: !localStorage.getItem('cbr_onboarded'),
+  welcomeOpen: !localStorage.getItem('cbr_onboarded'),
+  setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
+  completeOnboarding: ({ mode }) => {
+    localStorage.setItem('cbr_onboarded', '1');
+    // 全仿真只在第一次可用；之后重看为轻量指引。
+    localStorage.setItem('cbr_tutorial_mode', mode === 'tutorial' ? 'light' : 'light');
+    set({ welcomeOpen: false, tutorialMode: 'light' });
+  },
+  tutorialMode: (localStorage.getItem('cbr_tutorial_mode') as 'full' | 'light' | null) ?? 'full',
+  onboardingOpen: false,
   setOnboardingOpen: (onboardingOpen) => {
     if (!onboardingOpen) localStorage.setItem('cbr_onboarded', '1');
     set({ onboardingOpen });

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
   BookOpen,
+  Gauge,
   Compass,
   Database,
   FlaskConical,
@@ -22,6 +23,7 @@ import { fetchCampaigns, fetchInitStatus, activateCampaign } from '../lib/api';
 import { useAppStore, type SpaceId } from '../store/useAppStore';
 
 const NAV_ITEMS: Array<{ id: SpaceId; label: string; icon: React.FC<{ className?: string; strokeWidth?: number }> }> = [
+  { id: 'monitor', label: '今日监测', icon: Gauge },
   { id: 'investigation', label: '研判工作台', icon: MessageSquarePlus },
   { id: 'situation', label: '市场态势', icon: Activity },
   { id: 'library', label: '资料库', icon: Database },

@@ -1,4 +1,14 @@
-import type { A2uiMessage, CampaignMeta, DecisionCard, InitStatus, RunEvent } from '@cbr-maw/contracts';
+import type {
+  A2uiMessage,
+  CampaignMeta,
+  CardDelta,
+  DecisionCard,
+  InitStatus,
+  LedgerStats,
+  MonitorConfig,
+  MonitorState,
+  RunEvent,
+} from '@cbr-maw/contracts';
 
 export async function fetchInitStatus(): Promise<InitStatus> {
   const r = await fetch('/api/init/status');
@@ -213,5 +223,39 @@ export async function startTutorialSession(): Promise<{ ok: boolean; error?: str
 
 export async function finishTutorialSession(): Promise<{ ok: boolean; demo_removed?: boolean; error?: string }> {
   const r = await fetch('/api/tutorial/finish', { method: 'POST' });
+  return r.json();
+}
+
+export interface MonitorSnapshotResponse {
+  state: MonitorState;
+  config: MonitorConfig;
+  latest: DecisionCard | null;
+  delta: CardDelta | null;
+  ledger: { entries: Array<Record<string, unknown>>; stats: LedgerStats };
+  events: Array<{ title: string; body: string; runId: string; level: string; ts: string }>;
+  dataHome?: string;
+}
+
+export async function fetchMonitor(): Promise<MonitorSnapshotResponse> {
+  const r = await fetch('/api/monitor');
+  return r.json();
+}
+
+export async function updateMonitorConfig(patch: Partial<MonitorConfig>) {
+  const r = await fetch('/api/monitor/config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return r.json();
+}
+
+export async function triggerSweep(): Promise<{ ok: boolean; ran: boolean; reason: string }> {
+  const r = await fetch('/api/monitor/sweep', { method: 'POST' });
+  return r.json();
+}
+
+export async function triggerIntraday(): Promise<{ ok: boolean; ran: boolean; reason: string; escalated: boolean }> {
+  const r = await fetch('/api/monitor/intraday', { method: 'POST' });
   return r.json();
 }

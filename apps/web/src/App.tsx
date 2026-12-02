@@ -1,8 +1,9 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppShell } from './components/AppShell';
-import { OnboardingModal } from './features/onboarding/OnboardingModal';
+import { WelcomeOverlay } from './features/onboarding/WelcomeOverlay';
 import { TutorialSpotlight } from './features/tutorial/TutorialSpotlight';
+import { MonitorView } from './features/monitor/MonitorView';
 import { InvestigationView } from './features/investigation/InvestigationView';
 import { SituationView } from './features/situation/SituationView';
 import { LibraryView } from './features/library/LibraryView';
@@ -18,13 +19,14 @@ export const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>
       <AppShell>
+        {space === 'monitor' && <MonitorView />}
         {space === 'investigation' && <InvestigationView />}
         {space === 'situation' && <SituationView />}
         {space === 'library' && <LibraryView />}
         {space === 'experiments' && <ExperimentsView />}
         {space === 'settings' && <SettingsView />}
       </AppShell>
-      <OnboardingModal />
+      <WelcomeOverlay />
       <TutorialSpotlight />
     </QueryClientProvider>
   );
