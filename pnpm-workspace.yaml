@@ -2,7 +2,9 @@ packages:
   - 'apps/*'
   - 'packages/*'
 
+# pnpm 12：allowBuilds 显式声明允许执行构建脚本的依赖。
+# electron-winstaller 是 electron-builder 的传递依赖（非直接依赖），仅 Windows 安装包需要。
 allowBuilds:
   esbuild: true
   electron: true
-  electron-winstaller: set this to true or false
+  electron-winstaller: true
