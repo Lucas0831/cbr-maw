@@ -14,7 +14,9 @@ import {
 } from 'lucide-react';
 import { Badge, Button, EmptyState, Metric, SegmentedControl, Skeleton, Surface } from '@cbr-maw/design-system';
 import type { DecisionCard } from '@cbr-maw/contracts';
-import { fetchMonitor, fetchInitStatus } from '../../lib/api';
+import { EChartBox } from '../../components/EChartBox';
+import { fetchMonitor, fetchInitStatus, fetchSituationOverview } from '../../lib/api';
+import { useCssVars } from '../../lib/useCssVar';
 import { useAppStore } from '../../store/useAppStore';
 
 const RISK_TONE: Record<string, 'ok' | 'warn' | 'danger' | 'info'> = {
@@ -68,6 +70,14 @@ const DeltaRow: React.FC<{ label: string; from: string; to: string; tone?: 'ok' 
 export const MonitorView: React.FC = () => {
   const { setSpace, setCurrentCard, activeCampaign } = useAppStore();
   const [range, setRange] = React.useState<'today' | 'week'>('today');
+  // ECharts 不解析 CSS 变量，必须取实际色值。
+  const chartColors = useCssVars({
+    line: '--info-solid',
+    area: '--info-tint',
+    axis: '--border-default',
+    grid: '--border-subtle',
+    label: '--text-tertiary',
+  });
 
   const { data: status } = useQuery({ queryKey: ['init-status'], queryFn: fetchInitStatus, refetchInterval: 30000 });
   const { data, isLoading, refetch, isFetching } = useQuery({
@@ -75,6 +85,16 @@ export const MonitorView: React.FC = () => {
     queryFn: fetchMonitor,
     refetchInterval: 60000,
   });
+
+  const asOfForChart = data?.latest?.as_of ?? new Date().toISOString();
+  const { data: situation } = useQuery({
+    queryKey: ['monitor-cfsi', asOfForChart],
+    queryFn: () => fetchSituationOverview(asOfForChart),
+    staleTime: 5 * 60 * 1000,
+  });
+  const allHistoryPoints = (situation?.history?.rows ?? []) as Array<Record<string, unknown>>;
+  // 时间范围只影响图表窗口：今日=最近 21 个点，本周=最近 60 个点。
+  const historyPoints = allHistoryPoints.slice(range === 'today' ? -21 : -60);
 
   const latest: DecisionCard | null = data?.latest ?? null;
   const delta = data?.delta ?? null;
@@ -296,6 +316,50 @@ export const MonitorView: React.FC = () => {
           </Surface>
         </section>
 
+        {/* ── CFSI 走势：趋势比单点更有信息量 ── */}
+        {historyPoints.length > 1 ? (
+          <Surface>
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-xs font-semibold text-[var(--text-primary)]">压力指数走势</h2>
+              <span className="font-mono-code text-[10px] text-[var(--text-tertiary)]">
+                最近 {historyPoints.length} 个采样点 · 0–100 为训练期经验压力分位
+              </span>
+            </div>
+            <EChartBox
+              className="h-40 w-full"
+              option={{
+                animationDuration: 420,
+                grid: { left: 34, right: 12, top: 10, bottom: 20 },
+                xAxis: {
+                  type: 'category',
+                  data: historyPoints.map((r) => String(r.as_of ?? r.obs_date ?? r.date ?? '')),
+                  axisLine: { lineStyle: { color: chartColors.axis } },
+                  axisLabel: { color: chartColors.label, fontSize: 9, hideOverlap: true },
+                },
+                yAxis: {
+                  type: 'value',
+                  min: 0,
+                  max: 100,
+                  splitLine: { lineStyle: { color: chartColors.grid } },
+                  axisLabel: { color: chartColors.label, fontSize: 9 },
+                },
+                tooltip: { trigger: 'axis' },
+                series: [
+                  {
+                    name: 'CFSI',
+                    type: 'line',
+                    smooth: 0.25,
+                    showSymbol: false,
+                    lineStyle: { width: 1.6, color: chartColors.line },
+                    areaStyle: { color: chartColors.area },
+                    data: historyPoints.map((r) => Number(r.cfsi ?? 0)),
+                  },
+                ],
+              }}
+            />
+          </Surface>
+        ) : null}
+
         {/* ── 命中台账：把"该不该信"变成事实 ── */}
         <Surface>
           <div className="mb-2.5 flex items-center justify-between">
@@ -322,16 +386,18 @@ export const MonitorView: React.FC = () => {
                 ] as const
               ).map(([label, hit, fa, miss]) => (
                 <div key={label} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2.5">
-                  <div className="text-[10px] text-[var(--text-tertiary)]">{label}窗口</div>
-                  <div className="mt-1 flex items-baseline gap-1">
+                  <div className="flex items-baseline justify-between">
+                    <span className="text-[10px] text-[var(--text-tertiary)]">{label}窗口</span>
                     <span className="text-sm font-semibold tabular-nums text-[var(--text-primary)]">
                       {hit === null ? '—' : `${(hit * 100).toFixed(0)}%`}
                     </span>
-                    <span className="text-[10px] text-[var(--text-tertiary)]">命中</span>
                   </div>
-                  <div className="mt-1 flex justify-between font-mono-code text-[10px] text-[var(--text-tertiary)]">
-                    <span>误报 {fa === null ? '—' : `${(fa * 100).toFixed(0)}%`}</span>
-                    <span>漏报 {miss === null ? '—' : `${(miss * 100).toFixed(0)}%`}</span>
+                  <div className="mt-1 flex items-center justify-between font-mono-code text-[10px] text-[var(--text-tertiary)]">
+                    <span>命中率</span>
+                    <span className="flex gap-2">
+                      <span>误报 {fa === null ? '—' : `${(fa * 100).toFixed(0)}%`}</span>
+                      <span>漏报 {miss === null ? '—' : `${(miss * 100).toFixed(0)}%`}</span>
+                    </span>
                   </div>
                 </div>
               ))}

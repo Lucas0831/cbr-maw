@@ -843,6 +843,86 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     return c.json({ entries: entries.slice(-100).reverse(), stats: computeLedgerStats(entries) });
   });
 
+  // ---- 历史回测（确定性，零 token）----------------------------------------
+  // 对 5 份历史危机档案：在危机当日算一次 CFSI 等级，再分别看 T+5/10/20 日
+  // （按日历日近似交易日）的实际等级，判断"是否在期限内进入高压力"。
+  // 全部走 cfsi.compute（确定性），不调用 LLM，因此可随时重跑。
+  app.get('/api/backtest', async (c) => {
+    const manifestPath = path.join(repoRoot, 'data/campaigns/manifest.json');
+    if (!fs.existsSync(manifestPath)) return c.json({ cases: [], error: '未找到历史档案清单' });
+    const campaigns = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as CampaignMeta[];
+
+    const shift = (iso: string, days: number): string => {
+      const d = new Date(iso);
+      d.setDate(d.getDate() + days);
+      return d.toISOString();
+    };
+    const rank: Record<string, number> = { low: 0, medium: 1, high: 2, critical: 3 };
+
+    const cases = [];
+    for (const camp of campaigns) {
+      const asOf = camp.as_of;
+      let baseline: { level: string; cfsi: number } | null = null;
+      try {
+        const res = await kernel.request<{ level?: string; cfsi?: number }>('cfsi.compute', { as_of: asOf }, 30000);
+        if (res?.level) baseline = { level: res.level, cfsi: Number(res.cfsi ?? 0) };
+      } catch {
+        baseline = null;
+      }
+      if (!baseline) {
+        cases.push({ campaign_id: camp.id, title: camp.title, as_of: asOf, available: false });
+        continue;
+      }
+
+      const horizons: Array<{ h: number; dayOffset: number; level: string | null; reachedHigh: boolean | null }> = [];
+      for (const [h, offset] of [[5, 7], [10, 14], [20, 28]] as const) {
+        try {
+          const res = await kernel.request<{ level?: string }>(
+            'cfsi.compute',
+            { as_of: shift(asOf, offset) },
+            30000,
+          );
+          const level = res?.level ?? null;
+          horizons.push({ h, dayOffset: offset, level, reachedHigh: level ? rank[level] >= 2 : null });
+        } catch {
+          horizons.push({ h, dayOffset: offset, level: null, reachedHigh: null });
+        }
+      }
+
+      cases.push({
+        campaign_id: camp.id,
+        title: camp.title,
+        as_of: asOf,
+        available: true,
+        baseline,
+        horizons,
+        /** 当日判定为 high+ 且 20 日内确实进入高压 → 有效预警 */
+        hit: rank[baseline.level] >= 2 && horizons.some((x) => x.reachedHigh === true),
+      });
+    }
+
+    const scored = cases.filter((x) => 'baseline' in x && x.available) as Array<{
+      baseline: { level: string };
+      hit: boolean;
+      horizons: Array<{ reachedHigh: boolean | null }>;
+    }>;
+    const predictedHigh = scored.filter((x) => rank[x.baseline.level] >= 2).length;
+    const hits = scored.filter((x) => x.hit).length;
+    return c.json({
+      cases,
+      summary: {
+        total: cases.length,
+        available: scored.length,
+        predicted_high: predictedHigh,
+        hits,
+        hit_rate: predictedHigh > 0 ? Number((hits / predictedHigh).toFixed(3)) : null,
+        note:
+          '回测仅评估确定性压力指数的定级能力，不包含 LLM 判断；期限按日历日近似交易日，' +
+          '样本量等于档案数（5），不足以做显著性检验。',
+      },
+    });
+  });
+
   // ---- 上传映射向导 -------------------------------------------------------
   // 两段式：先 preview（只清洗，不落库），让用户确认/纠正列名映射，再 commit。
   // 自动映射对同义词、缩写、双语表头的命中率有限；没有纠正机制时

@@ -363,3 +363,14 @@ export async function fetchSeriesCatalog(): Promise<SeriesMeta[]> {
   const data = (await r.json()) as { series: SeriesMeta[] };
   return data.series ?? [];
 }
+
+export interface SituationOverview {
+  cfsi?: { cfsi?: number; level?: string; percentile?: number } | null;
+  history?: { rows?: Array<Record<string, unknown>> };
+  error?: string;
+}
+
+export async function fetchSituationOverview(asOf: string): Promise<SituationOverview> {
+  const r = await fetch(`/api/situation/overview?as_of=${encodeURIComponent(asOf)}`);
+  return r.json();
+}

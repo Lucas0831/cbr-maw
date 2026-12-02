@@ -38,6 +38,8 @@ export const WelcomeOverlay: React.FC = () => {
     setWelcomeOpen,
     completeOnboarding,
     setSpace,
+    tutorialMode,
+    startTutorial: startSpotlightTutorial,
   } = useAppStore();
 
   const [phase, setPhase] = useState<Phase>('welcome');
@@ -87,6 +89,15 @@ export const WelcomeOverlay: React.FC = () => {
   };
 
   const startTutorial = async () => {
+    // 全仿真只在首次可用。之后重看引导为轻量模式：
+    // 直接在真实数据上展示 5 步聚光灯，不切换演示库（避免反复装载/删除数据）。
+    if (tutorialMode === 'light') {
+      completeOnboarding({ mode: 'skip' });
+      setWelcomeOpen(false);
+      setSpace('monitor');
+      startSpotlightTutorial();
+      return;
+    }
     setPhase('tutorial_loading');
     setTutorialError(null);
     try {
@@ -263,13 +274,15 @@ export const WelcomeOverlay: React.FC = () => {
               >
                 <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-primary)]">
                   <Sparkles className="h-3.5 w-3.5" strokeWidth={1.8} />
-                  全仿真教程
-                  <Badge tone="info" className="ml-auto">
-                    仅首次
+                  {tutorialMode === 'light' ? '快速指引' : '全仿真教程'}
+                  <Badge tone={tutorialMode === 'light' ? 'neutral' : 'info'} className="ml-auto">
+                    {tutorialMode === 'light' ? '轻量' : '仅首次'}
                   </Badge>
                 </div>
                 <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-tertiary)]">
-                  用完整历史数据完整体验三主体协同、证据溯源与决策卡，不写入你的工作区。
+                  {tutorialMode === 'light'
+                    ? '在真实数据上逐项介绍研判、证据与决策卡，不加载演示库。'
+                    : '用完整历史数据完整体验三主体协同、证据溯源与决策卡，不写入你的工作区。'}
                 </p>
               </button>
 

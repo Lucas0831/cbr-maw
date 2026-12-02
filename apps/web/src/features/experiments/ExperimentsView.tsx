@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Download, FlaskConical, Play } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { BacktestPanel } from './BacktestPanel';
 
 interface ArmRow {
   arm: string;
@@ -18,6 +19,7 @@ interface ArmRow {
 
 export const ExperimentsView: React.FC = () => {
   const { currentCard, setSpace } = useAppStore();
+  const [tab, setTab] = useState<'ablation' | 'backtest'>('ablation');
   const [preset, setPreset] = useState<'P1' | 'P2' | 'P3'>('P3');
   const [weakEvidence, setWeakEvidence] = useState(false);
   const [lockModels, setLockModels] = useState(true);
@@ -62,8 +64,48 @@ export const ExperimentsView: React.FC = () => {
     }
   };
 
+  if (tab === 'backtest') {
+    return (
+      <div className="h-full space-y-4 overflow-y-auto p-6">
+        <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-3">
+          <button
+            type="button"
+            onClick={() => setTab('ablation')}
+            className="rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            多模态消融实验
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('backtest')}
+            className="rounded-md bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
+          >
+            历史危机回测
+          </button>
+        </div>
+        <BacktestPanel />
+      </div>
+    );
+  }
+
   return (
     <div className="h-full space-y-4 overflow-y-auto p-6">
+      <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-3">
+        <button
+          type="button"
+          onClick={() => setTab('ablation')}
+          className="rounded-md bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
+        >
+          多模态消融实验
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('backtest')}
+          className="rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          历史危机回测
+        </button>
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-[var(--text-primary)]">论文消融实验台（P1 / P2 / P3 对照）</h2>
