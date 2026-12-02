@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -13,7 +13,18 @@ import {
   X,
 } from 'lucide-react';
 import { A2uiSurfaceRenderer, useA2uiStore } from '@cbr-maw/a2ui-react';
-import { runInvestigationStream, streamScholarChat, uploadDroppedFile } from '../../lib/api';
+import {
+  briefUrl,
+  fetchDataCards,
+  type DataCard,
+  fetchInvestigation,
+  fetchInvestigations,
+  runInvestigationStream,
+  streamScholarChat,
+  submitA2uiAction,
+  submitHitl,
+  uploadDroppedFile,
+} from '../../lib/api';
 import { useAppStore } from '../../store/useAppStore';
 
 const RISK_STYLE: Record<string, { label: string; cls: string }> = {
@@ -48,20 +59,89 @@ export const InvestigationView: React.FC = () => {
   const [input, setInput] = useState('');
   const [dragging, setDragging] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
+  const [panelTab, setPanelTab] = useState<'card' | 'data' | 'history'>('card');
+  const [dataCards, setDataCards] = useState<DataCard[]>([]);
+  const [dataCardsError, setDataCardsError] = useState<string | null>(null);
+  const [history, setHistory] = useState<Array<{ run_id: string; as_of: string; risk_level: string; headline: string }>>([]);
+  const [hitlBusy, setHitlBusy] = useState(false);
+  const [hitlMsg, setHitlMsg] = useState<string | null>(null);
+  const runAbort = useRef<AbortController | null>(null);
+  const chatAbort = useRef<AbortController | null>(null);
 
   const handleRunInvestigation = async () => {
+    const controller = new AbortController();
+    runAbort.current = controller;
     setIsRunning(true);
     setRunError(null);
     clearRunEvents();
-    await runInvestigationStream({
-      asOf,
-      campaignId: activeCampaign?.id,
-      mode: analysisMode,
-      onEvent: (ev) => pushRunEvent(ev),
-      onCard: (card) => setCurrentCard(card),
-      onError: (msg) => setRunError(msg),
-    });
+    try {
+      await runInvestigationStream({
+        asOf,
+        campaignId: activeCampaign?.id,
+        mode: analysisMode,
+        signal: controller.signal,
+        onEvent: (ev) => pushRunEvent(ev),
+        onCard: (card) => setCurrentCard(card),
+        onError: (msg) => setRunError(msg),
+      });
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setRunError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      runAbort.current = null;
+      setIsRunning(false);
+    }
+  };
+
+  const loadDataCards = async () => {
+    setDataCardsError(null);
+    try {
+      const res = await fetchDataCards(asOf);
+      setDataCards(res.cards ?? []);
+      if (res.error) setDataCardsError(res.error);
+    } catch (err) {
+      setDataCardsError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const loadHistory = async () => {
+    try {
+      setHistory(await fetchInvestigations());
+    } catch {
+      setHistory([]);
+    }
+  };
+
+  const handleCancelRun = () => {
+    runAbort.current?.abort();
+    runAbort.current = null;
     setIsRunning(false);
+    setRunError('已取消本次研判（已产生的事件与证据保留）。');
+  };
+
+  const handleCancelChat = () => {
+    chatAbort.current?.abort();
+    chatAbort.current = null;
+  };
+
+  const handleHitl = async (status: 'approved' | 'rejected' | 'overridden') => {
+    if (!currentCard) return;
+    setHitlBusy(true);
+    setHitlMsg(null);
+    try {
+      const res = await submitHitl(currentCard.run_id, status);
+      if ('error' in res) {
+        setHitlMsg(res.error);
+      } else {
+        setCurrentCard(res);
+        setHitlMsg(`裁决已记录：${status}`);
+      }
+    } catch (err) {
+      setHitlMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setHitlBusy(false);
+    }
   };
 
   const handleSendChat = async (questionText?: string) => {
@@ -72,10 +152,14 @@ export const InvestigationView: React.FC = () => {
     addChatTurn({ id: `a_${Date.now()}`, role: 'assistant', content: '' });
 
     let latestSurfaceId: string | undefined;
-    await streamScholarChat({
+    const controller = new AbortController();
+    chatAbort.current = controller;
+    try {
+      await streamScholarChat({
       question: q,
       contextCard: currentCard,
       history: chatTurns.map((t) => ({ role: t.role, content: t.content })),
+      signal: controller.signal,
       onDelta: (d) => appendToLastAssistant(d),
       onA2ui: (msg) => {
         if (msg.type === 'createSurface') latestSurfaceId = msg.surfaceId;
@@ -83,7 +167,13 @@ export const InvestigationView: React.FC = () => {
         if (latestSurfaceId) appendToLastAssistant('', latestSurfaceId);
       },
       onError: (msg) => appendToLastAssistant(`\n[错误] ${msg}`),
-    });
+      });
+    } catch (err) {
+      if (controller.signal.aborted) appendToLastAssistant('\n[已停止生成]');
+      else appendToLastAssistant(`\n[错误] ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      chatAbort.current = null;
+    }
   };
 
   const handleDrop = async (e: React.DragEvent) => {
@@ -130,15 +220,27 @@ export const InvestigationView: React.FC = () => {
             </h2>
             <p className="font-mono-code text-[11px] text-[var(--text-tertiary)]">as_of = {asOf}</p>
           </div>
-          <button
-            type="button"
-            disabled={isRunning}
-            onClick={handleRunInvestigation}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-medium text-[var(--accent-ink)] tactile-press disabled:opacity-50"
-          >
-            <Play className="h-3.5 w-3.5" strokeWidth={1.5} />
-            <span>{isRunning ? '协同推演中...' : '开始协同研判'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {isRunning && (
+              <button
+                type="button"
+                onClick={handleCancelRun}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--danger-border)] px-3 py-1.5 text-xs font-medium text-[var(--danger-ink)] hover:bg-[var(--danger-tint)]"
+              >
+                <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>取消</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={isRunning}
+              onClick={handleRunInvestigation}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-medium text-[var(--accent-ink)] tactile-press disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <span>{isRunning ? '协同推演中...' : '开始协同研判'}</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
@@ -229,7 +331,21 @@ export const InvestigationView: React.FC = () => {
                 }`}
               >
                 <div className="whitespace-pre-wrap">{t.content || '...'}</div>
-                {t.surfaceId && <A2uiSurfaceRenderer surfaceId={t.surfaceId} />}
+                {t.surfaceId && (
+                  <A2uiSurfaceRenderer
+                    surfaceId={t.surfaceId}
+                    onAction={async (actionId, idempotencyKey) => {
+                      const res = await submitA2uiAction(actionId, idempotencyKey);
+                      addChatTurn({
+                        id: `a_act_${Date.now()}`,
+                        role: 'assistant',
+                        content: res?.deduplicated
+                          ? `动作 ${actionId} 已执行过（幂等键命中，未重复执行）。`
+                          : `动作 ${actionId} 已执行。`,
+                      });
+                    }}
+                  />
+                )}
               </div>
             ))}
           </div>
@@ -265,21 +381,113 @@ export const InvestigationView: React.FC = () => {
       {/* 右侧固定 R5 综合决策面板 */}
       <aside className="hidden w-[420px] shrink-0 flex-col border-l border-[var(--border-default)] bg-[var(--surface-base)] lg:flex">
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-2.5">
-          <span className="text-xs font-semibold text-[var(--text-primary)]">R5 综合决策卡</span>
+          <div className="flex items-center gap-1">
+            {(
+              [
+                ['card', '决策卡'],
+                ['data', '数据卡'],
+                ['history', '历史研判'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setPanelTab(id);
+                  if (id === 'data') void loadDataCards();
+                  if (id === 'history') void loadHistory();
+                }}
+                className={`rounded px-2 py-0.5 text-[11px] ${
+                  panelTab === id
+                    ? 'bg-[var(--surface-elevated)] font-medium text-[var(--text-primary)]'
+                    : 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           {currentCard && (
-            <a
-              href={`/api/brief/${currentCard.run_id}`}
-              download={`${currentCard.run_id}.md`}
-              className="inline-flex items-center gap-1 rounded border border-[var(--border-default)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              <Download className="h-3 w-3" strokeWidth={1.5} />
-              <span>导出简报</span>
-            </a>
+            <div className="flex items-center gap-1">
+              <Download className="h-3 w-3 text-[var(--text-tertiary)]" strokeWidth={1.5} />
+              {(['md', 'json', 'jsonl'] as const).map((fmt) => (
+                <a
+                  key={fmt}
+                  href={briefUrl(currentCard.run_id, fmt)}
+                  download={`${currentCard.run_id}.${fmt}`}
+                  className="rounded border border-[var(--border-default)] px-1.5 py-0.5 font-mono-code text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  {fmt}
+                </a>
+              ))}
+            </div>
           )}
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
-          {!currentCard ? (
+          {panelTab === 'data' && (
+            <div className="space-y-2">
+              {dataCardsError && (
+                <div className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-tint)] px-3 py-2 text-[11px] text-[var(--danger-ink)]">
+                  {dataCardsError}
+                </div>
+              )}
+              {dataCards.length === 0 && !dataCardsError ? (
+                <p className="text-xs text-[var(--text-tertiary)]">当前工作区尚无数据卡记录。</p>
+              ) : (
+                dataCards.map((c) => (
+                  <div key={String(c.series_id)} className="surface-card p-2.5 text-[11px]">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-medium text-[var(--text-primary)]">{String(c.name ?? c.series_id)}</span>
+                      <span className="shrink-0 font-mono-code text-[10px] text-[var(--text-tertiary)]">
+                        {String(c.pit_grade ?? '')}
+                      </span>
+                    </div>
+                    <div className="mt-1 font-mono-code text-[10px] text-[var(--text-tertiary)]">
+                      {String(c.series_id)}
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[var(--text-secondary)]">
+                      <span>覆盖 {String(c.coverage_start ?? '—')} → {String(c.coverage_end ?? '—')}</span>
+                      <span>发布滞后 {String(c.release_lag_days ?? '—')} 天</span>
+                      <span>单位 {String(c.unit ?? '—')}</span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {panelTab === 'history' && (
+            <div className="space-y-2">
+              {history.length === 0 ? (
+                <p className="text-xs text-[var(--text-tertiary)]">暂无历史研判记录。</p>
+              ) : (
+                history.map((h) => (
+                  <button
+                    key={h.run_id}
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        setCurrentCard(await fetchInvestigation(h.run_id));
+                        setPanelTab('card');
+                      } catch {
+                        setRunError('加载历史研判失败');
+                      }
+                    }}
+                    className="surface-card w-full p-2.5 text-left text-[11px] hover:border-[var(--border-strong)]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-code text-[10px] text-[var(--text-tertiary)]">{h.as_of.slice(0, 10)}</span>
+                      <span className="font-mono-code text-[10px] text-[var(--text-secondary)]">{h.risk_level}</span>
+                    </div>
+                    <div className="mt-1 line-clamp-2 text-[var(--text-secondary)]">{h.headline}</div>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+
+          {panelTab !== 'card' ? null : !currentCard ? (
             <div className="flex h-full flex-col items-center justify-center text-center text-xs text-[var(--text-tertiary)]">
               <p>运行协同研判后，此处将呈现：</p>
               <p className="mt-1">四级预警 · 三主体离散行动 · 冲突仲裁 · 证据溯源</p>
@@ -348,6 +556,106 @@ export const InvestigationView: React.FC = () => {
                     </React.Fragment>
                   ))}
                 </div>
+              </div>
+
+              {/* HITL 人工裁决：hitl_required 为真时必须有可操作入口 */}
+              {currentCard.hitl_status === 'pending' && (
+                <div className="rounded-lg border border-[var(--warn-border)] bg-[var(--warn-tint)] p-3">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--warn-ink)]">
+                    <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    <span>需人工裁决（HITL）</span>
+                  </div>
+                  <ul className="mt-1.5 space-y-0.5 text-[11px] text-[var(--text-secondary)]">
+                    {currentCard.hitl_reasons.map((r, i) => (
+                      <li key={i}>· {r}</li>
+                    ))}
+                  </ul>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['approved', '批准'],
+                        ['overridden', '覆盖'],
+                        ['rejected', '驳回'],
+                      ] as const
+                    ).map(([status, label]) => (
+                      <button
+                        key={status}
+                        type="button"
+                        disabled={hitlBusy}
+                        onClick={() => handleHitl(status)}
+                        className="rounded-md border border-[var(--warn-border)] bg-[var(--surface-base)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] disabled:opacity-50"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {hitlMsg && <div className="mt-1.5 text-[11px] text-[var(--text-tertiary)]">{hitlMsg}</div>}
+                </div>
+              )}
+              {currentCard.hitl_status !== 'none' && currentCard.hitl_status !== 'pending' && (
+                <div className="surface-card px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                  人工裁决状态：
+                  <span className="font-mono-code font-medium text-[var(--text-primary)]">
+                    {currentCard.hitl_status}
+                  </span>
+                </div>
+              )}
+
+              {/* 5/10/20 日期限概率（PRD 5.1 要求分期限展示，不得混淆） */}
+              <div className="surface-card p-3">
+                <div className="text-[11px] font-medium text-[var(--text-tertiary)]">高压力状态概率（分期限）</div>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ['5 日', currentCard.horizon_probs.h5],
+                      ['10 日', currentCard.horizon_probs.h10],
+                      ['20 日', currentCard.horizon_probs.h20],
+                    ] as const
+                  ).map(([label, v]) => (
+                    <div key={label} className="rounded-md bg-[var(--surface-inset)] px-2 py-1.5">
+                      <div className="text-[10px] text-[var(--text-tertiary)]">{label}</div>
+                      <div className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                        {typeof v === 'number' ? `${(v * 100).toFixed(1)}%` : '—'}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-2 flex items-center justify-between text-[10px] text-[var(--text-tertiary)]">
+                  <span>
+                    模态贡献 · 数值 {(() => {
+                      const c = currentCard.modality_contrib;
+                      return typeof c?.numeric === 'number' ? c.numeric.toFixed(2) : '—';
+                    })()}
+                    {' / '}文本 {(() => {
+                      const c = currentCard.modality_contrib;
+                      return typeof c?.text === 'number' ? c.text.toFixed(2) : '—';
+                    })()}
+                  </span>
+                  <span>定量校验：{currentCard.quantitative_verified ? '已通过' : '未通过'}</span>
+                </div>
+              </div>
+
+              {/* 驱动因素归因 */}
+              <div className="surface-card p-3">
+                <div className="text-[11px] font-medium text-[var(--text-tertiary)]">驱动因素归因</div>
+                {currentCard.drivers && currentCard.drivers.length > 0 ? (
+                  <ul className="mt-1.5 space-y-1 text-[11px] text-[var(--text-secondary)]">
+                    {currentCard.drivers.map((d, i) => (
+                      <li key={i} className="flex items-start justify-between gap-2">
+                        <span>{d.name ?? String(d)}</span>
+                        {typeof d.contribution === 'number' && (
+                          <span className="shrink-0 font-mono-code text-[10px] tabular-nums text-[var(--text-tertiary)]">
+                            {d.contribution.toFixed(3)}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1.5 text-[11px] text-[var(--text-tertiary)]">
+                    当前信号未提供驱动因素分解（kernel 返回 drivers 为空），如实留空而不填充占位值。
+                  </p>
+                )}
               </div>
 
               {/* 核验与系统限制 */}

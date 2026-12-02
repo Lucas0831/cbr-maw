@@ -69,7 +69,7 @@ interface AppState {
 export const useAppStore = create<AppState>((set) => ({
   space: 'investigation',
   setSpace: (space) => set({ space }),
-  theme: 'dark',
+  theme: 'light',
   toggleTheme: () =>
     set((s) => {
       const next = s.theme === 'dark' ? 'light' : 'dark';

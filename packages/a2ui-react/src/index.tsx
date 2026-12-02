@@ -3,6 +3,27 @@ import { create } from 'zustand';
 import type { A2uiMessage } from '@cbr-maw/contracts';
 import { validateCatalogComponent } from '@cbr-maw/a2ui-catalog';
 import { AlertTriangle, ArrowRight, CheckCircle2, ShieldAlert } from 'lucide-react';
+import type { CatalogComponentType } from '@cbr-maw/a2ui-catalog';
+
+/**
+ * `renderNode` 实际实现渲染分支的组件集合。
+ * 必须与 `ALLOWED_CATALOG_COMPONENTS` 完全一致：白名单放行但无渲染器会让组件静默消失。
+ * 由 `coverage.test.ts` 锁死。
+ */
+export const RENDERED_COMPONENTS: readonly CatalogComponentType[] = [
+  'Column',
+  'Row',
+  'Grid',
+  'Card',
+  'Divider',
+  'MetricCard',
+  'RiskBadge',
+  'EvidenceCard',
+  'ConflictCard',
+  'TransmissionChain',
+  'ConfirmActionCard',
+  'MarkdownProse',
+];
 
 export interface A2uiComponentNode {
   id: string;
@@ -179,6 +200,62 @@ export const A2uiSurfaceRenderer: React.FC<{
         );
       case 'MarkdownProse':
         return <p key={node.id} className="text-xs leading-relaxed text-[var(--text-secondary)]">{String(p.content)}</p>;
+      case 'RiskBadge': {
+        // 白名单校验通过但无渲染器会静默渲染为空白——比 fail-closed 更危险。
+        const level = String(p.level ?? 'medium');
+        const style =
+          level === 'critical'
+            ? 'border-[var(--danger-border)] bg-[var(--danger-tint)] text-[var(--danger-ink)]'
+            : level === 'high'
+              ? 'border-[var(--warn-border)] bg-[var(--warn-tint)] text-[var(--warn-ink)]'
+              : level === 'low'
+                ? 'border-[var(--info-border)] bg-[var(--info-tint)] text-[var(--info-ink)]'
+                : 'border-[var(--warn-border)] bg-[var(--warn-tint)] text-[var(--warn-ink)]';
+        const zh =
+          level === 'critical' ? '红色极高风险' : level === 'high' ? '橙色高风险' : level === 'low' ? '蓝色低风险' : '黄色中度风险';
+        return (
+          <span
+            key={node.id}
+            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${style}`}
+          >
+            {p.label ? String(p.label) : zh}
+          </span>
+        );
+      }
+      case 'EvidenceCard':
+        return (
+          <div key={node.id} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[11px] font-medium text-[var(--text-primary)]">{String(p.title)}</span>
+              <span className="shrink-0 font-mono-code text-[10px] text-[var(--text-tertiary)]">
+                {String(p.evidence_id)}
+              </span>
+            </div>
+            {p.as_of ? (
+              <div className="mt-0.5 font-mono-code text-[10px] text-[var(--text-tertiary)]">
+                as_of {String(p.as_of)}
+              </div>
+            ) : null}
+            {p.excerpt ? (
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">{String(p.excerpt)}</p>
+            ) : null}
+          </div>
+        );
+      case 'ConflictCard':
+        return (
+          <div key={node.id} className="rounded-lg border border-[var(--warn-border)] bg-[var(--warn-tint)] p-2.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--warn-ink)]">
+              <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+              <span>{String(p.topic)}</span>
+              <span className="rounded bg-[var(--surface-base)] px-1.5 py-0.5 font-mono-code text-[10px] text-[var(--text-tertiary)]">
+                {String(p.kind)}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+              {String(p.resolution_note)}
+            </p>
+          </div>
+        );
       default:
         return null;
     }

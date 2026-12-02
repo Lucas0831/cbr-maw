@@ -181,6 +181,20 @@ export const DecisionCardSchema = z.object({
     h20: z.number().nullable(),
   }),
   transmission_chain: z.array(z.string()),
+  // 驱动因素与模态贡献：kernel 的 signal.compute 当前返回空数组 / numeric=1,text=0。
+  // 保留字段以便 kernel 具备分解能力后无需改契约；缺省时为空，不伪造占位值。
+  drivers: z
+    .array(
+      z.object({
+        name: z.string().optional(),
+        contribution: z.number().optional(),
+      }).catchall(z.unknown()),
+    )
+    .default([]),
+  modality_contrib: z
+    .object({ numeric: z.number().optional(), text: z.number().optional() })
+    .catchall(z.unknown())
+    .default({}),
   role_cards: z.array(RoleRiskCardSchema),
   evidence: z.array(EvidenceItemSchema),
   conflicts: z.array(ConflictRecordSchema),

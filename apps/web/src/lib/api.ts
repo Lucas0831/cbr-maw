@@ -33,6 +33,7 @@ export async function runInvestigationStream(params: {
   asOf: string;
   campaignId?: string;
   mode: string;
+  signal?: AbortSignal;
   onEvent: (ev: RunEvent) => void;
   onCard: (card: DecisionCard) => void;
   onError: (msg: string) => void;
@@ -40,6 +41,7 @@ export async function runInvestigationStream(params: {
   const resp = await fetch('/api/investigations/run', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: params.signal,
     body: JSON.stringify({
       asOf: params.asOf,
       campaignId: params.campaignId,
@@ -80,6 +82,7 @@ export async function streamScholarChat(params: {
   question: string;
   contextCard?: DecisionCard | null;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  signal?: AbortSignal;
   onDelta: (d: string) => void;
   onA2ui: (m: A2uiMessage) => void;
   onError: (msg: string) => void;
@@ -87,6 +90,7 @@ export async function streamScholarChat(params: {
   const resp = await fetch('/api/chat/stream', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: params.signal,
     body: JSON.stringify({
       question: params.question,
       contextCard: params.contextCard,
@@ -122,5 +126,71 @@ export async function uploadDroppedFile(file: File) {
   const fd = new FormData();
   fd.append('file', file);
   const r = await fetch('/api/files/upload', { method: 'POST', body: fd });
+  return r.json();
+}
+
+/** 提交 HITL 裁决。路线已存在但此前无 UI 入口。 */
+export async function submitHitl(
+  runId: string,
+  status: 'approved' | 'rejected' | 'overridden',
+): Promise<DecisionCard | { error: string }> {
+  const r = await fetch(`/api/investigations/${encodeURIComponent(runId)}/hitl`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+  return r.json();
+}
+
+/** A2UI 动作门卫：幂等键由组件携带，服务端去重。 */
+export async function submitA2uiAction(actionId: string, idempotencyKey: string) {
+  const r = await fetch('/api/a2ui/action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action_id: actionId, idempotency_key: idempotencyKey }),
+  });
+  return r.json();
+}
+
+export interface InvestigationSummary {
+  run_id: string;
+  as_of: string;
+  campaign_id?: string;
+  mode: string;
+  risk_level: string;
+  headline: string;
+  created_at: string;
+}
+
+export async function fetchInvestigations(): Promise<InvestigationSummary[]> {
+  const r = await fetch('/api/investigations');
+  return r.json();
+}
+
+export async function fetchInvestigation(runId: string): Promise<DecisionCard> {
+  const r = await fetch(`/api/investigations/${encodeURIComponent(runId)}`);
+  return r.json();
+}
+
+/** 简报导出：PRD 要求 md / json / jsonl。 */
+export function briefUrl(runId: string, format: 'md' | 'json' | 'jsonl' = 'md'): string {
+  return `/api/brief/${encodeURIComponent(runId)}?format=${format}`;
+}
+
+export interface DataCard {
+  series_id: string;
+  name?: string;
+  source?: string;
+  frequency?: string;
+  coverage_start?: string;
+  coverage_end?: string;
+  release_lag_days?: number;
+  pit_grade?: string;
+  unit?: string;
+  notes?: string;
+}
+
+export async function fetchDataCards(asOf: string): Promise<{ as_of: string; cards: DataCard[]; error?: string }> {
+  const r = await fetch(`/api/data-cards?as_of=${encodeURIComponent(asOf)}`);
   return r.json();
 }

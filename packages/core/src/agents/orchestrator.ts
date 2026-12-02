@@ -113,6 +113,9 @@ export class InvestigationOrchestrator {
       h10: null,
       h20: null,
     };
+    // 驱动因素与模态贡献直接取自 kernel 的 forecast 输出；缺失时如实留空。
+    let drivers: Array<Record<string, unknown>> = [];
+    let modalityContrib: Record<string, unknown> = {};
 
     try {
       const cfsiRes = await this.deps.kernel.request<{
@@ -169,17 +172,28 @@ export class InvestigationOrchestrator {
       ];
       for (const [horizon, key] of horizons) {
         try {
-          const fc = await this.deps.kernel.request<{ evidence?: EvidenceItem & { data?: { probability?: number } } }>(
-            'tools.invoke',
-            {
-              tool: 'forecast',
-              params: { as_of: asOf, horizon, include_drivers: true },
-              idempotency_key: `${runId}_forecast_${horizon}`,
-            },
-          );
+          const fc = await this.deps.kernel.request<{
+            evidence?: EvidenceItem & {
+              data?: {
+                probability?: number;
+                drivers?: Array<Record<string, unknown>>;
+                modality_contrib?: Record<string, unknown>;
+              };
+            };
+          }>('tools.invoke', {
+            tool: 'forecast',
+            params: { as_of: asOf, horizon, include_drivers: true },
+            idempotency_key: `${runId}_forecast_${horizon}`,
+          });
           const prob = fc?.evidence?.data?.probability;
           if (typeof prob === 'number') {
             horizonProbs[key] = Number(prob.toFixed(4));
+          }
+          if (horizon === 10) {
+            const d = fc?.evidence?.data?.drivers;
+            if (Array.isArray(d)) drivers = d;
+            const m = fc?.evidence?.data?.modality_contrib;
+            if (m && typeof m === 'object') modalityContrib = m;
           }
         } catch {
           // 单档失败不影响其它档；保持 null 以如实反映缺失
@@ -531,6 +545,8 @@ export class InvestigationOrchestrator {
       cfsi_percentile: cfsiPercentile,
       horizon_probs: horizonProbs,
       transmission_chain: ['全球波动率 / 美债利率', '跨境短期资本流动', '离岸汇率与港股', '境内股债信用利差'],
+      drivers,
+      modality_contrib: modalityContrib,
       role_cards: roleCards,
       evidence: [...evidencePool.values()],
       conflicts,

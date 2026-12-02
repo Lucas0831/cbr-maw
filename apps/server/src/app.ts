@@ -505,9 +505,41 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     const p = path.join(dataHome, 'traces', `${c.req.param('runId')}.json`);
     if (!fs.existsSync(p)) return c.text('未找到研判记录', 404);
     const card = JSON.parse(fs.readFileSync(p, 'utf8')) as DecisionCard;
-    return c.text(exportDecisionBriefMarkdown(card), 200, {
+    const format = (c.req.query('format') || 'md').toLowerCase();
+    const filename = `${card.run_id}.${format === 'jsonl' ? 'jsonl' : format === 'json' ? 'json' : 'md'}`;
+
+    if (format === 'json') {
+      return c.body(JSON.stringify(card, null, 2), 200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+      });
+    }
+    if (format === 'jsonl') {
+      // 单行 JSON：与其它研报记录追加到同一文件时仍是合法 JSONL。
+      return c.body(JSON.stringify(card), 200, {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+      });
+    }
+    return c.body(exportDecisionBriefMarkdown(card), 200, {
       'Content-Type': 'text/markdown; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${filename}"`,
     });
+  });
+
+  // 数据卡：序列口径与时点可得性（PRD 3.1 驾驶台要求）
+  app.get('/api/data-cards', async (c) => {
+    const asOf = c.req.query('as_of') || new Date().toISOString();
+    try {
+      const raw = await kernel.request<{ columns?: string[]; rows?: unknown[][] }>('db.query', {
+        view: 'data_cards',
+        as_of: asOf,
+        limit: 200,
+      });
+      return c.json({ as_of: asOf, cards: zipRows(raw?.columns, raw?.rows) });
+    } catch (err) {
+      return c.json({ as_of: asOf, cards: [], error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   app.get('/api/diagnostics', (c) => {

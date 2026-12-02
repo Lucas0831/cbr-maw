@@ -4,6 +4,14 @@ import type { SecretStore } from '../secrets/secret-store.js';
 
 export type ModelSlot = 'long_context_causal' | 'strict_tool_call' | 'multimodal_fast' | 'reflection';
 
+/**
+ * 结构化研判输出的默认 token 上限。
+ * 单个主体的 JSON 含 headline / action_rationale / 多条 claims，2000 token 会在
+ * 输出结论前截断（表现为“耗尽 token 预算”或“不是合法 JSON”）。
+ * 与 configs/roles.json::max_tokens_per_agent 保持一致。
+ */
+export const DEFAULT_JSON_MAX_TOKENS = 16000;
+
 export interface LlmPreset {
   id: string;
   label: string;
@@ -102,7 +110,7 @@ export class SlotRouter {
         system: params.system,
         prompt: params.user,
         temperature: 0,
-        maxTokens: params.maxTokens ?? 2000,
+        maxTokens: params.maxTokens ?? DEFAULT_JSON_MAX_TOKENS,
       });
 
       if (res.finishReason === 'length' && !res.text.trim()) {
