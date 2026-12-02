@@ -5,16 +5,25 @@ import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
 import {
   AblationFlagsSchema,
+  CONTRACT_VERSION,
   type CampaignMeta,
   type DecisionCard,
   type InitStatus,
 } from '@cbr-maw/contracts';
 import {
+  AnnotationStore,
   DataPipeline,
+  DEFAULT_NOTIFY_CONFIG,
+  dispatchAlert,
   FileSecretStore,
   MonitorService,
+  buildCaseFile,
   computeLedgerStats,
+  DIMENSION_SERIES,
   ensureDataLayout,
+  readJsonState,
+  writeJsonState,
+  type NotifyConfig,
   InvestigationOrchestrator,
   JevJudgeClient,
   ScholarChatAgent,
@@ -38,6 +47,8 @@ export interface CreateCbrAppOptions {
   repoRoot: string;
   dataHome: string;
   secretStore?: SecretStore;
+  /** 桌面端注入：把告警交给 Electron 系统通知；服务端模式不提供。 */
+  desktopNotifier?: (msg: { title: string; body: string; level: string; runId: string }) => void;
 }
 
 function zipRows(columns: string[] = [], rows: unknown[][] = []): Array<Record<string, unknown>> {
@@ -52,6 +63,7 @@ function zipRows(columns: string[] = [], rows: unknown[][] = []): Array<Record<s
 
 export function createCbrApp(opts: CreateCbrAppOptions) {
   const { repoRoot, dataHome } = opts;
+  const desktopNotifier = opts.desktopNotifier;
   const workspaceDir = path.join(dataHome, 'workspace');
   fs.mkdirSync(workspaceDir, { recursive: true });
   const workspaceDb = path.join(workspaceDir, 'cbr.duckdb');
@@ -102,8 +114,17 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
 
   const monitorEvents: Array<{ title: string; body: string; runId: string; level: string; ts: string }> = [];
 
+  // 告警配置：独立于监控状态，便于单独备份/迁移。
+  const notifyConfigFile = path.join(dataHome, 'state', 'notify.config.json');
+  let notifyConfig: NotifyConfig = {
+    ...DEFAULT_NOTIFY_CONFIG,
+    ...readJsonState<Partial<NotifyConfig>>(notifyConfigFile, {}),
+  };
+
   // 监控编排：早间巡检 + 盘中两级闸门 + 命中台账。
   // 这里注入 runInvestigation，避免 core 反向依赖本文件的 orchestrator。
+  const annotations = new AnnotationStore(kernel);
+
   const monitor = new MonitorService({
     dataHome,
     kernel,
@@ -133,10 +154,84 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
         },
       };
     },
-    notify: (payload) => {
-      // 统一出口：桌面端由 Electron 主进程接手系统通知；服务端模式写入事件日志。
+    // 补跑时锚定"有数据的最近日期"，避免周末/停更时算出空结论。
+    resolveDataAsOf: async () => {
+      // 锚点必须是"CFSI 真正可计算的最近日期"。
+      // 不能靠 coverage_end 推断：各序列停更时间不同，最大日期往往只剩 1~2 个维度。
+      // 做法：列出候选日期（各序列 coverage_end 降序去重），逐个用内核试算，
+      // 第一个成功的即为锚点。sweep 每日一次，最多 8 次试算（每次约 1 秒）可接受。
+      const candidates: string[] = [];
+      try {
+        const res = await kernel.request<{ columns?: string[]; rows?: unknown[][] }>('db.query', {
+          view: 'series_catalog',
+          as_of: '9999-12-31',
+          limit: 500,
+        });
+        const cols = res?.columns ?? [];
+        const iEnd = cols.indexOf('coverage_end');
+        if (iEnd >= 0) {
+          const set = new Set<string>();
+          for (const r of res?.rows ?? []) {
+            const d = String(r[iEnd] ?? '').slice(0, 10);
+            if (/^\d{4}-\d{2}-\d{2}$/.test(d)) set.add(d);
+          }
+          candidates.push(...[...set].sort().reverse());
+        }
+      } catch {
+        // 忽略：下面还有基于当前时刻的兜底
+      }
+
+      // 与覆盖度门禁保持一致：只接受"至少 3 个维度可用"的日期。
+      // cfsi.compute 本身只需 2 维即可返回，若照单全收会锚定到
+      // 一个随后被门禁拒绝的日期，导致每次巡检都失败。
+      for (const day of candidates.slice(0, 12)) {
+        try {
+          const res = await kernel.request<{ dims?: Record<string, unknown> }>(
+            'cfsi.compute',
+            { as_of: `${day}T18:00:00+08:00` },
+            30000,
+          );
+          const dims = Object.keys(res?.dims ?? {}).length;
+          if (dims >= 3) return day;
+        } catch {
+          // 该日维度不足，继续往前找
+        }
+      }
+      return null;
+    },
+    notify: async (payload) => {
+      // 统一出口：原生通知（桌面端由 Electron 接手）+ webhook（企微/飞书/钉钉/通用）。
+      // 只发送"实质变化"——由 MonitorService 在调用前用 delta.material 判定。
       monitorEvents.push({ ...payload, ts: new Date().toISOString() });
       if (monitorEvents.length > 100) monitorEvents.shift();
+      const result = await dispatchAlert({
+        message: {
+          title: payload.title,
+          body: payload.body,
+          runId: payload.runId,
+          level: payload.level,
+        },
+        config: notifyConfig,
+        nativeSender: (msg) => {
+          desktopNotifier?.(msg);
+        },
+      });
+      if (result.skippedReason) monitorEvents.push({
+        title: '未发送通知',
+        body: result.skippedReason,
+        runId: payload.runId,
+        level: payload.level,
+        ts: new Date().toISOString(),
+      });
+      for (const e of result.errors) {
+        monitorEvents.push({
+          title: '通知发送失败',
+          body: e,
+          runId: payload.runId,
+          level: payload.level,
+          ts: new Date().toISOString(),
+        });
+      }
     },
   });
 
@@ -746,6 +841,129 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   app.get('/api/monitor/ledger', (c) => {
     const entries = monitor.getLedger();
     return c.json({ entries: entries.slice(-100).reverse(), stats: computeLedgerStats(entries) });
+  });
+
+  // ---- 告警配置 -----------------------------------------------------------
+  app.get('/api/notify/config', (c) => c.json(notifyConfig));
+
+  app.put('/api/notify/config', async (c) => {
+    const body = (await c.req.json()) as Partial<NotifyConfig>;
+    notifyConfig = { ...notifyConfig, ...body };
+    writeJsonState(notifyConfigFile, notifyConfig);
+    return c.json({ ok: true, config: notifyConfig });
+  });
+
+  // 发送一条测试告警，验证 webhook 配置（明确标注为测试，避免误判为真实风险）
+  app.post('/api/notify/test', async (c) => {
+    const res = await dispatchAlert({
+      message: {
+        title: '【测试】CBR-MAW 通知连通性验证',
+        body: '这是一条测试消息，不代表任何真实风险判断。',
+        runId: 'test',
+        level: 'high',
+      },
+      config: notifyConfig,
+      nativeSender: desktopNotifier ? (msg) => desktopNotifier(msg) : undefined,
+    });
+    return c.json({ ok: res.errors.length === 0, ...res });
+  });
+
+  // ---- 标注与审计链 -------------------------------------------------------
+  app.get('/api/investigations/:id/annotations', async (c) => {
+    const runId = c.req.param('id');
+    try {
+      return c.json({
+        annotations: await annotations.list(runId),
+        reviews: await annotations.listReviews(runId),
+      });
+    } catch (err) {
+      return c.json({ annotations: [], reviews: [], error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/investigations/:id/annotations', async (c) => {
+    const runId = c.req.param('id');
+    const body = (await c.req.json()) as {
+      target?: 'card' | 'role' | 'evidence';
+      target_id?: string;
+      text?: string;
+      author?: string;
+    };
+    if (!body.text?.trim()) return c.json({ error: '标注内容不能为空' }, 400);
+    try {
+      const ann = await annotations.add({
+        runId,
+        target: body.target ?? 'card',
+        targetId: body.target_id ?? runId,
+        text: body.text,
+        author: body.author,
+      });
+      return c.json({ ok: true, annotation: ann });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.post('/api/investigations/:id/review', async (c) => {
+    const runId = c.req.param('id');
+    const body = (await c.req.json()) as {
+      decision?: 'approved' | 'rejected' | 'overridden';
+      comment?: string;
+      reviewer?: string;
+    };
+    if (!body.decision) return c.json({ error: '缺少 decision' }, 400);
+    try {
+      // 审计链：记录人工复核结论，但不改写系统结论（决策卡保持不变）。
+      const review = await annotations.addReview({
+        runId,
+        decision: body.decision,
+        comment: body.comment,
+        reviewer: body.reviewer,
+      });
+      // 同步 hitl_status 供界面展示（不改风险等级与行动）。
+      const p = path.join(dataHome, 'traces', `${runId}.json`);
+      if (fs.existsSync(p)) {
+        const card = JSON.parse(fs.readFileSync(p, 'utf8')) as DecisionCard;
+        card.hitl_status = body.decision;
+        fs.writeFileSync(p, JSON.stringify(card, null, 2), 'utf8');
+      }
+      return c.json({ ok: true, review });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  // ---- 自包含案卷 ---------------------------------------------------------
+  app.get('/api/investigations/:id/case-file', async (c) => {
+    const runId = c.req.param('id');
+    const p = path.join(dataHome, 'traces', `${runId}.json`);
+    if (!fs.existsSync(p)) return c.text('未找到研判记录', 404);
+    try {
+      const card = JSON.parse(fs.readFileSync(p, 'utf8')) as DecisionCard;
+      const file = await buildCaseFile({
+        kernel,
+        card,
+        annotations: await annotations.list(runId),
+        reviews: await annotations.listReviews(runId),
+        contractVersion: CONTRACT_VERSION,
+      });
+      return c.body(JSON.stringify(file, null, 2), 200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${runId}.case.json"`,
+      });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.post('/api/case-file/verify', async (c) => {
+    const body = (await c.req.json()) as { file?: unknown };
+    const file = body.file as { integrity?: { digest?: string } } | undefined;
+    if (!file?.integrity?.digest) return c.json({ ok: false, error: '案卷缺少 integrity 字段' }, 400);
+    const { integrity, ...rest } = file as Record<string, unknown> & { integrity: { digest: string } };
+    const { digestCaseFile } = await import('@cbr-maw/core');
+    const digest = digestCaseFile(rest as Parameters<typeof digestCaseFile>[0]);
+    return c.json({ ok: digest === integrity.digest, expected: integrity.digest, actual: digest });
   });
 
   app.get('/api/diagnostics', (c) => {

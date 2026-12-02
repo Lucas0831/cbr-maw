@@ -9,19 +9,9 @@
  * 这里只负责「把一条已判定为实质变化的消息发出去」，不负责判断变化。
  */
 
-export type WebhookFormat = 'feishu' | 'wecom' | 'dingtalk' | 'generic';
+import type { NotifyConfig, WebhookFormat } from '@cbr-maw/contracts';
 
-export interface NotifyConfig {
-  /** 系统原生通知（桌面端）。 */
-  nativeEnabled: boolean;
-  /** webhook 地址；空串表示不启用。 */
-  webhookUrl: string;
-  webhookFormat: WebhookFormat;
-  /** 发送的最低等级；低于该等级不发。 */
-  minLevel: 'low' | 'medium' | 'high' | 'critical';
-  /** critical 是否要求人工确认。 */
-  requireAckForCritical: boolean;
-}
+export type { NotifyConfig, WebhookFormat };
 
 export const DEFAULT_NOTIFY_CONFIG: NotifyConfig = {
   nativeEnabled: true,

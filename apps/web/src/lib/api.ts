@@ -259,3 +259,56 @@ export async function triggerIntraday(): Promise<{ ok: boolean; ran: boolean; re
   const r = await fetch('/api/monitor/intraday', { method: 'POST' });
   return r.json();
 }
+
+export interface Annotation {
+  id: string;
+  run_id: string;
+  target: 'card' | 'role' | 'evidence';
+  target_id: string;
+  text: string;
+  author: string;
+  created_at: string;
+}
+
+export interface ReviewRecord {
+  id: string;
+  run_id: string;
+  decision: 'approved' | 'rejected' | 'overridden';
+  comment: string;
+  reviewer: string;
+  created_at: string;
+}
+
+export async function fetchAnnotations(runId: string): Promise<{ annotations: Annotation[]; reviews: ReviewRecord[] }> {
+  const r = await fetch(`/api/investigations/${encodeURIComponent(runId)}/annotations`);
+  return r.json();
+}
+
+export async function addAnnotation(
+  runId: string,
+  payload: { target: Annotation['target']; target_id: string; text: string; author?: string },
+): Promise<{ ok: boolean; annotation?: Annotation; error?: string }> {
+  const r = await fetch(`/api/investigations/${encodeURIComponent(runId)}/annotations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return r.json();
+}
+
+export async function addReview(
+  runId: string,
+  payload: { decision: ReviewRecord['decision']; comment?: string; reviewer?: string },
+): Promise<{ ok: boolean; review?: ReviewRecord; error?: string }> {
+  const r = await fetch(`/api/investigations/${encodeURIComponent(runId)}/review`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return r.json();
+}
+
+/** 自包含案卷下载地址（单文件，含原始观测与哈希校验）。 */
+export function caseFileUrl(runId: string): string {
+  return `/api/investigations/${encodeURIComponent(runId)}/case-file`;
+}

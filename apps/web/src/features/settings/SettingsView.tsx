@@ -2,11 +2,12 @@ import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, Compass } from 'lucide-react';
 import { fetchInitStatus, verifyLlmKey } from '../../lib/api';
+import { MonitorSettings } from './MonitorSettings';
 import { useAppStore } from '../../store/useAppStore';
 
 export const SettingsView: React.FC = () => {
   const { theme, toggleTheme, colorConvention, setColorConvention, setOnboardingOpen } = useAppStore();
-  const [tab, setTab] = useState<'general' | 'advanced'>('general');
+  const [tab, setTab] = useState<'general' | 'monitor' | 'advanced'>('general');
   const [apiKey, setApiKey] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -37,6 +38,15 @@ export const SettingsView: React.FC = () => {
         </button>
         <button
           type="button"
+          onClick={() => setTab('monitor')}
+          className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+            tab === 'monitor' ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
+          }`}
+        >
+          监测与告警
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('advanced')}
           className={`rounded-md px-3 py-1.5 text-xs font-medium ${
             tab === 'advanced' ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
@@ -46,7 +56,11 @@ export const SettingsView: React.FC = () => {
         </button>
       </div>
 
-      {tab === 'general' ? (
+      {tab === 'monitor' ? (
+        <div className="max-w-2xl">
+          <MonitorSettings />
+        </div>
+      ) : tab === 'general' ? (
         <div className="max-w-xl space-y-4">
           <div className="surface-card space-y-3 p-4">
             <h3 className="text-xs font-semibold text-[var(--text-primary)]">模型连接与密钥</h3>

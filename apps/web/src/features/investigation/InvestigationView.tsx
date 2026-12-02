@@ -14,7 +14,11 @@ import {
 } from 'lucide-react';
 import { A2uiSurfaceRenderer, useA2uiStore } from '@cbr-maw/a2ui-react';
 import {
+  addAnnotation,
+  addReview,
   briefUrl,
+  caseFileUrl,
+  fetchAnnotations,
   fetchDataCards,
   type DataCard,
   fetchInvestigation,
@@ -63,6 +67,10 @@ export const InvestigationView: React.FC = () => {
   const [dataCards, setDataCards] = useState<DataCard[]>([]);
   const [dataCardsError, setDataCardsError] = useState<string | null>(null);
   const [history, setHistory] = useState<Array<{ run_id: string; as_of: string; risk_level: string; headline: string }>>([]);
+  const [annText, setAnnText] = useState('');
+  const [annList, setAnnList] = useState<Array<{ id: string; text: string; created_at: string; author: string }>>([]);
+  const [annBusy, setAnnBusy] = useState(false);
+  const [reviewComment, setReviewComment] = useState('');
   const [hitlBusy, setHitlBusy] = useState(false);
   const [hitlMsg, setHitlMsg] = useState<string | null>(null);
   const runAbort = useRef<AbortController | null>(null);
@@ -125,11 +133,41 @@ export const InvestigationView: React.FC = () => {
     chatAbort.current = null;
   };
 
+  const loadAnnotations = async (runId: string) => {
+    try {
+      const res = await fetchAnnotations(runId);
+      setAnnList(res.annotations ?? []);
+    } catch {
+      setAnnList([]);
+    }
+  };
+
+  const handleAddAnnotation = async () => {
+    if (!currentCard || !annText.trim()) return;
+    setAnnBusy(true);
+    try {
+      const res = await addAnnotation(currentCard.run_id, {
+        target: 'card',
+        target_id: currentCard.run_id,
+        text: annText.trim(),
+      });
+      if (res.ok) {
+        setAnnText('');
+        await loadAnnotations(currentCard.run_id);
+      } else {
+        setHitlMsg(res.error ?? '标注保存失败');
+      }
+    } finally {
+      setAnnBusy(false);
+    }
+  };
+
   const handleHitl = async (status: 'approved' | 'rejected' | 'overridden') => {
     if (!currentCard) return;
     setHitlBusy(true);
     setHitlMsg(null);
     try {
+      await addReview(currentCard.run_id, { decision: status, comment: reviewComment });
       const res = await submitHitl(currentCard.run_id, status);
       if ('error' in res) {
         setHitlMsg(res.error);
@@ -189,6 +227,13 @@ export const InvestigationView: React.FC = () => {
       content: res.summary ?? '文件已处理。',
     });
   };
+
+  React.useEffect(() => {
+    if (currentCard?.run_id) void loadAnnotations(currentCard.run_id);
+    else setAnnList([]);
+    // 标注只随研判编号变化而重新加载
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentCard?.run_id]);
 
   const riskBadge = currentCard ? RISK_STYLE[currentCard.risk_level] ?? RISK_STYLE.medium : null;
 
@@ -420,6 +465,14 @@ export const InvestigationView: React.FC = () => {
                   {fmt}
                 </a>
               ))}
+              <a
+                href={caseFileUrl(currentCard.run_id)}
+                download={`${currentCard.run_id}.case.json`}
+                title="自包含案卷：决策卡 + 原始观测 + 标注 + 哈希校验"
+                className="rounded border border-[var(--info-border)] bg-[var(--info-tint)] px-1.5 py-0.5 font-mono-code text-[10px] text-[var(--info-ink)] hover:opacity-80"
+              >
+                案卷
+              </a>
             </div>
           )}
         </div>
@@ -600,6 +653,58 @@ export const InvestigationView: React.FC = () => {
                   </span>
                 </div>
               )}
+
+              {/* 人工复核意见（审计链：只记录，不改写系统结论） */}
+              {currentCard.hitl_status === 'pending' && (
+                <input
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  placeholder="复核意见（可选，写入审计链）"
+                  className="w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-inset)] px-2.5 py-1.5 text-[11px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)]"
+                />
+              )}
+
+              {/* 研判标注：长期留痕的核心 */}
+              <div className="surface-card p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-[var(--text-tertiary)]">研判标注</span>
+                  <span className="font-mono-code text-[10px] text-[var(--text-tertiary)]">{annList.length} 条</span>
+                </div>
+                <div className="mt-2 flex items-center gap-1.5">
+                  <input
+                    value={annText}
+                    onChange={(e) => setAnnText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleAddAnnotation();
+                      }
+                    }}
+                    placeholder="记录你的判断与理由（不影响系统结论）"
+                    className="w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-inset)] px-2.5 py-1.5 text-[11px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)]"
+                  />
+                  <button
+                    type="button"
+                    disabled={annBusy || !annText.trim()}
+                    onClick={() => void handleAddAnnotation()}
+                    className="shrink-0 rounded-md border border-[var(--border-default)] px-2 py-1 text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                  >
+                    记录
+                  </button>
+                </div>
+                {annList.length > 0 && (
+                  <ul className="mt-2 space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
+                    {annList.slice(-5).reverse().map((a) => (
+                      <li key={a.id} className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                        <span className="mr-1 font-mono-code text-[10px] text-[var(--text-tertiary)]">
+                          {a.created_at.slice(5, 16).replace('T', ' ')}
+                        </span>
+                        {a.text}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
 
               {/* 5/10/20 日期限概率（PRD 5.1 要求分期限展示，不得混淆） */}
               <div className="surface-card p-3">

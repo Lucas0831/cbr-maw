@@ -138,6 +138,12 @@ export interface MonitorServiceOptions {
   notify?: (payload: { title: string; body: string; runId: string; level: string }) => void | Promise<void>;
   /** 拉取最新轻量信号（signal.compute）。 */
   fetchSignal: (asOf: string) => Promise<GateInput['current']>;
+  /**
+   * 解析"有数据的最近日期"。
+   * 补跑场景下"现在"往往晚于最新观测（周末/节假日/数据源停更），
+   * 直接用当前时刻会算不出 CFSI。锚定到最新可用数据日才是正确口径。
+   */
+  resolveDataAsOf?: (now: Date) => Promise<string | null>;
   logger?: (msg: string) => void;
 }
 
@@ -227,8 +233,9 @@ export class MonitorService {
 
     this.running = true;
     try {
-      this.log(`[monitor] 早间巡检：${decision.reason}`);
-      const card = await this.opts.runInvestigation(now.toISOString());
+      const asOf = await this.resolveAsOf(now);
+      this.log(`[monitor] 早间巡检：${decision.reason}（分析时点 ${asOf.slice(0, 10)}）`);
+      const card = await this.opts.runInvestigation(asOf);
       this.state = recordSweep(this.state, now);
       this.state = recordFullRun(this.state, now, card.run_id, card.total_tokens);
       this.persistState();
@@ -246,7 +253,7 @@ export class MonitorService {
    */
   async runIntraday(now = new Date()): Promise<{ ran: boolean; reason: string; escalated: boolean }> {
     if (this.running) return { ran: false, reason: '已有研判在执行中', escalated: false };
-    const asOf = now.toISOString();
+    const asOf = await this.resolveAsOf(now);
 
     let signal: GateInput['current'];
     try {
@@ -291,6 +298,24 @@ export class MonitorService {
     } finally {
       this.running = false;
     }
+  }
+
+  /**
+   * 分析时点：优先用最新可用数据日（避免"周末补跑"算出空结论），
+   * 解析失败时退回当前时刻——让内核如实报数据缺失，而不是掩盖。
+   */
+  private async resolveAsOf(now: Date): Promise<string> {
+    if (!this.opts.resolveDataAsOf) return now.toISOString();
+    try {
+      const day = await this.opts.resolveDataAsOf(now);
+      if (day) {
+        // 用当日收盘后时点，保证 PIT 过滤包含当天观测。
+        return `${day.slice(0, 10)}T18:00:00+08:00`;
+      }
+    } catch {
+      // 解析失败退回当前时刻
+    }
+    return now.toISOString();
   }
 
   /** 登记本次研判，并顺带结算到期条目（零额外调度）。 */

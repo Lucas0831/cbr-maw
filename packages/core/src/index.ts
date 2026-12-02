@@ -20,4 +20,6 @@ export * from './research/coverage.js';
 export * from './monitor/delta.js';
 export * from './monitor/scheduler.js';
 export * from './monitor/service.js';
+export * from './monitor/notify.js';
 export * from './config/paths.js';
+export * from './collab/annotations.js';

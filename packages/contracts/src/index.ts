@@ -433,3 +433,15 @@ export const MonitorStateSchema = z.object({
   lastGateAt: z.string().nullable(),
 });
 export type MonitorState = z.infer<typeof MonitorStateSchema>;
+
+export const WebhookFormatSchema = z.enum(['feishu', 'wecom', 'dingtalk', 'generic']);
+export type WebhookFormat = z.infer<typeof WebhookFormatSchema>;
+
+export const NotifyConfigSchema = z.object({
+  nativeEnabled: z.boolean(),
+  webhookUrl: z.string(),
+  webhookFormat: WebhookFormatSchema,
+  minLevel: z.enum(['low', 'medium', 'high', 'critical']),
+  requireAckForCritical: z.boolean(),
+});
+export type NotifyConfig = z.infer<typeof NotifyConfigSchema>;
