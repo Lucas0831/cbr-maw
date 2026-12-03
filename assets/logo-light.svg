@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 80" width="360" height="80" fill="none">
+  <!-- Minimalist 3-Agent Convergence Mark -->
+  <g transform="translate(12, 8)">
+    <!-- Outer precision ring -->
+    <circle cx="32" cy="32" r="24" stroke="#E4E4E7" stroke-width="1.25"/>
+    <!-- Three converging agent arcs (120deg symmetry) -->
+    <path d="M 32 8 A 24 24 0 0 1 52.78 44" stroke="#09090B" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M 52.78 44 A 24 24 0 0 1 11.22 44" stroke="#09090B" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M 11.22 44 A 24 24 0 0 1 32 8" stroke="#2563EB" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- Inner triangle nexus -->
+    <path d="M 32 18 L 44.12 39 L 19.88 39 Z" stroke="#09090B" stroke-width="1.5" stroke-linejoin="round"/>
+    <!-- Central risk-core node -->
+    <circle cx="32" cy="32" r="3.5" fill="#2563EB"/>
+  </g>
+  <!-- Wordmark -->
+  <text x="88" y="42" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="26" font-weight="700" letter-spacing="-0.03em" fill="#09090B">CBR-MAW</text>
+  <text x="89" y="59" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" letter-spacing="0.14em" fill="#71717A">CROSS-BORDER RISK · MULTI-AGENT WARNING</text>
+</svg>

@@ -149,6 +149,7 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   ensureDataLayout(dataHome);
 
   const monitorEvents: Array<{ title: string; body: string; runId: string; level: string; ts: string }> = [];
+  const suggestionCache = new Map<string, { at: number; questions: string[] }>();
 
   // 告警配置：独立于监控状态，便于单独备份/迁移。
   const notifyConfigFile = path.join(dataHome, 'state', 'notify.config.json');
@@ -766,12 +767,116 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     }
   });
 
+  app.post('/api/agent/suggestions', async (c) => {
+    const body = (await c.req.json()) as {
+      asOf?: string;
+      pageContext?: {
+        space?: string;
+        title?: string;
+        facts?: Array<{ label?: string; value?: string }>;
+      };
+      contextCard?: DecisionCard | null;
+    };
+
+    const title = body.pageContext?.title?.trim() || '';
+    const facts = (body.pageContext?.facts ?? [])
+      .filter(
+        (fact) =>
+          fact?.label && fact?.value && fact.value !== '—' && fact.label !== '时点',
+      )
+      .slice(0, 6) as Array<{ label: string; value: string }>;
+    const card = body.contextCard ?? null;
+    const asOf = body.asOf ?? new Date().toISOString();
+
+    if (facts.length === 0 && !card) {
+      return c.json({ ok: false, questions: [], error: '当前页面没有可用于生成问题的上下文' });
+    }
+
+    const key = JSON.stringify({
+      title,
+      facts,
+      asOf: asOf.slice(0, 13),
+      card: card
+        ? {
+            run_id: card.run_id,
+            level: card.risk_level,
+            cfsi: card.cfsi_value,
+            conflicts: card.verification?.unresolved_conflicts ?? 0,
+            headline: card.headline,
+          }
+        : null,
+    });
+    const cached = suggestionCache.get(key);
+    if (cached && Date.now() - cached.at < 10 * 60_000) {
+      return c.json({ ok: true, questions: cached.questions, cached: true });
+    }
+
+    const cardLine = card
+      ? `当前研判：等级=${card.risk_level}，CFSI=${card.cfsi_value ?? 'N/A'}，未裁决冲突=${card.verification?.unresolved_conflicts ?? 0}，主题=${card.headline}`
+      : '';
+    const system = `你是 CBR-MAW 跨境金融风险研究台的问题建议器。根据用户当前页面的事实，生成 3 个最值得继续追问的问题。
+只输出 JSON：{"questions":["…","…","…"]}。
+要求：
+- 每条 10–30 个汉字，是具体问题，不是短语标签。
+- 至少指向一个给定事实或当前研判；不得编造未提供的数字。
+- 不要“有什么风险”“怎么看”“如何应对”这类空泛问题。
+- 三条角度不同，不重复，不寒暄，不解释。`;
+    const user = [
+      title ? `页面：${title}` : '',
+      `时点：${asOf.slice(0, 10)}`,
+      facts.length ? `事实：\n${facts.map((fact) => `- ${fact.label} ${fact.value}`).join('\n')}` : '',
+      cardLine,
+      '请生成 3 个问题。',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      const { json } = await router.generateJson({
+        slot: 'multimodal_fast',
+        system,
+        user,
+        maxTokens: 500,
+      });
+      const raw = Array.isArray(json.questions) ? json.questions : [];
+      const cleaned = raw
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) =>
+          item
+            .trim()
+            .replace(/^\s*(\d+[.、)]|[-*•])\s*/, '')
+            .replace(/^["'“”]+|["'“”]+$/g, '')
+            .trim(),
+        )
+        .filter((item) => item.length >= 8 && item.length <= 40);
+      const questions = [...new Set(cleaned)].slice(0, 3);
+      if (questions.length > 0) {
+        suggestionCache.set(key, { at: Date.now(), questions });
+        if (suggestionCache.size > 200) {
+          const oldest = [...suggestionCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+          if (oldest) suggestionCache.delete(oldest[0]);
+        }
+      }
+      return c.json({ ok: true, questions });
+    } catch (err) {
+      return c.json(
+        { ok: false, questions: [], error: err instanceof Error ? err.message : String(err) },
+        200,
+      );
+    }
+  });
+
   app.post('/api/agent/chat', async (c) => {
     const body = (await c.req.json()) as {
       sessionId?: string;
       question: string;
       contextCard?: DecisionCard | null;
       asOf?: string;
+      pageContext?: {
+        space?: string;
+        title?: string;
+        facts?: Array<{ label?: string; value?: string }>;
+      };
       history?: Array<{ role: 'user' | 'assistant'; content: string }>;
     };
     const question = (body.question ?? '').trim();
@@ -892,14 +997,27 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
 
       }
 
-      const memoryContext = citations
-        .map((cite) => `- [${cite.kind}] ${cite.title}: ${cite.excerpt ?? ''}`)
+      const pageFacts = (body.pageContext?.facts ?? [])
+        .filter((fact) => fact?.label && fact?.value)
+        .slice(0, 5);
+      const pageNote = body.pageContext
+        ? [body.pageContext.title, ...pageFacts.map((fact) => `${fact.label} ${fact.value}`)]
+            .filter(Boolean)
+            .join(' · ')
+        : '';
+
+      const memoryContext = [
+        pageNote ? `页面上下文：${pageNote}` : '',
+        citations.map((cite) => `- [${cite.kind}] ${cite.title}: ${cite.excerpt ?? ''}`).join('\n'),
+      ]
+        .filter(Boolean)
         .join('\n')
         .slice(0, 6000);
 
-      const contextNote = body.contextCard
-        ? `run_${body.contextCard.run_id.slice(-8)} · ${body.contextCard.as_of.slice(0, 10)}`
-        : `实时上下文 · ${asOf.slice(0, 10)}`;
+      const contextNote =
+        [pageNote, body.contextCard ? `run_${body.contextCard.run_id.slice(-8)} · ${body.contextCard.as_of.slice(0, 10)}` : '']
+          .filter(Boolean)
+          .join('；') || `时点 ${asOf.slice(0, 10)}`;
 
       // 3) 用户消息落库（先落库，断流也不丢提问）。
       agentStore.append({
@@ -1555,6 +1673,69 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   app.get('/api/monitor/ledger', (c) => {
     const entries = monitor.getLedger();
     return c.json({ entries: entries.slice(-100).reverse(), stats: computeLedgerStats(entries) });
+  });
+
+  // ---- 全局用量 -----------------------------------------------------------
+  // 研判轨迹 + AI 会话的 token 汇总；按本地日切分，供侧栏「个人空间」展示。
+  app.get('/api/usage', (c) => {
+    const now = new Date();
+    const isToday = (iso: string | undefined) => {
+      if (!iso) return false;
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return false;
+      return (
+        d.getFullYear() === now.getFullYear() &&
+        d.getMonth() === now.getMonth() &&
+        d.getDate() === now.getDate()
+      );
+    };
+
+    const traceDir = path.join(dataHome, 'traces');
+    let runTokens = 0;
+    let runs = 0;
+    let runTokensToday = 0;
+    let runsToday = 0;
+    let lastRunAt: string | null = null;
+    if (fs.existsSync(traceDir)) {
+      for (const file of fs.readdirSync(traceDir)) {
+        if (!file.endsWith('.json')) continue;
+        try {
+          const card = JSON.parse(fs.readFileSync(path.join(traceDir, file), 'utf8')) as DecisionCard;
+          const tokens = Number(card.total_tokens) || 0;
+          runTokens += tokens;
+          runs += 1;
+          if (!lastRunAt || card.created_at > lastRunAt) lastRunAt = card.created_at;
+          if (isToday(card.created_at)) {
+            runTokensToday += tokens;
+            runsToday += 1;
+          }
+        } catch {
+          /* 损坏的轨迹不参与统计 */
+        }
+      }
+    }
+
+    const sessions = agentStore.list();
+    let chatTokens = 0;
+    let chatTokensToday = 0;
+    for (const session of sessions) {
+      for (const message of agentStore.messages(session.id)) {
+        const tokens = Number(message.usage?.total_tokens) || 0;
+        chatTokens += tokens;
+        if (isToday(message.created_at)) chatTokensToday += tokens;
+      }
+    }
+
+    return c.json({
+      today: {
+        tokens: runTokensToday + chatTokensToday,
+        runTokens: runTokensToday,
+        chatTokens: chatTokensToday,
+        runs: runsToday,
+      },
+      total: { tokens: runTokens + chatTokens, runs, sessions: sessions.length },
+      lastRunAt,
+    });
   });
 
   // ---- 历史回测（确定性，零 token）----------------------------------------

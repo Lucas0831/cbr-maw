@@ -35,6 +35,7 @@ import { ArrowUpDown, Database, FileUp, RefreshCw, Search } from 'lucide-react';
 import React from 'react';
 import { fetchLibrarySources, fetchSituationOverview } from '../../lib/api';
 import { useCaseStore } from '../../store/case';
+import { useRegisterPageContext } from '../../store/pageContext';
 import { UploadWizard } from './UploadWizard';
 
 const DIMENSIONS = [
@@ -70,7 +71,11 @@ export const LibraryView: React.FC = () => {
   const [memQuery, setMemQuery] = React.useState('跨境金融风险');
   const [uploadMsg, setUploadMsg] = React.useState<string | null>(null);
 
-  const { data: sourcesData, refetch: refetchSources, isFetching } = useQuery({
+  const {
+    data: sourcesData,
+    refetch: refetchSources,
+    isFetching,
+  } = useQuery({
     queryKey: ['library-sources'],
     queryFn: fetchLibrarySources,
   });
@@ -80,7 +85,11 @@ export const LibraryView: React.FC = () => {
     queryFn: () => fetchSituationOverview(asOf),
   });
 
-  const { data: memoryData, refetch: refetchMemory, isLoading: memoryLoading } = useQuery({
+  const {
+    data: memoryData,
+    refetch: refetchMemory,
+    isLoading: memoryLoading,
+  } = useQuery({
     queryKey: ['library-memory', memQuery],
     queryFn: async () => (await fetch(`/api/library/memory?q=${encodeURIComponent(memQuery)}`)).json(),
     enabled: tab === 'memory',
@@ -176,15 +185,31 @@ export const LibraryView: React.FC = () => {
   const availableDims = new Set(Object.keys(situation?.cfsi?.dims ?? {}));
   const reachable = healthEntries.filter((e) => String(e.state) === 'reachable').length;
 
+  useRegisterPageContext('library', '资料库', [
+    { label: '来源', value: `${reachable}/${healthEntries.length || sources.length}` },
+    { label: '覆盖', value: coverage ? `${coverage.dimsCovered}/${coverage.dimsTotal} 维` : '—' },
+    { label: '缺口', value: String(coverage?.gaps.length ?? 0) },
+    { label: '记忆命中', value: hits.length > 0 ? String(hits.length) : '—' },
+  ]);
+
   return (
-    <Tabs value={tab} onValueChange={(v) => setTab(v as LibraryTab)} className="flex h-full flex-col overflow-hidden">
+    <Tabs
+      value={tab}
+      onValueChange={(v) => setTab(v as LibraryTab)}
+      className="flex h-full flex-col overflow-hidden"
+    >
       <div className="shrink-0 px-6 pt-5">
         <PageHeader
           title="资料库"
           description="公开数据源台账、上传解析与历史案例记忆"
           actions={
             tab === 'sources' ? (
-              <Button variant="secondary" size="md" onClick={() => void refetchSources()} disabled={isFetching}>
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={() => void refetchSources()}
+                disabled={isFetching}
+              >
                 <RefreshCw className={`size-3 ${isFetching ? 'animate-spin' : ''}`} strokeWidth={1.6} />
                 刷新状态
               </Button>
@@ -200,7 +225,11 @@ export const LibraryView: React.FC = () => {
             </h2>
             <div className="flex items-center gap-1.5">
               {coverage ? (
-                <Badge tone={coverage.tier === 'official' ? 'ok' : coverage.tier === 'reference' ? 'warn' : 'danger'}>
+                <Badge
+                  tone={
+                    coverage.tier === 'official' ? 'ok' : coverage.tier === 'reference' ? 'warn' : 'danger'
+                  }
+                >
                   {coverage.label}
                 </Badge>
               ) : (
@@ -338,7 +367,8 @@ export const LibraryView: React.FC = () => {
           />
           {uploadMsg ? <p className="text-dense text-[var(--ok-ink)]">{uploadMsg}</p> : null}
           <p className="max-w-[70ch] text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]">
-            表格会先预览列映射再入库；文本与 PDF 会切分索引到知识记忆库，可在研判追问中引用。入库后的序列立即进入 CFSI 与各工具的计算范围。
+            表格会先预览列映射再入库；文本与 PDF
+            会切分索引到知识记忆库，可在研判追问中引用。入库后的序列立即进入 CFSI 与各工具的计算范围。
           </p>
         </TabsPanel>
 

@@ -1,35 +1,29 @@
-import {
-  Button,
-  IconButton,
-  Kbd,
-  StatusDot,
-  Toaster,
-  Tooltip,
-  TooltipProvider,
-} from '@cbr-maw/design-system';
+import { IconButton, Kbd, Toaster, Tooltip, TooltipProvider } from '@cbr-maw/design-system';
+import { useGSAP } from '@gsap/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouterState, useSearch } from '@tanstack/react-router';
 import { Command } from 'cmdk';
+import { gsap } from 'gsap';
 import {
   Activity,
   Database,
   FlaskConical,
   MessageSquarePlus,
+  MessagesSquare,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRight,
   RefreshCw,
   Search,
   Settings,
-  Sparkles,
   Stethoscope,
   Sun,
-  Upload,
 } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useRef } from 'react';
-import { gsap } from 'gsap';
 import { AiDock } from '../features/ai/AiDock';
+import { SessionList } from '../features/ai/SessionList';
 import { WelcomeOverlay } from '../features/onboarding/WelcomeOverlay';
 import { TutorialSpotlight } from '../features/tutorial/TutorialSpotlight';
 import {
@@ -41,16 +35,20 @@ import {
   fetchSituationOverview,
 } from '../lib/api';
 import { useSetSpace } from '../lib/nav';
-import { SPACE_GROUPS, SPACE_META, isSpace, type SpaceId } from '../lib/spaces';
+import { isSpace, SPACE_GROUPS, SPACE_META, type SpaceId } from '../lib/spaces';
 import type { Search as SearchParams } from '../router';
 import { useCaseStore } from '../store/case';
+import { usePageContextStore } from '../store/pageContext';
 import { useRunStore } from '../store/run';
 import { useUiStore } from '../store/ui';
+import { AgentPill } from './AgentPill';
+import { PersonalSpace } from './PersonalSpace';
 import { WindowControls } from './WindowControls';
-import { WorkspacePulse } from './WorkspacePulse';
+
+gsap.registerPlugin(useGSAP);
 
 const NAV_ICONS: Record<SpaceId, React.FC<{ className?: string; strokeWidth?: number }>> = {
-  ai: Sparkles,
+  ai: MessagesSquare,
   situation: Activity,
   investigation: MessageSquarePlus,
   experiments: FlaskConical,
@@ -85,42 +83,32 @@ const NavItem: React.FC<NavItemProps> = ({ id, active, collapsed, onClick }) => 
   const button = (
     <button
       type="button"
+      data-space={id}
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       aria-label={meta.label}
-      className={`group relative flex items-center rounded-md transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-        collapsed ? 'mx-auto size-9 justify-center' : 'h-10 w-full gap-2.5 px-2.5'
-      } ${
+      title={collapsed ? `${meta.label} · ${meta.hint}` : undefined}
+      className={`group relative flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-dense font-medium transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
         active
           ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)]'
-          : 'text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]'
+          : 'text-[var(--text-secondary)] hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)]'
       }`}
     >
-      {active ? (
-        <span
-          aria-hidden
-          className={`absolute rounded-full bg-[var(--accent-primary)] ${
-            collapsed ? '-left-1 top-2.5 h-4 w-0.5' : 'left-0 top-2.5 h-5 w-0.5'
-          }`}
-        />
-      ) : null}
-      <Icon className="size-[18px] shrink-0" strokeWidth={active ? 1.9 : 1.6} />
-      {!collapsed ? (
-        <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-          <span className="truncate text-dense font-medium">{meta.label}</span>
-          <span className="truncate text-meta font-normal text-[var(--text-tertiary)]">{meta.hint}</span>
+      <Icon className="size-[17px] shrink-0" strokeWidth={active ? 1.9 : 1.6} />
+      <span
+        aria-hidden={collapsed || undefined}
+        className={`grid min-w-0 flex-1 overflow-hidden transition-[grid-template-columns] duration-[var(--dur-slow)] ease-[var(--ease-out)] ${
+          collapsed ? 'grid-cols-[0fr]' : 'grid-cols-[1fr]'
+        }`}
+      >
+        <span data-nav-fade className="min-w-0 overflow-hidden whitespace-nowrap text-left">
+          {meta.label}
         </span>
-      ) : null}
+      </span>
     </button>
   );
 
-  return collapsed ? (
-    <Tooltip content={`${meta.label} · ${meta.hint}`} side="right">
-      {button}
-    </Tooltip>
-  ) : (
-    button
-  );
+  return button;
 };
 
 export const AppShell: React.FC = () => {
@@ -144,22 +132,42 @@ export const AppShell: React.FC = () => {
 
   const { asOf, setAsOf, setCurrentCard } = useCaseStore();
 
+  // 没有登记上下文的页面（研究、诊断、设置）至少让侧舱知道「现在在哪」；
+  // /ai 本身保留离开前一页的事实，供全屏工作台继续使用。
+  useEffect(() => {
+    if (space === 'ai') return;
+    const store = usePageContextStore.getState();
+    if (store.space === space) return;
+    store.setPageContext({
+      space,
+      title: SPACE_META[space].label,
+      facts: [
+        {
+          label: '时点',
+          value: new Date(asOf).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }),
+        },
+      ],
+    });
+  }, [space, asOf]);
+
   const clearChat = useRunStore((s) => s.clearChat);
   const clearRunEvents = useRunStore((s) => s.clearRunEvents);
 
   const bridge = desktopBridge();
   const showWindowControls = Boolean(bridge) && bridge?.platform !== 'darwin';
+  const modKey = typeof navigator !== 'undefined' && navigator.platform.includes('Mac') ? '⌘' : 'Ctrl';
   const queryClient = useQueryClient();
   const mainRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const sessionsRef = useRef<HTMLDivElement>(null);
+  const indicatorRef = useRef<HTMLSpanElement>(null);
+  const indicatorPlaced = useRef(false);
 
-  const { data: status } = useQuery({ queryKey: ['init-status'], queryFn: fetchInitStatus, refetchInterval: 15000 });
-  const { data: library } = useQuery({ queryKey: ['library-sources'], queryFn: fetchLibrarySources });
-
-  // 待处理只统计「真的坏了」的来源；未探测与需授权不在这里制造噪音。
-  const unhealthySources = (library?.health?.entries ?? []).filter((e) => {
-    const state = String((e as Record<string, unknown>).state);
-    return state === 'restricted' || state === 'unreachable';
-  }).length;
+  const { data: status, isError: statusError } = useQuery({
+    queryKey: ['init-status'],
+    queryFn: fetchInitStatus,
+    refetchInterval: 15000,
+  });
 
   // 桌面端空间切换必须零等待：首屏空闲时把各视图的首屏数据预取进 Query 缓存，
   // 用户点导航时直接命中缓存，不再出现骨架屏或「加载中」。
@@ -199,10 +207,19 @@ export const AppShell: React.FC = () => {
     return () => ctx.revert();
   }, [space]);
 
-  // 深链接 ?run=xxx：研判页自己处理，这里只保留 URL 合法性。
+  // 深链接 ?run=xxx 只对研判页有意义。其他空间带着它时只去掉这个参数，
+  // 不再强制跳回研判页——否则用户切到任何页面都会被立刻弹回来。
   useEffect(() => {
     if (search.run && space !== 'investigation') {
-      void navigate({ to: '/$space', params: { space: 'investigation' }, search: { run: search.run } });
+      void navigate({
+        to: '/$space',
+        params: { space },
+        search: (prev: Partial<SearchParams>) => {
+          const { run: _run, ...rest } = prev;
+          return rest;
+        },
+        replace: true,
+      });
     }
   }, [search.run, space, navigate]);
 
@@ -214,12 +231,17 @@ export const AppShell: React.FC = () => {
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
         e.preventDefault();
-        setAiDockOpen(!aiDockOpen);
+        if (space !== 'ai') setAiDockOpen(!aiDockOpen);
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
+        e.preventDefault();
+        const ui = useUiStore.getState();
+        ui.setSidebarCollapsed(!ui.sidebarCollapsed);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cmdkOpen, setCmdkOpen, aiDockOpen, setAiDockOpen]);
+  }, [cmdkOpen, setCmdkOpen, aiDockOpen, setAiDockOpen, space]);
 
   const newInvestigation = useCallback(() => {
     clearChat();
@@ -233,7 +255,6 @@ export const AppShell: React.FC = () => {
     setSpace('situation');
   }, [setAsOf, setSpace]);
 
-  const upload = useCallback(() => setSpace('library'), [setSpace]);
   const openDoctor = useCallback(() => setSpace('doctor'), [setSpace]);
 
   // 原生菜单（Electron Menu）通过 preload 转发成 DOM 事件，渲染层只负责响应。
@@ -249,7 +270,7 @@ export const AppShell: React.FC = () => {
         return;
       }
       if (action === 'toggle-ai') {
-        setAiDockOpen(!useUiStore.getState().aiDockOpen);
+        if (space !== 'ai') setAiDockOpen(!useUiStore.getState().aiDockOpen);
         return;
       }
       if (action.startsWith('space:')) {
@@ -259,13 +280,131 @@ export const AppShell: React.FC = () => {
     };
     window.addEventListener('cbr:menu', onMenu);
     return () => window.removeEventListener('cbr:menu', onMenu);
-  }, [newInvestigation, setCmdkOpen, setSpace]);
+  }, [newInvestigation, setCmdkOpen, setSpace, space]);
 
   const healthy = Boolean(status?.kernel_ready);
   const configured = Boolean(status?.llm_configured);
-  const pulseTone: 'ok' | 'warn' | 'danger' = !healthy ? 'danger' : !configured ? 'warn' : 'ok';
-  const pulseLabel = !healthy ? '内核未就绪' : !configured ? '模型未配置' : '全部就绪';
-  const pending = unhealthySources;
+  const statusTone: 'neutral' | 'ok' | 'warn' | 'danger' = statusError
+    ? 'danger'
+    : status === undefined
+      ? 'neutral'
+      : !healthy
+        ? 'danger'
+        : !configured
+          ? 'warn'
+          : 'ok';
+  const statusText = statusError
+    ? '服务未响应'
+    : status === undefined
+      ? '正在连接'
+      : !healthy
+        ? '引擎未连接'
+        : !configured
+          ? '模型未配置'
+          : '运行正常';
+
+  // 活跃指示条是一条连续的线，在导航项之间滑动，而不是每项各自闪一下。
+  // 系统入口独立贴在底部，所以位置统一按 nav 的坐标换算，跨容器也能对准。
+  useGSAP(
+    () => {
+      const indicator = indicatorRef.current;
+      const nav = navRef.current;
+      if (!indicator || !nav) return;
+      const target = nav.querySelector<HTMLElement>(`[data-space="${space}"]`);
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!target) {
+        gsap.to(indicator, { autoAlpha: 0, duration: reduce ? 0 : 0.15 });
+        return;
+      }
+      const navRect = nav.getBoundingClientRect();
+      const rect = target.getBoundingClientRect();
+      const height = 16;
+      const x = rect.left - navRect.left;
+      const y = rect.top - navRect.top + (rect.height - height) / 2;
+      if (!indicatorPlaced.current || reduce) {
+        gsap.set(indicator, { x, y, height, autoAlpha: 1 });
+        indicatorPlaced.current = true;
+        return;
+      }
+      gsap.to(indicator, {
+        x,
+        y,
+        height,
+        autoAlpha: 1,
+        duration: 0.34,
+        ease: 'power3.out',
+        overwrite: 'auto',
+      });
+    },
+    { dependencies: [space, sidebarCollapsed], scope: navRef },
+  );
+
+  // 展开侧栏时文字依次归位；收起时不拖泥带水。
+  useGSAP(
+    () => {
+      if (sidebarCollapsed) {
+        gsap.set('[data-nav-fade]', { clearProps: 'all' });
+        return;
+      }
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      gsap.from('[data-nav-fade]', {
+        autoAlpha: 0,
+        x: -3,
+        duration: 0.2,
+        stagger: 0.012,
+        ease: 'power2.out',
+        clearProps: 'all',
+      });
+    },
+    { dependencies: [sidebarCollapsed], scope: navRef },
+  );
+
+  // 会话列表只在展开态出现；展开时从导航下方轻微上浮淡入，收起时直接让位，
+  // 不做高度补间，避免与侧栏 56↔248 的宽度过渡互相打架。
+  useGSAP(
+    () => {
+      const el = sessionsRef.current;
+      if (!el || sidebarCollapsed) return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      gsap.fromTo(
+        el,
+        { autoAlpha: 0, y: 6 },
+        { autoAlpha: 1, y: 0, duration: 0.28, ease: 'power2.out', clearProps: 'transform' },
+      );
+    },
+    { dependencies: [sidebarCollapsed], scope: navRef },
+  );
+
+  const aiActive = space === 'ai';
+  const shortcut = modKey === '⌘' ? '⌘J' : 'Ctrl J';
+
+  const aiButton = (
+    <button
+      type="button"
+      data-space="ai"
+      onClick={() => setSpace('ai')}
+      aria-current={aiActive ? 'page' : undefined}
+      aria-label="AI 工作台"
+      title={sidebarCollapsed ? 'AI 工作台' : undefined}
+      className={`group relative flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-dense font-medium transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+        aiActive
+          ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)]'
+          : 'text-[var(--text-secondary)] hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)]'
+      }`}
+    >
+      <MessagesSquare className="size-[17px] shrink-0" strokeWidth={aiActive ? 1.9 : 1.6} />
+      <span
+        aria-hidden={sidebarCollapsed || undefined}
+        className={`grid min-w-0 flex-1 overflow-hidden transition-[grid-template-columns] duration-[var(--dur-slow)] ease-[var(--ease-out)] ${
+          sidebarCollapsed ? 'grid-cols-[0fr]' : 'grid-cols-[1fr]'
+        }`}
+      >
+        <span data-nav-fade className="min-w-0 overflow-hidden whitespace-nowrap text-left">
+          AI 工作台
+        </span>
+      </span>
+    </button>
+  );
 
   return (
     <TooltipProvider>
@@ -273,8 +412,14 @@ export const AppShell: React.FC = () => {
         {/* biome-ignore lint/a11y/noStaticElementInteractions: 标题栏双击最大化是桌面惯例，键盘用户走窗口菜单 */}
         <header
           onDoubleClick={(e) => {
-            // 双击标题栏切换最大化；窗口按钮自己处理点击，不参与。
-            if ((e.target as HTMLElement).closest('[data-window-control]')) return;
+            // 双击空白处切换最大化；任何交互控件都不参与。
+            if (
+              (e.target as HTMLElement).closest(
+                'button, a, input, kbd, select, textarea, [role="button"], [role="menuitem"]',
+              )
+            ) {
+              return;
+            }
             bridge?.maximize();
           }}
           className={`flex h-12 shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] [-webkit-app-region:drag] ${
@@ -282,14 +427,13 @@ export const AppShell: React.FC = () => {
           }`}
         >
           <div
-            className={`flex min-w-0 items-center gap-2 [-webkit-app-region:no-drag] ${
-              bridge?.platform === 'darwin' ? 'pl-20' : 'pl-2'
-            }`}
+            className={`flex min-w-0 items-center gap-2 ${bridge?.platform === 'darwin' ? 'pl-20' : 'pl-2'}`}
           >
-            <Tooltip content={sidebarCollapsed ? '展开侧栏' : '收起侧栏'} side="bottom">
+            <Tooltip content={`${sidebarCollapsed ? '展开侧栏' : '收起侧栏'} · ${modKey}\\`} side="bottom">
               <IconButton
                 label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
                 onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                className="[-webkit-app-region:no-drag]"
               >
                 {sidebarCollapsed ? (
                   <PanelLeftOpen className="size-4" strokeWidth={1.6} />
@@ -299,78 +443,57 @@ export const AppShell: React.FC = () => {
               </IconButton>
             </Tooltip>
 
-            <span className="inline-flex size-5 items-center justify-center rounded-[5px] bg-[var(--accent-primary)] text-[var(--accent-ink)]">
+            <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-[var(--accent-primary)] text-[var(--accent-ink)]">
               <Activity className="size-3" strokeWidth={2.2} />
             </span>
-            <span className="text-body font-semibold tracking-[-0.01em]">CBR-MAW</span>
-            <span className="hidden text-meta text-[var(--text-tertiary)] lg:inline">
-              跨境金融风险协同研判
+            <span className="shrink-0 text-body font-semibold tracking-[-0.01em]">CBR-MAW</span>
+            <span className="mx-0.5 h-3 w-px shrink-0 bg-[var(--border-default)]" aria-hidden />
+            <span className="truncate text-dense text-[var(--text-secondary)]">
+              {SPACE_META[space].label}
             </span>
-            <span className="text-[var(--border-strong)]" aria-hidden>
-              /
-            </span>
-            <span className="text-dense text-[var(--text-secondary)]">{SPACE_META[space].label}</span>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
-            <Button
-              variant="secondary"
-              size="sm"
+            <button
+              type="button"
               onClick={() => setCmdkOpen(true)}
-              className="hidden shrink-0 gap-2 px-2 text-[var(--text-tertiary)] sm:inline-flex"
+              aria-label="搜索与跳转"
+              className="hidden h-7 w-[180px] items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:border-[var(--border-default)] hover:text-[var(--text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:inline-flex xl:w-[220px]"
             >
-              <Search className="size-3.5" strokeWidth={1.6} />
-              <span>搜索与跳转</span>
-              <Kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</Kbd>
-            </Button>
+              <Search className="size-3.5 shrink-0" strokeWidth={1.6} />
+              <span className="min-w-0 flex-1 truncate text-left text-dense">搜索</span>
+              <Kbd className="shrink-0">{modKey === '⌘' ? '⌘K' : 'Ctrl K'}</Kbd>
+            </button>
+            <IconButton label="搜索与跳转" onClick={() => setCmdkOpen(true)} className="sm:hidden">
+              <Search className="size-4" strokeWidth={1.6} />
+            </IconButton>
 
-            <WorkspacePulse
-              tone={pulseTone}
-              statusLabel={pulseLabel}
-              pending={pending}
-              actions={[
-                {
-                  id: 'new-investigation',
-                  label: '新建研判',
-                  hint: '从当前时点开始',
-                  icon: <MessageSquarePlus className="size-4" strokeWidth={1.8} />,
-                  onSelect: newInvestigation,
-                  tone: 'accent',
-                },
-                {
-                  id: 'ai',
-                  label: '问 AI',
-                  hint: '在右侧打开对话',
-                  icon: <Sparkles className="size-4" strokeWidth={1.8} />,
-                  onSelect: () => setAiDockOpen(true),
-                },
-                {
-                  id: 'upload',
-                  label: '上传资料',
-                  hint: 'Excel、CSV、Markdown',
-                  icon: <Upload className="size-4" strokeWidth={1.8} />,
-                  onSelect: upload,
-                },
-                {
-                  id: 'now',
-                  label: '回到现在',
-                  hint: '把时点拉回当前',
-                  icon: <RefreshCw className="size-4" strokeWidth={1.8} />,
-                  onSelect: goNow,
-                },
-                {
-                  id: 'doctor',
-                  label: '检查系统',
-                  hint: '内核、数据源、模型',
-                  icon: <Stethoscope className="size-4" strokeWidth={1.8} />,
-                  onSelect: openDoctor,
-                },
-              ]}
+            <AgentPill
+              onOpenRun={() => setSpace('investigation')}
+              onNewRun={newInvestigation}
+              onOpenAi={() => setSpace('ai')}
             />
+
+            {space === 'ai' ? null : (
+              <Tooltip content={`${aiDockOpen ? '收起' : '打开'}侧舱 · ${shortcut}`} side="bottom">
+                <IconButton
+                  label={aiDockOpen ? '收起侧舱' : '打开侧舱'}
+                  aria-pressed={aiDockOpen}
+                  onClick={() => setAiDockOpen(!aiDockOpen)}
+                  className={aiDockOpen ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)]' : ''}
+                >
+                  <PanelRight className="size-4" strokeWidth={1.6} />
+                </IconButton>
+              </Tooltip>
+            )}
 
             <Tooltip content={theme === 'dark' ? '切换到浅色' : '切换到深色'} side="bottom">
               <IconButton label={theme === 'dark' ? '切换到浅色' : '切换到深色'} onClick={toggleTheme}>
-                {theme === 'dark' ? <Sun className="size-4" strokeWidth={1.6} /> : <Moon className="size-4" strokeWidth={1.6} />}
+                {theme === 'dark' ? (
+                  <Sun className="size-4" strokeWidth={1.6} />
+                ) : (
+                  <Moon className="size-4" strokeWidth={1.6} />
+                )}
               </IconButton>
             </Tooltip>
 
@@ -380,50 +503,38 @@ export const AppShell: React.FC = () => {
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <nav
+            ref={navRef}
             aria-label="主导航"
-            className={`flex shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-base)] transition-[width] duration-[var(--dur-base)] ease-[var(--ease-out)] ${
+            className={`relative flex shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-base)] transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-out)] ${
               sidebarCollapsed ? 'w-14' : 'w-[248px]'
             }`}
           >
-            <div className={`flex flex-col ${sidebarCollapsed ? 'items-center gap-1 p-2' : 'gap-1 p-2'}`}>
-              <Tooltip content={aiDockOpen ? '收起 AI 工作台' : '打开 AI 工作台'} side="right">
-                <button
-                  type="button"
-                  onClick={() => setAiDockOpen(!aiDockOpen)}
-                  aria-pressed={aiDockOpen}
-                  aria-label="AI 工作台"
-                  className={`group relative flex items-center rounded-lg border border-[var(--border-strong)] bg-[var(--surface-elevated)] text-[var(--accent-primary)] transition-colors duration-[var(--dur-fast)] hover:border-[var(--text-tertiary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                    sidebarCollapsed ? 'size-9 justify-center' : 'h-11 w-full gap-2.5 px-2.5'
-                  }`}
-                >
-                  <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-[var(--accent-primary)] text-[var(--accent-ink)]">
-                    <Sparkles className="size-3.5" strokeWidth={1.9} />
-                  </span>
-                  {!sidebarCollapsed ? (
-                    <span className="flex min-w-0 flex-1 flex-col items-start">
-                      <span className="text-dense font-semibold text-[var(--text-primary)]">AI 工作台</span>
-                      <span className="truncate text-meta text-[var(--text-tertiary)]">会话 · 记忆 · RAG</span>
-                    </span>
-                  ) : null}
-                  {!sidebarCollapsed ? <Kbd className="shrink-0">{navigator.platform.includes('Mac') ? '⌘J' : 'Ctrl J'}</Kbd> : null}
-                </button>
-              </Tooltip>
-            </div>
+            <span
+              ref={indicatorRef}
+              aria-hidden
+              className="pointer-events-none absolute left-0 top-0 z-10 w-0.5 rounded-full bg-[var(--accent-primary)] opacity-0"
+            />
+            <div className="shrink-0 p-2 pb-1">{aiButton}</div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-              {SPACE_GROUPS.map((group) => {
+            <div className="shrink-0 overflow-x-hidden px-2">
+              {SPACE_GROUPS.filter((group) => group.id === 'analysis').map((group) => {
+                // AI 工作台固定在侧栏顶部，不重复出现在分组里。
                 const items = (Object.keys(SPACE_META) as SpaceId[]).filter(
-                  (id) => SPACE_META[id].group === group.id,
+                  (id) => id !== 'ai' && SPACE_META[id].group === group.id,
                 );
+                if (items.length === 0) return null;
                 return (
-                  <section key={group.id} className="pt-2 first:pt-1">
-                    {!sidebarCollapsed ? (
-                      <h2 className="px-2 pb-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
+                  <section key={group.id} className="pt-3 first:pt-1">
+                    {/* 标题槽在两种宽度下同高：收起时只换了内容，列表不会纵向跳动。 */}
+                    <div data-nav-fade className="relative h-[22px]">
+                      <h2
+                        className={`absolute bottom-1 left-2 right-2 text-meta font-normal text-[var(--text-tertiary)] transition-opacity duration-[var(--dur-base)] ease-[var(--ease-out)] ${
+                          sidebarCollapsed ? 'opacity-0' : 'opacity-100'
+                        }`}
+                      >
                         {group.label}
                       </h2>
-                    ) : (
-                      <div className="mx-auto mb-1 h-px w-5 bg-[var(--border-subtle)]" aria-hidden />
-                    )}
+                    </div>
                     <div className="flex flex-col gap-0.5">
                       {items.map((id) => (
                         <NavItem
@@ -440,30 +551,70 @@ export const AppShell: React.FC = () => {
               })}
             </div>
 
-            <div className={`shrink-0 border-t border-[var(--border-subtle)] ${sidebarCollapsed ? 'p-2' : 'p-2.5'}`}>
-              {sidebarCollapsed ? (
-                <Tooltip content={`${pulseLabel}${pending ? ` · ${pending} 项待处理` : ''}`} side="right">
-                  <button
-                    type="button"
-                    onClick={openDoctor}
-                    aria-label="运行状态"
-                    className="mx-auto flex size-9 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--surface-elevated)]"
-                  >
-                    <StatusDot tone={pulseTone} />
-                  </button>
-                </Tooltip>
-              ) : (
-                <button
-                  type="button"
-                  onClick={openDoctor}
-                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-[var(--surface-elevated)]"
-                >
-                  <StatusDot tone={pulseTone} label={pulseLabel} />
-                  <span className="text-meta text-[var(--text-tertiary)]">
-                    {pending > 0 ? `${pending} 项待处理` : '诊断'}
-                  </span>
-                </button>
-              )}
+            {/* 会话列表：标题与搜索固定，列表内部滚动；点任一条只切换会话，不改变侧舱开合。 */}
+            <div
+              ref={sessionsRef}
+              className={`min-h-0 overflow-hidden transition-[opacity,max-height] duration-[var(--dur-slow)] ease-[var(--ease-out)] ${
+                sidebarCollapsed ? 'max-h-0 flex-none opacity-0' : 'max-h-[1000px] flex-1 opacity-100'
+              }`}
+            >
+              <section className="flex h-full min-h-0 flex-col border-t border-[var(--border-subtle)] px-2 pb-1 pt-2">
+                <SessionList variant="sidebar" fill withSearch />
+              </section>
+            </div>
+
+            {/* 知识分组下移到会话之后，和系统入口一起收在底部。 */}
+            <div className="shrink-0 overflow-x-hidden px-2">
+              {SPACE_GROUPS.filter((group) => group.id === 'knowledge').map((group) => {
+                const items = (Object.keys(SPACE_META) as SpaceId[]).filter(
+                  (id) => id !== 'ai' && SPACE_META[id].group === group.id,
+                );
+                return (
+                  <section key={group.id} className="border-t border-[var(--border-subtle)] pt-1.5">
+                    <div data-nav-fade className="relative h-[22px]">
+                      <h2
+                        className={`absolute bottom-1 left-2 right-2 text-meta font-normal text-[var(--text-tertiary)] transition-opacity duration-[var(--dur-base)] ease-[var(--ease-out)] ${
+                          sidebarCollapsed ? 'opacity-0' : 'opacity-100'
+                        }`}
+                      >
+                        {group.label}
+                      </h2>
+                      <span
+                        aria-hidden
+                        className={`absolute left-1/2 top-1/2 h-px w-5 -translate-x-1/2 -translate-y-1/2 bg-[var(--border-subtle)] transition-opacity duration-[var(--dur-base)] ease-[var(--ease-out)] ${
+                          sidebarCollapsed ? 'opacity-100' : 'opacity-0'
+                        }`}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-0.5 pb-1.5">
+                      {items.map((id) => (
+                        <NavItem
+                          key={id}
+                          id={id}
+                          active={space === id}
+                          collapsed={sidebarCollapsed}
+                          onClick={() => setSpace(id)}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+
+            {/* 底部固定区：个人空间面板里已有设置与诊断，这里不再重复系统入口。 */}
+            <div className="shrink-0 border-t border-[var(--border-subtle)] p-2">
+              <PersonalSpace
+                collapsed={sidebarCollapsed}
+                navRef={navRef}
+                statusTone={statusTone}
+                statusText={statusText}
+                model={status?.llm_model ?? null}
+                observations={status?.workspace_obs_count ?? 0}
+                series={status?.workspace_series_count ?? 0}
+                onOpenSettings={() => setSpace('settings')}
+                onOpenDoctor={openDoctor}
+              />
             </div>
           </nav>
 
@@ -491,7 +642,9 @@ export const AppShell: React.FC = () => {
             <Kbd className="shrink-0">Esc</Kbd>
           </div>
           <Command.List className="max-h-[min(60vh,26rem)] overflow-y-auto overscroll-contain p-2">
-            <Command.Empty className="py-8 text-center text-dense text-[var(--text-tertiary)]">没有匹配项。</Command.Empty>
+            <Command.Empty className="py-8 text-center text-dense text-[var(--text-tertiary)]">
+              没有匹配项。
+            </Command.Empty>
             <Command.Group
               heading="工作空间"
               className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-meta [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-[var(--text-tertiary)]"
@@ -532,13 +685,22 @@ export const AppShell: React.FC = () => {
               <Command.Item
                 onSelect={() => {
                   setCmdkOpen(false);
-                  setAiDockOpen(true);
+                  setSpace('ai');
                 }}
                 className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-body text-[var(--text-secondary)] aria-selected:bg-[var(--surface-elevated)] aria-selected:text-[var(--text-primary)]"
               >
-                <Sparkles className="size-4" strokeWidth={1.6} />
+                <MessagesSquare className="size-4" strokeWidth={1.6} />
                 <span>打开 AI 工作台</span>
-                <Kbd className="ml-auto">{navigator.platform.includes('Mac') ? '⌘J' : 'Ctrl J'}</Kbd>
+              </Command.Item>
+              <Command.Item
+                onSelect={() => {
+                  setCmdkOpen(false);
+                  goNow();
+                }}
+                className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-body text-[var(--text-secondary)] aria-selected:bg-[var(--surface-elevated)] aria-selected:text-[var(--text-primary)]"
+              >
+                <RefreshCw className="size-4" strokeWidth={1.6} />
+                <span>回到现在</span>
               </Command.Item>
               <Command.Item
                 onSelect={() => {

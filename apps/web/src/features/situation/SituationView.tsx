@@ -31,6 +31,7 @@ import { fetchSituationOverview, type SituationDimension } from '../../lib/api';
 import { useSetSpace } from '../../lib/nav';
 import { useCssVars } from '../../lib/useCssVar';
 import { useCaseStore } from '../../store/case';
+import { useRegisterPageContext } from '../../store/pageContext';
 
 const DIM_ORDER = ['equity', 'bond', 'credit', 'fx', 'crossborder', 'global'] as const;
 
@@ -200,6 +201,13 @@ export const SituationView: React.FC = () => {
   const pendingTriage =
     latest?.hitl_status === 'pending' || (latest ? latest.verification.unresolved_conflicts > 0 : false);
 
+  useRegisterPageContext('situation', '市场态势', [
+    { label: 'CFSI', value: typeof cfsi?.cfsi === 'number' ? cfsi.cfsi.toFixed(1) : '—' },
+    { label: '定级', value: cfsi?.level ? riskMeta(cfsi.level).short : '—' },
+    { label: '覆盖', value: coverage ? `${coverage.dimsCovered}/${coverage.dimsTotal} 维` : '—' },
+    { label: '最近研判', value: latest ? fmtAgo(latest.created_at) : '无' },
+  ]);
+
   const openRun = (runId: string) => {
     void navigate({
       to: '/$space',
@@ -220,18 +228,19 @@ export const SituationView: React.FC = () => {
             </span>
           }
           badges={
-            <>
-              <Badge tone="neutral" pill={false}>
-                实时工作区
+            coverage ? (
+              <Badge
+                tone={coverage.tier === 'official' ? 'ok' : coverage.tier === 'reference' ? 'warn' : 'danger'}
+              >
+                {coverage.tier === 'official'
+                  ? '正式口径'
+                  : coverage.tier === 'reference'
+                    ? '参考级'
+                    : '数据不足'}
+                <span className="text-[var(--text-tertiary)]">·</span>
+                {coverage.dimsCovered}/{coverage.dimsTotal} 维
               </Badge>
-              {coverage ? (
-                <Badge tone={coverage.tier === 'official' ? 'ok' : coverage.tier === 'reference' ? 'warn' : 'danger'}>
-                  {coverage.tier === 'official' ? '正式口径' : coverage.tier === 'reference' ? '参考级' : '数据不足'}
-                  <span className="text-[var(--text-tertiary)]">·</span>
-                  {coverage.dimsCovered}/{coverage.dimsTotal} 维
-                </Badge>
-              ) : null}
-            </>
+            ) : null
           }
           actions={
             <>
@@ -266,7 +275,11 @@ export const SituationView: React.FC = () => {
           <Metric
             label="最近研判"
             value={latest ? fmtAgo(latest.created_at) : '尚无'}
-            subtext={latest ? `置信度 ${latest.confidence.toFixed(2)} · ${MODE_LABEL[latest.mode] ?? latest.mode}` : '从态势发起一次研判'}
+            subtext={
+              latest
+                ? `置信度 ${latest.confidence.toFixed(2)} · ${MODE_LABEL[latest.mode] ?? latest.mode}`
+                : '从态势发起一次研判'
+            }
           />
         </section>
 
@@ -281,7 +294,8 @@ export const SituationView: React.FC = () => {
               </Button>
             }
           >
-            缺失维度：{missing.length > 0 ? missing.map((m) => DIM_LABEL[m] ?? m).join('、') : '未标注'}。补齐后自动恢复正式口径。
+            缺失维度：{missing.length > 0 ? missing.map((m) => DIM_LABEL[m] ?? m).join('、') : '未标注'}
+            。补齐后自动恢复正式口径。
           </Alert>
         ) : null}
 
@@ -345,7 +359,9 @@ export const SituationView: React.FC = () => {
                 <div className="mt-1 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2 text-meta text-[var(--text-tertiary)]">
                   <span>
                     主导维度
-                    <span className="ml-1 font-medium text-[var(--text-primary)]">{dominant?.label ?? '—'}</span>
+                    <span className="ml-1 font-medium text-[var(--text-primary)]">
+                      {dominant?.label ?? '—'}
+                    </span>
                   </span>
                   <span className="font-mono-code">
                     τ {typeof cfsi?.tau === 'number' ? cfsi.tau.toFixed(1) : '—'} · 分位{' '}
@@ -373,7 +389,10 @@ export const SituationView: React.FC = () => {
                 {rankedDims.map((dim, index) => {
                   const tone = dim.value >= 75 ? 'danger' : dim.value >= 50 ? 'warn' : 'info';
                   return (
-                    <div key={dim.key} className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2">
+                    <div
+                      key={dim.key}
+                      className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2"
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-1.5">
                           <span className="truncate text-dense text-[var(--text-primary)]">{dim.label}</span>
@@ -473,7 +492,10 @@ export const SituationView: React.FC = () => {
                     {showLimits ? (
                       <ul className="mt-1.5 space-y-1">
                         {cfsi.limitations.map((l, i) => (
-                          <li key={i} className="text-meta leading-relaxed text-pretty text-[var(--text-tertiary)]">
+                          <li
+                            key={i}
+                            className="text-meta leading-relaxed text-pretty text-[var(--text-tertiary)]"
+                          >
                             · {l}
                           </li>
                         ))}
@@ -521,7 +543,11 @@ export const SituationView: React.FC = () => {
                         {node}
                       </span>
                       {index < transmission.length - 1 ? (
-                        <ArrowRight className="size-3.5 shrink-0 text-[var(--text-tertiary)]" strokeWidth={1.6} aria-hidden />
+                        <ArrowRight
+                          className="size-3.5 shrink-0 text-[var(--text-tertiary)]"
+                          strokeWidth={1.6}
+                          aria-hidden
+                        />
                       ) : null}
                     </React.Fragment>
                   ))}
@@ -537,7 +563,9 @@ export const SituationView: React.FC = () => {
                       <ul className="mt-1 space-y-1">
                         {drivers.map((d, i) => (
                           <li key={i} className="flex items-center justify-between gap-2 text-dense">
-                            <span className="truncate text-[var(--text-secondary)]">{d.name ?? `驱动 ${i + 1}`}</span>
+                            <span className="truncate text-[var(--text-secondary)]">
+                              {d.name ?? `驱动 ${i + 1}`}
+                            </span>
                             <span className="shrink-0 font-mono-code text-meta tabular-nums text-[var(--text-tertiary)]">
                               {(d.contribution ?? 0).toFixed(3)}
                             </span>
@@ -550,10 +578,16 @@ export const SituationView: React.FC = () => {
                     <div className="text-meta text-[var(--text-tertiary)]">模态贡献</div>
                     <div className="mt-1 flex items-center gap-3 text-dense text-[var(--text-secondary)]">
                       <span className="font-mono-code">
-                        数值 {typeof latest?.modality_contrib?.numeric === 'number' ? latest.modality_contrib.numeric.toFixed(2) : '—'}
+                        数值{' '}
+                        {typeof latest?.modality_contrib?.numeric === 'number'
+                          ? latest.modality_contrib.numeric.toFixed(2)
+                          : '—'}
                       </span>
                       <span className="font-mono-code">
-                        文本 {typeof latest?.modality_contrib?.text === 'number' ? latest.modality_contrib.text.toFixed(2) : '—'}
+                        文本{' '}
+                        {typeof latest?.modality_contrib?.text === 'number'
+                          ? latest.modality_contrib.text.toFixed(2)
+                          : '—'}
                       </span>
                     </div>
                     <div className="mt-2 text-meta text-[var(--text-tertiary)]">

@@ -1,5 +1,5 @@
 import { A2uiSurfaceRenderer, useA2uiStore } from '@cbr-maw/a2ui-react';
-import { Alert, Button, Field, IconButton, Select, Tooltip } from '@cbr-maw/design-system';
+import { Alert, Button, Field, IconButton, riskMeta, Select, Tooltip } from '@cbr-maw/design-system';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { FileUp, Play, Send, ShieldAlert, X } from 'lucide-react';
@@ -19,6 +19,7 @@ import {
 import { useSetSpace } from '../../lib/nav';
 import type { Search } from '../../router';
 import { useCaseStore } from '../../store/case';
+import { useRegisterPageContext } from '../../store/pageContext';
 import { useRunStore } from '../../store/run';
 import { DecisionDossier } from './DecisionDossier';
 import { EvidenceDrawer } from './EvidenceDrawer';
@@ -73,6 +74,22 @@ export const InvestigationView: React.FC = () => {
   const chatAbort = useRef<AbortController | null>(null);
 
   const runId = currentCard?.run_id;
+
+  useRegisterPageContext(
+    'investigation',
+    currentCard ? `研判 ${currentCard.run_id.slice(-8)}` : '协同研判',
+    currentCard
+      ? [
+          { label: '定级', value: riskMeta(currentCard.risk_level).short },
+          {
+            label: 'CFSI',
+            value: typeof currentCard.cfsi_value === 'number' ? currentCard.cfsi_value.toFixed(1) : '—',
+          },
+          { label: '冲突', value: String(currentCard.verification.unresolved_conflicts) },
+          { label: '证据', value: String(currentCard.evidence.length) },
+        ]
+      : [{ label: '时点', value: new Date(asOf).toLocaleDateString('zh-CN') }],
+  );
 
   const { data: annData } = useQuery({
     queryKey: ['annotations', runId],
@@ -248,7 +265,9 @@ export const InvestigationView: React.FC = () => {
         <div className="pointer-events-none absolute inset-0 z-[var(--z-overlay)] flex items-center justify-center border-2 border-dashed border-[var(--info-solid)] bg-[var(--surface-sunken)]/90">
           <div className="flex flex-col items-center gap-2 text-center">
             <FileUp className="size-7 text-[var(--info-ink)]" strokeWidth={1.5} />
-            <span className="text-dense font-medium text-[var(--info-ink)]">松开即可交由 Agent 清洗并入库</span>
+            <span className="text-dense font-medium text-[var(--info-ink)]">
+              松开即可交由 Agent 清洗并入库
+            </span>
             <span className="text-meta text-[var(--text-tertiary)]">CSV / Excel / PDF / 文本</span>
           </div>
         </div>
@@ -289,7 +308,12 @@ export const InvestigationView: React.FC = () => {
               取消
             </Button>
           ) : null}
-          <Button variant="primary" size="md" onClick={() => void handleRunInvestigation()} loading={isRunning}>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => void handleRunInvestigation()}
+            loading={isRunning}
+          >
             {!isRunning && <Play className="size-3" strokeWidth={1.8} />}
             {isRunning ? '协同推演中' : '开始协同研判'}
           </Button>

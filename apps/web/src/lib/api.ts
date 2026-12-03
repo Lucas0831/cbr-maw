@@ -255,11 +255,32 @@ export async function runAgentDream(payload: {
   return request('/api/agent/dream', { method: 'POST', body: JSON.stringify(payload), timeoutMs: 150_000 });
 }
 
+export async function fetchAgentSuggestions(params: {
+  asOf: string;
+  pageContext?: {
+    space: string;
+    title: string;
+    facts: Array<{ label: string; value: string }>;
+  };
+  contextCard?: DecisionCard | null;
+}): Promise<{ ok: boolean; questions: string[]; error?: string }> {
+  return request('/api/agent/suggestions', {
+    method: 'POST',
+    body: JSON.stringify(params),
+    timeoutMs: 40_000,
+  });
+}
+
 export async function streamAgentChat(params: {
   sessionId?: string;
   question: string;
   contextCard?: DecisionCard | null;
   asOf?: string;
+  pageContext?: {
+    space: string;
+    title: string;
+    facts: Array<{ label: string; value: string }>;
+  };
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   signal?: AbortSignal;
   onSession: (s: AgentSession) => void;
@@ -276,6 +297,7 @@ export async function streamAgentChat(params: {
       question: params.question,
       contextCard: params.contextCard,
       asOf: params.asOf,
+      pageContext: params.pageContext,
       history: params.history,
     },
     params.signal,
@@ -456,6 +478,17 @@ export async function fetchMonitor(): Promise<MonitorSnapshotResponse> {
   return request<MonitorSnapshotResponse>('/api/monitor');
 }
 
+export interface UsageSummary {
+  today: { tokens: number; runTokens: number; chatTokens: number; runs: number };
+  total: { tokens: number; runs: number; sessions: number };
+  lastRunAt: string | null;
+}
+
+/** 全局用量：研判轨迹 + AI 会话的 token 汇总。 */
+export async function fetchUsage(): Promise<UsageSummary> {
+  return request<UsageSummary>('/api/usage');
+}
+
 export async function updateMonitorConfig(
   patch: Partial<MonitorConfig>,
 ): Promise<{ ok: boolean; config?: MonitorConfig; error?: string }> {
@@ -473,6 +506,25 @@ export async function triggerIntraday(): Promise<{
   escalated: boolean;
 }> {
   return request('/api/monitor/intraday', { method: 'POST', timeoutMs: 120_000 });
+}
+
+export async function triggerCollectAll(asOf?: string): Promise<{
+  ok: boolean;
+  results: Array<{ source_id: string; ok: boolean; rows?: number; error?: string }>;
+}> {
+  return request('/api/collect/all', {
+    method: 'POST',
+    body: JSON.stringify({ as_of: asOf }),
+    timeoutMs: 180_000,
+  });
+}
+
+export async function triggerKbIndex(force = false): Promise<{ ok: boolean; error?: string }> {
+  return request('/api/kb/index', {
+    method: 'POST',
+    body: JSON.stringify({ force }),
+    timeoutMs: 180_000,
+  });
 }
 
 export interface Annotation {

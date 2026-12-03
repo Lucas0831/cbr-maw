@@ -55,7 +55,7 @@ export const TutorialSpotlight: React.FC = () => {
   useEffect(() => {
     if (!tutorialActive) return;
     if (pathname !== `/${current.target}`) {
-      void navigate({ to: '/$space', params: { space: current.target } });
+      void navigate({ to: '/$space', params: { space: current.target }, search: {} });
     }
   }, [tutorialActive, current.target, navigate, pathname]);
 
@@ -97,8 +97,12 @@ export const TutorialSpotlight: React.FC = () => {
           ))}
         </div>
 
-        <h2 className="mt-2.5 text-xs font-semibold text-pretty text-[var(--text-primary)]">{current.title}</h2>
-        <p className="mt-1 text-dense leading-relaxed text-pretty text-[var(--text-secondary)]">{current.body}</p>
+        <h2 className="mt-2.5 text-xs font-semibold text-pretty text-[var(--text-primary)]">
+          {current.title}
+        </h2>
+        <p className="mt-1 text-dense leading-relaxed text-pretty text-[var(--text-secondary)]">
+          {current.body}
+        </p>
 
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
           <Button variant="ghost" size="sm" onClick={stopTutorial}>
