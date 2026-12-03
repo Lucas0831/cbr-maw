@@ -128,10 +128,9 @@ export const AiDock: React.FC = () => {
       .catch(() => undefined);
   }, [open, sessionId]);
 
-  // 全屏工作台本身就是 AI 界面，侧舱不再叠加；任何入口在 /ai 都只保留全屏。
-  useEffect(() => {
-    if (space === 'ai' && open) setOpen(false);
-  }, [space, open, setOpen]);
+  // 全屏工作台本身就是 AI 界面，侧舱不再叠加；只隐藏，不改开合状态，
+  // 从 /ai 返回时仍然保持用户上次的选择。
+  const onAiStage = space === 'ai';
 
   // 输入区高度参与滚动留白，避免最后一条消息被毛玻璃挡住。
   useEffect(() => {
@@ -288,7 +287,7 @@ export const AiDock: React.FC = () => {
     }
   };
 
-  if (space === 'ai') return null;
+  if (onAiStage) return null;
 
   return (
     <aside

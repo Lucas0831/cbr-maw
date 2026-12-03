@@ -160,6 +160,7 @@ export const AppShell: React.FC = () => {
   const mainRef = useRef<HTMLElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const sessionsRef = useRef<HTMLDivElement>(null);
+  const sessionsInnerRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
   const indicatorPlaced = useRef(false);
 
@@ -359,11 +360,11 @@ export const AppShell: React.FC = () => {
     { dependencies: [sidebarCollapsed], scope: navRef },
   );
 
-  // 会话列表只在展开态出现；展开时从导航下方轻微上浮淡入，收起时直接让位，
-  // 不做高度补间，避免与侧栏 56↔248 的宽度过渡互相打架。
+  // 会话列表只在展开态出现：展开时从导航下方轻微上浮淡入，收起时淡出，
+  // 高度始终占位，底部「知识」与个人空间保持贴底。
   useGSAP(
     () => {
-      const el = sessionsRef.current;
+      const el = sessionsInnerRef.current;
       if (!el || sidebarCollapsed) return;
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       gsap.fromTo(
@@ -551,14 +552,16 @@ export const AppShell: React.FC = () => {
               })}
             </div>
 
-            {/* 会话列表：标题与搜索固定，列表内部滚动；点任一条只切换会话，不改变侧舱开合。 */}
-            <div
-              ref={sessionsRef}
-              className={`min-h-0 overflow-hidden transition-[opacity,max-height] duration-[var(--dur-slow)] ease-[var(--ease-out)] ${
-                sidebarCollapsed ? 'max-h-0 flex-none opacity-0' : 'max-h-[1000px] flex-1 opacity-100'
-              }`}
-            >
-              <section className="flex h-full min-h-0 flex-col border-t border-[var(--border-subtle)] px-2 pb-1 pt-2">
+            {/* 会话列表：始终占据剩余高度，保证「知识」与个人空间贴底。
+                收起侧栏时内容淡出而不是塌陷，底部两个区块不会上浮。 */}
+            <div ref={sessionsRef} className="min-h-0 flex-1 overflow-hidden">
+              <section
+                ref={sessionsInnerRef}
+                aria-hidden={sidebarCollapsed || undefined}
+                className={`flex h-full min-h-0 flex-col border-t border-[var(--border-subtle)] px-2 pb-1 pt-2 transition-opacity duration-[var(--dur-base)] ease-[var(--ease-out)] ${
+                  sidebarCollapsed ? 'pointer-events-none opacity-0' : 'opacity-100'
+                }`}
+              >
                 <SessionList variant="sidebar" fill withSearch />
               </section>
             </div>

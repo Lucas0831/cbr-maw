@@ -36,7 +36,7 @@ interface UiState {
   setSidebarCollapsed: (v: boolean) => void;
   cmdkOpen: boolean;
   setCmdkOpen: (v: boolean) => void;
-  /** 右侧 AI 侧舱。SPA 三栏里的第三栏，默认收起。 */
+  /** 右侧 AI 侧舱。SPA 三栏里的第三栏，默认展开，开合状态跨会话保留。 */
   aiDockOpen: boolean;
   setAiDockOpen: (v: boolean) => void;
 
@@ -68,8 +68,21 @@ export const useUiStore = create<UiState>((set) => ({
   setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
   cmdkOpen: false,
   setCmdkOpen: (cmdkOpen) => set({ cmdkOpen }),
-  aiDockOpen: false,
-  setAiDockOpen: (aiDockOpen) => set({ aiDockOpen }),
+  aiDockOpen: (() => {
+    try {
+      return localStorage.getItem('cbr_ai_dock_open') !== '0';
+    } catch {
+      return true;
+    }
+  })(),
+  setAiDockOpen: (aiDockOpen) => {
+    try {
+      localStorage.setItem('cbr_ai_dock_open', aiDockOpen ? '1' : '0');
+    } catch {
+      /* 隐私模式不可写，当前会话内仍然生效。 */
+    }
+    set({ aiDockOpen });
+  },
 
   welcomeOpen: !localStorage.getItem('cbr_onboarded'),
   setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
