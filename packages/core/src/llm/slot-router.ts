@@ -86,7 +86,7 @@ export class SlotRouter {
       await generateText({
         model,
         prompt: '请仅回复 OK',
-        maxTokens: 8,
+        maxOutputTokens: 8,
         temperature: 0,
       });
       return { ok: true, latencyMs: Date.now() - started, model: modelId };
@@ -110,7 +110,7 @@ export class SlotRouter {
         system: params.system,
         prompt: params.user,
         temperature: 0,
-        maxTokens: params.maxTokens ?? DEFAULT_JSON_MAX_TOKENS,
+        maxOutputTokens: params.maxTokens ?? DEFAULT_JSON_MAX_TOKENS,
       });
 
       if (res.finishReason === 'length' && !res.text.trim()) {
@@ -129,8 +129,8 @@ export class SlotRouter {
       }
       return {
         json: parsed as Record<string, unknown>,
-        promptTokens: res.usage?.promptTokens ?? 0,
-        completionTokens: res.usage?.completionTokens ?? 0,
+        promptTokens: res.usage?.inputTokens ?? 0,
+        completionTokens: res.usage?.outputTokens ?? 0,
         latencyMs: Date.now() - started,
       };
     } catch (err) {
@@ -150,14 +150,14 @@ export class SlotRouter {
     system: string;
     messages: Array<{ role: 'user' | 'assistant'; content: string }>;
     abortSignal?: AbortSignal;
-  }) {
+  }): Promise<ReturnType<typeof streamText>> {
     const { model } = await this.resolveModel('long_context_causal');
     return streamText({
       model,
       system: params.system,
       messages: params.messages,
       temperature: 0.2,
-      maxTokens: 2500,
+      maxOutputTokens: 2500,
       abortSignal: params.abortSignal,
     });
   }

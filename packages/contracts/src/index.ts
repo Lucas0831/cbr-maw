@@ -77,7 +77,7 @@ export const EvidenceItemSchema = z.object({
   as_of: z.string(),
   inputs_hash: z.string().optional(),
   hash: z.string().optional(),
-  params: z.record(z.unknown()).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
   title: z.string().optional(),
   source: z.string().optional(),
   published_at: z.string().optional(),
@@ -136,7 +136,7 @@ export const ConflictRecordSchema = z.object({
   kind: ConflictKindSchema,
   topic: z.string(),
   roles_involved: z.array(RoleIdSchema),
-  positions: z.record(z.string()),
+  positions: z.record(z.string(), z.string()),
   resolved: z.boolean(),
   resolved_by: z.enum(['tool_recompute', 'evidence_grade', 'hitl', 'preserved_preference', 'unresolved']),
   resolution_note: z.string(),
@@ -153,7 +153,7 @@ export const SemanticCheckSchema = z.object({
 export type SemanticCheck = z.infer<typeof SemanticCheckSchema>;
 
 export const LossBreakdownSchema = z.object({
-  per_subject_action_loss: z.record(z.number()),
+  per_subject_action_loss: z.record(z.string(), z.number()),
   weighted_action_loss: z.number(),
   unresolved_conflict_penalty: z.number(),
   jev_refuted_ratio: z.number(),
@@ -271,7 +271,7 @@ export const RunEventSchema = z.object({
   role: RoleIdSchema.optional(),
   kind: z.enum(['stage_start', 'stage_end', 'tool_call', 'tool_result', 'permission_denied', 'claim_rejected', 'conflict', 'verdict', 'done', 'error']),
   message: z.string(),
-  detail: z.record(z.unknown()).optional(),
+  detail: z.record(z.string(), z.unknown()).optional(),
 });
 export type RunEvent = z.infer<typeof RunEventSchema>;
 
@@ -299,7 +299,7 @@ export const A2uiMessageSchema = z.discriminatedUnion('type', [
       z.object({
         id: z.string(),
         component: z.string(),
-        props: z.record(z.unknown()).default({}),
+        props: z.record(z.string(), z.unknown()).default({}),
         children: z.array(z.string()).optional(),
       })
     ),
@@ -445,3 +445,78 @@ export const NotifyConfigSchema = z.object({
   requireAckForCritical: z.boolean(),
 });
 export type NotifyConfig = z.infer<typeof NotifyConfigSchema>;
+
+// ---------------------------------------------------------------------------
+// Agent 工作台：会话、消息、工具轨迹与观测指标
+// 桌面端与浏览器共用同一份类型；持久化在本地数据目录，不上传任何第三方。
+// ---------------------------------------------------------------------------
+
+export type AgentMessageRole = 'user' | 'assistant';
+
+export const AgentCitationSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['memory', 'kb', 'card']),
+  title: z.string(),
+  excerpt: z.string().optional(),
+  source: z.string().optional(),
+  score: z.number().nullable().optional(),
+  /** 记忆/知识条目的可用时点，用于说明「为什么此刻能看到它」。 */
+  available_at: z.string().optional(),
+});
+export type AgentCitation = z.infer<typeof AgentCitationSchema>;
+
+export const AgentToolTraceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  label: z.string(),
+  status: z.enum(['ok', 'error', 'skipped']),
+  latency_ms: z.number(),
+  summary: z.string(),
+  detail: z.record(z.string(), z.unknown()).optional(),
+});
+export type AgentToolTrace = z.infer<typeof AgentToolTraceSchema>;
+
+export const AgentUsageSchema = z.object({
+  tool_calls: z.number(),
+  recall_hits: z.number(),
+  memory_writes: z.number(),
+  latency_ms: z.number(),
+  total_tokens: z.number(),
+});
+export type AgentUsage = z.infer<typeof AgentUsageSchema>;
+
+export const AgentMessageSchema = z.object({
+  id: z.string(),
+  session_id: z.string(),
+  role: z.enum(['user', 'assistant']),
+  content: z.string(),
+  created_at: z.string(),
+  citations: z.array(AgentCitationSchema).default([]),
+  tools: z.array(AgentToolTraceSchema).default([]),
+  usage: AgentUsageSchema.nullable().optional(),
+  surface_ids: z.array(z.string()).default([]),
+  /** 该条回答使用的上下文摘要（当前研判 run、提问时点等），便于回溯。 */
+  context_note: z.string().optional(),
+});
+export type AgentMessage = z.infer<typeof AgentMessageSchema>;
+
+export const AgentSessionSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  pinned: z.boolean(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  message_count: z.number(),
+  last_message: z.string().optional(),
+});
+export type AgentSession = z.infer<typeof AgentSessionSchema>;
+
+export interface AgentDreamResult {
+  ok: boolean;
+  before: number;
+  after: number;
+  merged: number;
+  promoted: number;
+  notes: string[];
+  error?: string;
+}

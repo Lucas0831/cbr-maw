@@ -1,0 +1,110 @@
+import type { MarketColorConvention } from '@cbr-maw/contracts';
+import { create } from 'zustand';
+
+/**
+ * UI 偏好与一次性仪式状态。这里**不放**任何服务端数据，也不放当前研判内容——
+ * 那些分别归 React Query 与 case / run 两个 store。
+ */
+
+export type Theme = 'dark' | 'light';
+
+/** 新手引导步骤数：与 TutorialSpotlight 的步骤表保持一致。 */
+export const TUTORIAL_STEP_COUNT = 6;
+
+/** 首帧主题由 index.html 的内联脚本决定；这里只读取它，避免二次闪白。 */
+function initialTheme(): Theme {
+  const fromDom = document.documentElement.dataset.theme;
+  if (fromDom === 'dark' || fromDom === 'light') return fromDom;
+  return 'dark';
+}
+
+export function applyTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme;
+  try {
+    localStorage.setItem('cbr_theme', theme);
+  } catch {
+    /* 隐私模式下 localStorage 可能不可写，主题仍然生效。 */
+  }
+}
+
+interface UiState {
+  theme: Theme;
+  toggleTheme: () => void;
+  colorConvention: MarketColorConvention;
+  setColorConvention: (c: MarketColorConvention) => void;
+  sidebarCollapsed: boolean;
+  setSidebarCollapsed: (v: boolean) => void;
+  cmdkOpen: boolean;
+  setCmdkOpen: (v: boolean) => void;
+  /** 右侧 AI 侧舱。SPA 三栏里的第三栏，默认收起。 */
+  aiDockOpen: boolean;
+  setAiDockOpen: (v: boolean) => void;
+
+  welcomeOpen: boolean;
+  setWelcomeOpen: (v: boolean) => void;
+  /** 完成首次引导：mode=tutorial 表示走了全仿真，skip 表示直接开始。 */
+  completeOnboarding: (opts: { mode: 'tutorial' | 'skip' }) => void;
+  tutorialMode: 'full' | 'light';
+  onboardingOpen: boolean;
+  setOnboardingOpen: (v: boolean) => void;
+  tutorialActive: boolean;
+  tutorialStep: number;
+  startTutorial: () => void;
+  nextTutorialStep: () => void;
+  stopTutorial: () => void;
+}
+
+export const useUiStore = create<UiState>((set) => ({
+  theme: initialTheme(),
+  toggleTheme: () =>
+    set((s) => {
+      const next: Theme = s.theme === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      return { theme: next };
+    }),
+  colorConvention: 'cn',
+  setColorConvention: (colorConvention) => set({ colorConvention }),
+  sidebarCollapsed: false,
+  setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+  cmdkOpen: false,
+  setCmdkOpen: (cmdkOpen) => set({ cmdkOpen }),
+  aiDockOpen: false,
+  setAiDockOpen: (aiDockOpen) => set({ aiDockOpen }),
+
+  welcomeOpen: !localStorage.getItem('cbr_onboarded'),
+  setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
+  completeOnboarding: () => {
+    localStorage.setItem('cbr_onboarded', '1');
+    // 教程始终在真实数据上运行，不再装载演示库。
+    localStorage.setItem('cbr_tutorial_mode', 'light');
+    set({ welcomeOpen: false, tutorialMode: 'light' });
+  },
+  tutorialMode: 'light',
+  onboardingOpen: false,
+  setOnboardingOpen: (onboardingOpen) => {
+    if (!onboardingOpen) localStorage.setItem('cbr_onboarded', '1');
+    set({ onboardingOpen });
+  },
+  tutorialActive: false,
+  tutorialStep: (() => {
+    const raw = Number(localStorage.getItem('cbr_tutorial_step') ?? '0');
+    return Number.isFinite(raw) ? Math.min(Math.max(raw, 0), TUTORIAL_STEP_COUNT - 1) : 0;
+  })(),
+  // 导航由调用方负责（路由是唯一真源），store 只改自身状态。
+  startTutorial: () => {
+    localStorage.setItem('cbr_tutorial_step', '0');
+    set({ tutorialActive: true, tutorialStep: 0 });
+  },
+  nextTutorialStep: () =>
+    set((s) => {
+      const next = s.tutorialStep + 1;
+      if (next >= TUTORIAL_STEP_COUNT) {
+        localStorage.setItem('cbr_tutorial_step', '0');
+        localStorage.setItem('cbr_tutorial_done', '1');
+        return { tutorialActive: false, tutorialStep: 0 };
+      }
+      localStorage.setItem('cbr_tutorial_step', String(next));
+      return { tutorialStep: next };
+    }),
+  stopTutorial: () => set({ tutorialActive: false }),
+}));

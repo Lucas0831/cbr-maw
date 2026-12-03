@@ -16,6 +16,21 @@ export class SafeStorageSecretStore implements SecretStore {
     this.fallback = new FileSecretStore(dataHome);
   }
 
+  /**
+   * Electron 45 起 `isEncryptionAvailable` 已废弃，推荐异步接口。
+   * 旧版本没有异步方法时回退到同步实现，保证跨版本可用。
+   */
+  private async encryptionAvailable(): Promise<boolean> {
+    try {
+      if (typeof safeStorage.isAsyncEncryptionAvailable === 'function') {
+        return await safeStorage.isAsyncEncryptionAvailable();
+      }
+      return safeStorage.isEncryptionAvailable();
+    } catch {
+      return false;
+    }
+  }
+
   private readMap(): Record<string, string> {
     try {
       if (!fs.existsSync(this.encPath)) return {};
@@ -27,7 +42,7 @@ export class SafeStorageSecretStore implements SecretStore {
 
   async get(key: string): Promise<string | null> {
     if (process.env[key]) return process.env[key]!.trim();
-    if (!safeStorage.isEncryptionAvailable()) return this.fallback.get(key);
+    if (!(await this.encryptionAvailable())) return this.fallback.get(key);
     const map = this.readMap();
     const b64 = map[key];
     if (!b64) return this.fallback.get(key);
@@ -39,7 +54,7 @@ export class SafeStorageSecretStore implements SecretStore {
   }
 
   async set(key: string, value: string): Promise<void> {
-    if (!safeStorage.isEncryptionAvailable()) {
+    if (!(await this.encryptionAvailable())) {
       await this.fallback.set(key, value);
       return;
     }

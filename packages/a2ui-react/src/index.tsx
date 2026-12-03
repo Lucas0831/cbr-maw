@@ -4,6 +4,7 @@ import type { A2uiMessage } from '@cbr-maw/contracts';
 import { validateCatalogComponent } from '@cbr-maw/a2ui-catalog';
 import { AlertTriangle, ArrowRight, CheckCircle2, ShieldAlert } from 'lucide-react';
 import type { CatalogComponentType } from '@cbr-maw/a2ui-catalog';
+import { Alert, Badge, Button, Divider, Metric, Surface, riskMeta } from '@cbr-maw/design-system';
 
 /**
  * `renderNode` 实际实现渲染分支的组件集合。
@@ -107,6 +108,8 @@ export const useA2uiStore = create<A2uiStore>((set) => ({
   clearSurfaces: () => set({ surfaces: {} }),
 }));
 
+const str = (v: unknown): string => (v === undefined || v === null ? '' : String(v));
+
 export const A2uiSurfaceRenderer: React.FC<{
   surfaceId: string;
   onAction?: (actionId: string, idempotencyKey: string) => void;
@@ -121,13 +124,9 @@ export const A2uiSurfaceRenderer: React.FC<{
     const check = validateCatalogComponent(node.component, node.props);
     if (!check.ok) {
       return (
-        <div
-          key={node.id}
-          className="flex items-center gap-2 rounded-md border border-[var(--danger-border)] bg-[var(--danger-tint)] px-3 py-2 text-xs text-[var(--danger-ink)]"
-        >
-          <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-          <span>{check.reason}</span>
-        </div>
+        <Alert key={node.id} tone="danger" icon={<ShieldAlert className="size-3.5" strokeWidth={1.6} />}>
+          {check.reason}
+        </Alert>
       );
     }
 
@@ -136,45 +135,54 @@ export const A2uiSurfaceRenderer: React.FC<{
 
     switch (check.type) {
       case 'Column':
-        return <div key={node.id} className="flex flex-col gap-3">{children}</div>;
+        return (
+          <div key={node.id} className="flex flex-col gap-2.5">
+            {children}
+          </div>
+        );
       case 'Row':
-        return <div key={node.id} className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">{children}</div>;
+        return (
+          <div key={node.id} className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            {children}
+          </div>
+        );
       case 'Grid':
-        return <div key={node.id} className="grid grid-cols-1 gap-3 md:grid-cols-2">{children}</div>;
+        return (
+          <div key={node.id} className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+            {children}
+          </div>
+        );
       case 'Card':
         return (
-          <div key={node.id} className="surface-card p-3.5">
+          <Surface key={node.id} padding="sm">
             {p.title ? (
-              <div className="mb-2.5 flex items-baseline justify-between border-b border-[var(--border-subtle)] pb-2">
-                <span className="text-xs font-semibold text-[var(--text-primary)]">{String(p.title)}</span>
-                {p.subtitle ? (
-                  <span className="font-mono-code text-[11px] text-[var(--text-tertiary)]">{String(p.subtitle)}</span>
-                ) : null}
+              <div className="mb-2 flex items-baseline justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
+                <span className="text-body font-semibold text-[var(--text-primary)]">{str(p.title)}</span>
+                {p.subtitle ? <span className="meta shrink-0">{str(p.subtitle)}</span> : null}
               </div>
             ) : null}
-            <div className="flex flex-col gap-2.5">{children}</div>
-          </div>
+            <div className="flex flex-col gap-2">{children}</div>
+          </Surface>
         );
       case 'Divider':
-        return <div key={node.id} className="h-px w-full bg-[var(--border-subtle)]" />;
+        return <Divider key={node.id} />;
       case 'MetricCard':
-        return (
-          <div key={node.id} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2.5">
-            <div className="text-[11px] text-[var(--text-tertiary)]">{String(p.label)}</div>
-            <div className="mt-1 text-sm font-semibold tabular-nums text-[var(--text-primary)]">{String(p.value)}</div>
-            {p.subtext ? <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{String(p.subtext)}</div> : null}
-          </div>
-        );
+        return <Metric key={node.id} label={str(p.label)} value={str(p.value)} subtext={p.subtext ? str(p.subtext) : undefined} />;
       case 'TransmissionChain': {
         const nodes = Array.isArray(p.nodes) ? (p.nodes as string[]) : [];
         return (
-          <div key={node.id} className="flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2">
+          <div
+            key={node.id}
+            className="flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2"
+          >
             {nodes.map((n, idx) => (
-              <React.Fragment key={n + idx}>
-                <span className="rounded bg-[var(--surface-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
+              <React.Fragment key={`${n}-${idx}`}>
+                <Badge tone="neutral" pill={false} className="font-mono-code">
                   {n}
-                </span>
-                {idx < nodes.length - 1 && <ArrowRight className="h-3 w-3 text-[var(--text-tertiary)]" strokeWidth={1.5} />}
+                </Badge>
+                {idx < nodes.length - 1 ? (
+                  <ArrowRight className="size-3 text-[var(--text-tertiary)]" strokeWidth={1.6} aria-hidden />
+                ) : null}
               </React.Fragment>
             ))}
           </div>
@@ -182,79 +190,72 @@ export const A2uiSurfaceRenderer: React.FC<{
       }
       case 'ConfirmActionCard':
         return (
-          <div key={node.id} className="rounded-lg border border-[var(--warn-border)] bg-[var(--warn-tint)] p-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--warn-ink)]">
-              <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.5} />
-              <span>{String(p.title)}</span>
-            </div>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">{String(p.description)}</p>
-            <button
-              type="button"
-              onClick={() => onAction?.(String(p.action_id), String(p.idempotency_key))}
-              className="mt-2.5 inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-xs font-medium text-[var(--accent-ink)] tactile-press"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-              确认执行
-            </button>
-          </div>
+          <Alert
+            key={node.id}
+            tone="warn"
+            icon={<AlertTriangle className="size-3.5" strokeWidth={1.6} />}
+            title={str(p.title)}
+            action={
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => onAction?.(str(p.action_id), str(p.idempotency_key))}
+              >
+                <CheckCircle2 className="size-3" strokeWidth={1.7} />
+                确认执行
+              </Button>
+            }
+          >
+            {str(p.description)}
+          </Alert>
         );
       case 'MarkdownProse':
-        return <p key={node.id} className="text-xs leading-relaxed text-[var(--text-secondary)]">{String(p.content)}</p>;
+        return (
+          <p key={node.id} className="text-body leading-relaxed text-pretty text-[var(--text-secondary)]">
+            {str(p.content)}
+          </p>
+        );
       case 'RiskBadge': {
         // 白名单校验通过但无渲染器会静默渲染为空白——比 fail-closed 更危险。
-        const level = String(p.level ?? 'medium');
-        const style =
-          level === 'critical'
-            ? 'border-[var(--danger-border)] bg-[var(--danger-tint)] text-[var(--danger-ink)]'
-            : level === 'high'
-              ? 'border-[var(--warn-border)] bg-[var(--warn-tint)] text-[var(--warn-ink)]'
-              : level === 'low'
-                ? 'border-[var(--info-border)] bg-[var(--info-tint)] text-[var(--info-ink)]'
-                : 'border-[var(--warn-border)] bg-[var(--warn-tint)] text-[var(--warn-ink)]';
-        const zh =
-          level === 'critical' ? '红色极高风险' : level === 'high' ? '橙色高风险' : level === 'low' ? '蓝色低风险' : '黄色中度风险';
+        const meta = riskMeta(str(p.level) || 'medium');
         return (
-          <span
-            key={node.id}
-            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${style}`}
-          >
-            {p.label ? String(p.label) : zh}
+          <span key={node.id} className="inline-flex">
+            <Badge tone={meta.tone}>{p.label ? str(p.label) : meta.label}</Badge>
           </span>
         );
       }
       case 'EvidenceCard':
         return (
-          <div key={node.id} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-2.5">
+          <Surface key={node.id} padding="sm">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[11px] font-medium text-[var(--text-primary)]">{String(p.title)}</span>
-              <span className="shrink-0 font-mono-code text-[10px] text-[var(--text-tertiary)]">
-                {String(p.evidence_id)}
-              </span>
+              <span className="text-dense font-medium text-[var(--text-primary)]">{str(p.title)}</span>
+              <span className="meta shrink-0">{str(p.evidence_id)}</span>
             </div>
-            {p.as_of ? (
-              <div className="mt-0.5 font-mono-code text-[10px] text-[var(--text-tertiary)]">
-                as_of {String(p.as_of)}
-              </div>
-            ) : null}
+            {p.as_of ? <div className="meta mt-0.5">as_of {str(p.as_of)}</div> : null}
             {p.excerpt ? (
-              <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">{String(p.excerpt)}</p>
+              <p className="mt-1.5 text-dense leading-relaxed text-pretty text-[var(--text-secondary)]">
+                {str(p.excerpt)}
+              </p>
             ) : null}
-          </div>
+          </Surface>
         );
       case 'ConflictCard':
         return (
-          <div key={node.id} className="rounded-lg border border-[var(--warn-border)] bg-[var(--warn-tint)] p-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--warn-ink)]">
-              <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={1.5} />
-              <span>{String(p.topic)}</span>
-              <span className="rounded bg-[var(--surface-base)] px-1.5 py-0.5 font-mono-code text-[10px] text-[var(--text-tertiary)]">
-                {String(p.kind)}
+          <Alert
+            key={node.id}
+            tone="warn"
+            icon={<AlertTriangle className="size-3" strokeWidth={1.6} />}
+            title={
+              <span className="flex items-center gap-1.5">
+                {str(p.topic)}
+                <Badge tone="neutral" pill={false}>
+                  {str(p.kind)}
+                </Badge>
               </span>
-            </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-secondary)]">
-              {String(p.resolution_note)}
-            </p>
-          </div>
+            }
+          >
+            {str(p.resolution_note)}
+          </Alert>
         );
       default:
         return null;

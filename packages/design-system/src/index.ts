@@ -1,5 +1,18 @@
-import { clsx, type ClassValue } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { type ClassValue, clsx } from 'clsx';
+import { extendTailwindMerge } from 'tailwind-merge';
+
+/**
+ * tailwind-merge 默认不认识 `text-meta` / `text-body` 这类自定义字阶，
+ * 会把它们和 `text-[var(--accent-ink)]` 归为同一组 text-*，合并时丢掉其中一个——
+ * 表现为主按钮白底白字。这里显式登记字阶组，字号与文字色从此互不冲突。
+ */
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      'font-size': [{ text: ['meta', 'dense', 'body', 'subtitle', 'title', 'display'] }],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));

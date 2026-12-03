@@ -1,188 +1,645 @@
-import React, { useState } from 'react';
+import {
+  Alert,
+  Badge,
+  Button,
+  EmptyState,
+  Metric,
+  PageHeader,
+  RiskBadge,
+  riskMeta,
+  Skeleton,
+  StatusDot,
+  Surface,
+  Tooltip,
+} from '@cbr-maw/design-system';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  ArrowUpRight,
+  Clock,
+  Database,
+  GitBranch,
+  RefreshCw,
+  ShieldAlert,
+} from 'lucide-react';
+import React from 'react';
 import { EChartBox } from '../../components/EChartBox';
-import { useAppStore } from '../../store/useAppStore';
+import { fetchSituationOverview, type SituationDimension } from '../../lib/api';
+import { useSetSpace } from '../../lib/nav';
+import { useCssVars } from '../../lib/useCssVar';
+import { useCaseStore } from '../../store/case';
+
+const DIM_ORDER = ['equity', 'bond', 'credit', 'fx', 'crossborder', 'global'] as const;
+
+const DIM_LABEL: Record<string, string> = {
+  equity: '股票市场',
+  bond: '债券与资金面',
+  credit: '信用溢价',
+  fx: '人民币汇率',
+  crossborder: '跨境资金',
+  global: '全球传导',
+};
+
+const MODE_LABEL: Record<string, string> = {
+  collaborative: '三主体协同',
+  independent: '三主体独立对照',
+  single: '单智能体基准',
+};
+
+function fmtAgo(iso: string | null | undefined): string {
+  if (!iso) return '尚未运行';
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (min < 1) return '刚刚';
+  if (min < 60) return `${min} 分钟前`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} 小时前`;
+  return `${Math.round(h / 24)} 天前`;
+}
+
+function fmtTime(iso: string): string {
+  return new Date(iso).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** 维度值可能是 0–1 的标准化压力，也可能是 0–100 的分位；统一到 0–100。 */
+function toScore(value: number | null | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, value <= 1 ? value * 100 : value));
+}
+
+function parseDimRecord(raw: unknown): Record<string, number> {
+  let value: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  }
+  if (!value || typeof value !== 'object') return {};
+  const out: Record<string, number> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof item === 'number') out[key] = item;
+    else if (item && typeof item === 'object' && typeof (item as { value?: unknown }).value === 'number') {
+      out[key] = (item as { value: number }).value;
+    }
+  }
+  return out;
+}
+
+const DimBar: React.FC<{ value: number; tone: 'danger' | 'warn' | 'info' }> = ({ value, tone }) => (
+  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-inset)]" aria-hidden>
+    <div
+      className={`h-full rounded-full ${
+        tone === 'danger'
+          ? 'bg-[var(--danger-solid)]'
+          : tone === 'warn'
+            ? 'bg-[var(--warn-solid)]'
+            : 'bg-[var(--info-solid)]'
+      }`}
+      style={{ width: `${Math.max(2, value)}%` }}
+    />
+  </div>
+);
+
+const SectionHead: React.FC<{
+  icon?: React.ReactNode;
+  title: string;
+  meta?: React.ReactNode;
+  action?: React.ReactNode;
+}> = ({ icon, title, meta, action }) => (
+  <div className="mb-2.5 flex items-center justify-between gap-2">
+    <h2 className="flex items-center gap-1.5 text-dense font-semibold text-[var(--text-primary)]">
+      {icon}
+      {title}
+    </h2>
+    <div className="flex shrink-0 items-center gap-2">
+      {meta ? <span className="meta">{meta}</span> : null}
+      {action}
+    </div>
+  </div>
+);
 
 export const SituationView: React.FC = () => {
-  const { asOf, theme } = useAppStore();
-  const [tableView, setTableView] = useState(false);
+  const asOf = useCaseStore((s) => s.asOf);
+  const setSpace = useSetSpace();
+  const navigate = useNavigate();
+  const [showLimits, setShowLimits] = React.useState(false);
 
-  const { data } = useQuery({
+  const colors = useCssVars({
+    info: '--info-solid',
+    infoTint: '--info-tint',
+    warn: '--warn-solid',
+    danger: '--danger-solid',
+    axis: '--border-default',
+    grid: '--border-subtle',
+    label: '--text-tertiary',
+  });
+
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['situation-overview', asOf],
-    queryFn: async () => {
-      const r = await fetch(`/api/situation/overview?as_of=${encodeURIComponent(asOf)}`);
-      return r.json();
-    },
+    queryFn: () => fetchSituationOverview(asOf),
   });
 
-  const { data: mediaToneData } = useQuery({
-    queryKey: ['mediatone'],
-    queryFn: async () => (await fetch('/api/research/mediatone?agg=mean')).json(),
+  const cfsi = data?.cfsi ?? null;
+  const coverage = data?.coverage ?? null;
+  const latest = data?.latest ?? null;
+  const investigations = data?.investigations ?? [];
+  const rows = (data?.history?.rows ?? []) as Array<Record<string, unknown>>;
+
+  const dims = React.useMemo(() => {
+    const source = cfsi?.dims ?? {};
+    return DIM_ORDER.map((key) => {
+      const item = (source[key] ?? {}) as SituationDimension;
+      const value = toScore(item.value);
+      return {
+        key,
+        label: item.name ?? DIM_LABEL[key] ?? key,
+        value,
+        weight: typeof item.weight === 'number' ? item.weight : null,
+        missing: typeof item.value !== 'number',
+      };
+    });
+  }, [cfsi?.dims]);
+
+  // 与上一观测点比较：历史行里的 dims 是 JSON 字符串，解析后做差。
+  const previousDims = React.useMemo(() => {
+    if (rows.length < 2) return {} as Record<string, number>;
+    for (let i = rows.length - 2; i >= 0; i -= 1) {
+      const parsed = parseDimRecord(rows[i]?.dims);
+      if (Object.keys(parsed).length > 0) return parsed;
+    }
+    return {} as Record<string, number>;
+  }, [rows]);
+
+  const rankedDims = React.useMemo(() => {
+    return [...dims]
+      .filter((d) => !d.missing)
+      .sort((a, b) => b.value - a.value)
+      .map((d) => {
+        const prev = previousDims[d.key];
+        const delta = typeof prev === 'number' ? d.value - toScore(prev) : null;
+        return { ...d, delta };
+      });
+  }, [dims, previousDims]);
+
+  const dominant = rankedDims[0] ?? null;
+  const deteriorating = rankedDims.filter((d) => typeof d.delta === 'number' && d.delta >= 2).slice(0, 3);
+  const easing = rankedDims.filter((d) => typeof d.delta === 'number' && d.delta <= -2).slice(0, 3);
+  const missing = cfsi?.missing_dims ?? [];
+
+  const radarValues = DIM_ORDER.map((key) => {
+    const hit = dims.find((d) => d.key === key);
+    return hit && !hit.missing ? Number(hit.value.toFixed(1)) : 0;
   });
 
-  const rows: Array<Record<string, unknown>> = data?.history?.rows ?? [];
-  const cfsi = data?.cfsi;
-  const mtSeries: Array<{ date: string; media_tone: number; lexicon_tone: number }> = mediaToneData?.series ?? [];
+  const transmission = latest?.transmission_chain ?? [];
+  const drivers = (latest?.drivers ?? []).filter((d) => typeof d.contribution === 'number').slice(0, 4);
+  const pendingTriage =
+    latest?.hitl_status === 'pending' || (latest ? latest.verification.unresolved_conflicts > 0 : false);
+
+  const openRun = (runId: string) => {
+    void navigate({
+      to: '/$space',
+      params: { space: 'investigation' },
+      search: { run: runId },
+    });
+  };
 
   return (
-    <div className="h-full space-y-4 overflow-y-auto p-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-base font-semibold text-[var(--text-primary)]">市场态势与 CFSI 六维压力监测</h2>
-          <p className="font-mono-code text-xs text-[var(--text-tertiary)]">时点基准：{asOf}</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setTableView(!tableView)}
-          className="rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-        >
-          {tableView ? '切换图表视图' : '切换数据表视图'}
-        </button>
-      </div>
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto max-w-[1240px] space-y-3 px-6 py-5">
+        <PageHeader
+          title="市场态势"
+          description={
+            <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <Clock className="size-3" strokeWidth={1.6} />
+              时点 {fmtTime(asOf)}
+            </span>
+          }
+          badges={
+            <>
+              <Badge tone="neutral" pill={false}>
+                实时工作区
+              </Badge>
+              {coverage ? (
+                <Badge tone={coverage.tier === 'official' ? 'ok' : coverage.tier === 'reference' ? 'warn' : 'danger'}>
+                  {coverage.tier === 'official' ? '正式口径' : coverage.tier === 'reference' ? '参考级' : '数据不足'}
+                  <span className="text-[var(--text-tertiary)]">·</span>
+                  {coverage.dimsCovered}/{coverage.dimsTotal} 维
+                </Badge>
+              ) : null}
+            </>
+          }
+          actions={
+            <>
+              <Button variant="secondary" size="md" onClick={() => void refetch()} disabled={isFetching}>
+                <RefreshCw className={`size-3 ${isFetching ? 'animate-spin' : ''}`} strokeWidth={1.6} />
+                刷新
+              </Button>
+              <Button variant="primary" size="md" onClick={() => setSpace('investigation')}>
+                <Activity className="size-3.5" strokeWidth={1.8} />
+                发起研判
+              </Button>
+            </>
+          }
+        />
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-        <div className="surface-card p-3.5">
-          <div className="text-[11px] text-[var(--text-tertiary)]">CFSI 综合压力指数</div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-[var(--text-primary)]">
-            {typeof cfsi?.cfsi === 'number' ? cfsi.cfsi.toFixed(3) : '—'}
-          </div>
-        </div>
-        <div className="surface-card p-3.5">
-          <div className="text-[11px] text-[var(--text-tertiary)]">历史滚动分位</div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-[var(--text-primary)]">
-            {typeof cfsi?.percentile === 'number' ? `${(cfsi.percentile * 100).toFixed(1)}%` : '—'}
-          </div>
-        </div>
-        <div className="surface-card p-3.5">
-          <div className="text-[11px] text-[var(--text-tertiary)]">压力定级</div>
-          <div className="mt-1 text-xl font-semibold text-[var(--text-primary)]">{cfsi?.level ?? '—'}</div>
-        </div>
-        <div className="surface-card p-3.5">
-          <div className="text-[11px] text-[var(--text-tertiary)]">已入库历史序列点</div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-[var(--text-primary)]">{rows.length}</div>
-        </div>
-      </div>
+        <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <Metric
+            label="CFSI 综合压力"
+            value={typeof cfsi?.cfsi === 'number' ? cfsi.cfsi.toFixed(1) : '—'}
+            subtext="0–100，训练期经验压力分位"
+          />
+          <Metric
+            label="压力定级"
+            value={cfsi?.level ? riskMeta(cfsi.level).short : '—'}
+            subtext={cfsi?.level ? riskMeta(cfsi.level).label : '等待数据'}
+          />
+          <Metric
+            label="数据覆盖"
+            value={coverage ? `${coverage.dimsCovered}/${coverage.dimsTotal}` : '—'}
+            subtext={coverage?.label ?? '等待计算'}
+          />
+          <Metric
+            label="最近研判"
+            value={latest ? fmtAgo(latest.created_at) : '尚无'}
+            subtext={latest ? `置信度 ${latest.confidence.toFixed(2)} · ${MODE_LABEL[latest.mode] ?? latest.mode}` : '从态势发起一次研判'}
+          />
+        </section>
 
-      <div className="surface-card p-4">
-        <div className="mb-3 text-xs font-semibold text-[var(--text-primary)]">CFSI 时序演化轨迹（含 90% 高压阈值线）</div>
-        {tableView ? (
-          <div className="max-h-72 overflow-y-auto">
-            <table className="w-full text-left text-xs tabular-nums">
-              <thead className="border-b border-[var(--border-subtle)] text-[var(--text-tertiary)]">
-                <tr>
-                  <th className="py-2">日期</th>
-                  <th className="py-2 text-right">CFSI</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {rows.slice(0, 50).map((r, i) => (
-                  <tr key={i}>
-                    <td className="py-1.5 font-mono-code">{String(r.obs_date ?? r.date ?? '')}</td>
-                    <td className="py-1.5 text-right font-mono-code">{Number(r.cfsi ?? r.value ?? 0).toFixed(4)}</td>
-                  </tr>
+        {coverage && coverage.tier !== 'official' ? (
+          <Alert
+            tone="warn"
+            icon={<Database className="size-4" strokeWidth={1.6} />}
+            title={coverage.label}
+            action={
+              <Button variant="secondary" size="sm" onClick={() => setSpace('library')}>
+                去补数据
+              </Button>
+            }
+          >
+            缺失维度：{missing.length > 0 ? missing.map((m) => DIM_LABEL[m] ?? m).join('、') : '未标注'}。补齐后自动恢复正式口径。
+          </Alert>
+        ) : null}
+
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
+          <Surface>
+            <SectionHead
+              icon={<Activity className="size-3.5" strokeWidth={1.6} />}
+              title="六维压力结构"
+              meta="雷达为当前时点，右侧为维度驱动"
+            />
+            {isLoading ? (
+              <Skeleton className="h-[280px] w-full" />
+            ) : rankedDims.length === 0 ? (
+              <EmptyState
+                icon={<Database className="size-6" strokeWidth={1.5} />}
+                title="当前时点没有可用维度"
+                description="CFSI 不会用 0 或均值填充缺失维度。请先在资料库补齐数据，再回到态势页。"
+                action={
+                  <Button variant="primary" size="sm" onClick={() => setSpace('library')}>
+                    去资料库
+                  </Button>
+                }
+              />
+            ) : (
+              <>
+                <EChartBox
+                  label={`六维压力雷达，主导维度为${dominant?.label ?? '无'}，压力值 ${dominant?.value.toFixed(1) ?? '—'}`}
+                  className="h-[280px] w-full"
+                  option={{
+                    backgroundColor: 'transparent',
+                    tooltip: { trigger: 'item' },
+                    radar: {
+                      center: ['50%', '52%'],
+                      radius: '66%',
+                      indicator: DIM_ORDER.map((key) => ({
+                        name: DIM_LABEL[key] ?? key,
+                        max: 100,
+                      })),
+                      axisName: { color: colors.label, fontSize: 11 },
+                      axisLine: { lineStyle: { color: colors.grid } },
+                      splitLine: { lineStyle: { color: colors.grid } },
+                      splitArea: { show: false },
+                    },
+                    series: [
+                      {
+                        type: 'radar',
+                        symbolSize: 4,
+                        data: [
+                          {
+                            value: radarValues,
+                            name: '当前压力',
+                            lineStyle: { width: 2, color: colors.info },
+                            itemStyle: { color: colors.info },
+                            areaStyle: { color: colors.infoTint },
+                          },
+                        ],
+                      },
+                    ],
+                  }}
+                />
+                <div className="mt-1 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2 text-meta text-[var(--text-tertiary)]">
+                  <span>
+                    主导维度
+                    <span className="ml-1 font-medium text-[var(--text-primary)]">{dominant?.label ?? '—'}</span>
+                  </span>
+                  <span className="font-mono-code">
+                    τ {typeof cfsi?.tau === 'number' ? cfsi.tau.toFixed(1) : '—'} · 分位{' '}
+                    {typeof cfsi?.cfsi === 'number' ? `${cfsi.cfsi.toFixed(1)}%` : '—'}
+                  </span>
+                </div>
+              </>
+            )}
+          </Surface>
+
+          <Surface>
+            <SectionHead
+              icon={<GitBranch className="size-3.5" strokeWidth={1.6} />}
+              title="维度驱动与异常"
+              meta={rankedDims.length > 0 ? '按压力值排序' : undefined}
+            />
+            {isLoading ? (
+              <div className="space-y-2">
+                {DIM_ORDER.map((key) => (
+                  <Skeleton key={key} className="h-9 w-full" />
                 ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <EChartBox
-            className="h-72 w-full"
-            option={{
-              backgroundColor: 'transparent',
-              tooltip: { trigger: 'axis' },
-              grid: { left: 45, right: 20, top: 20, bottom: 30 },
-              xAxis: {
-                type: 'category',
-                data: rows.map((r) => String(r.obs_date ?? r.date ?? '')),
-                axisLabel: { color: theme === 'dark' ? '#8b95a5' : '#4b5563', fontSize: 11 },
-              },
-              yAxis: {
-                type: 'value',
-                splitLine: { lineStyle: { color: theme === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)' } },
-                axisLabel: { color: theme === 'dark' ? '#8b95a5' : '#4b5563', fontSize: 11 },
-              },
-              series: [
-                {
-                  name: 'CFSI',
-                  type: 'line',
-                  data: rows.map((r) => Number(r.cfsi ?? r.value ?? 0)),
-                  smooth: true,
-                  showSymbol: false,
-                  lineStyle: { width: 2, color: '#60a5fa' },
-                },
-              ],
-            }}
-          />
-        )}
-      </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {rankedDims.map((dim, index) => {
+                  const tone = dim.value >= 75 ? 'danger' : dim.value >= 50 ? 'warn' : 'info';
+                  return (
+                    <div key={dim.key} className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-dense text-[var(--text-primary)]">{dim.label}</span>
+                          {index === 0 ? (
+                            <Badge tone="warn" pill={false} className="shrink-0">
+                              主导
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {typeof dim.delta === 'number' && Math.abs(dim.delta) >= 0.05 ? (
+                            <span
+                              className={`font-mono-code text-meta tabular-nums ${
+                                dim.delta > 0 ? 'text-[var(--danger-ink)]' : 'text-[var(--ok-ink)]'
+                              }`}
+                            >
+                              {dim.delta > 0 ? '+' : '−'}
+                              {Math.abs(dim.delta).toFixed(1)}
+                            </span>
+                          ) : (
+                            <span className="meta">持平</span>
+                          )}
+                          <span className="w-9 text-right font-mono-code text-dense tabular-nums text-[var(--text-primary)]">
+                            {dim.value.toFixed(1)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="mt-1.5">
+                        <DimBar value={dim.value} tone={tone} />
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-meta text-[var(--text-tertiary)]">
+                        <span>权重 {typeof dim.weight === 'number' ? dim.weight.toFixed(3) : '—'}</span>
+                        <span>
+                          {typeof dim.delta === 'number'
+                            ? dim.delta > 0
+                              ? '较上一观测恶化'
+                              : dim.delta < 0
+                                ? '较上一观测缓和'
+                                : '较上一观测持平'
+                            : '无上一观测'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+                {missing.length > 0 ? (
+                  <div className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-tint)] px-2.5 py-2 text-dense text-[var(--warn-ink)]">
+                    缺失 {missing.length} 维：{missing.map((m) => DIM_LABEL[m] ?? m).join('、')}
+                  </div>
+                ) : null}
 
-      {/* M2 研究增强：MediaTone 媒体基调 + DY 跨市场溢出网络 */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="surface-card p-4">
-          <div className="mb-2 text-xs font-semibold text-[var(--text-primary)]">
-            MediaTone 媒体基调因子（FR-10 · 三法互证）
-          </div>
-          <EChartBox
-            className="h-56 w-full"
-            option={{
-              backgroundColor: 'transparent',
-              tooltip: { trigger: 'axis' },
-              grid: { left: 40, right: 16, top: 16, bottom: 24 },
-              xAxis: {
-                type: 'category',
-                data: mtSeries.map((m) => m.date),
-                axisLabel: { color: theme === 'dark' ? '#8b95a5' : '#4b5563', fontSize: 10 },
-              },
-              yAxis: {
-                type: 'value',
-                splitLine: { lineStyle: { color: theme === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)' } },
-                axisLabel: { color: theme === 'dark' ? '#8b95a5' : '#4b5563', fontSize: 10 },
-              },
-              series: [
-                { name: 'MediaTone', type: 'line', data: mtSeries.map((m) => m.media_tone), smooth: true, lineStyle: { width: 2, color: '#34c2b0' } },
-                { name: '词典基线', type: 'line', data: mtSeries.map((m) => m.lexicon_tone), smooth: true, lineStyle: { width: 1.5, type: 'dashed', color: '#f0a44b' } },
-              ],
-            }}
-          />
+                {(deteriorating.length > 0 || easing.length > 0) && (
+                  <div className="grid grid-cols-2 gap-2 border-t border-[var(--border-subtle)] pt-2">
+                    <div>
+                      <div className="text-meta text-[var(--text-tertiary)]">恶化</div>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {deteriorating.length === 0 ? (
+                          <span className="meta">无</span>
+                        ) : (
+                          deteriorating.map((d) => (
+                            <Badge key={d.key} tone="danger" pill={false}>
+                              {d.label} +{Math.abs(d.delta ?? 0).toFixed(1)}
+                            </Badge>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-meta text-[var(--text-tertiary)]">缓和</div>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {easing.length === 0 ? (
+                          <span className="meta">无</span>
+                        ) : (
+                          easing.map((d) => (
+                            <Badge key={d.key} tone="ok" pill={false}>
+                              {d.label} {Math.abs(d.delta ?? 0).toFixed(1)}
+                            </Badge>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {cfsi?.limitations && cfsi.limitations.length > 0 ? (
+                  <div className="border-t border-[var(--border-subtle)] pt-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowLimits((v) => !v)}
+                      aria-expanded={showLimits}
+                      className="h-auto px-0 py-0 text-meta text-[var(--text-tertiary)] hover:bg-transparent hover:text-[var(--text-secondary)]"
+                    >
+                      <AlertTriangle className="size-3" strokeWidth={1.6} />
+                      口径局限 {cfsi.limitations.length} 条 · {showLimits ? '收起' : '展开'}
+                    </Button>
+                    {showLimits ? (
+                      <ul className="mt-1.5 space-y-1">
+                        {cfsi.limitations.map((l, i) => (
+                          <li key={i} className="text-meta leading-relaxed text-pretty text-[var(--text-tertiary)]">
+                            · {l}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </Surface>
         </div>
 
-        <div className="surface-card p-4">
-          <div className="mb-2 text-xs font-semibold text-[var(--text-primary)]">
-            Diebold-Yilmaz 跨市场定向溢出拓扑
-          </div>
-          <EChartBox
-            className="h-56 w-full"
-            option={{
-              backgroundColor: 'transparent',
-              tooltip: {},
-              series: [
-                {
-                  type: 'graph',
-                  layout: 'circular',
-                  roam: false,
-                  label: { show: true, color: theme === 'dark' ? '#e8ecf2' : '#111827', fontSize: 11 },
-                  edgeSymbol: ['none', 'arrow'],
-                  edgeSymbolSize: [4, 8],
-                  data: [
-                    { name: '全球因子', symbolSize: 34, itemStyle: { color: '#60a5fa' } },
-                    { name: '汇率', symbolSize: 30, itemStyle: { color: '#34c2b0' } },
-                    { name: '跨境资金', symbolSize: 28, itemStyle: { color: '#f0a44b' } },
-                    { name: 'A股', symbolSize: 28, itemStyle: { color: '#a78bfa' } },
-                    { name: '债券', symbolSize: 24, itemStyle: { color: '#9dc15a' } },
-                  ],
-                  links: [
-                    { source: '全球因子', target: '汇率' },
-                    { source: '汇率', target: '跨境资金' },
-                    { source: '跨境资金', target: 'A股' },
-                    { source: '全球因子', target: '债券' },
-                    { source: 'A股', target: '债券' },
-                  ],
-                  lineStyle: { color: theme === 'dark' ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.28)', curveness: 0.2 },
-                },
-              ],
-            }}
-          />
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
+          <Surface>
+            <SectionHead
+              icon={<GitBranch className="size-3.5" strokeWidth={1.6} />}
+              title="跨市场传导"
+              meta={latest ? `来自 ${latest.as_of.slice(0, 10)} 研判` : undefined}
+              action={
+                latest ? (
+                  <Button variant="ghost" size="sm" onClick={() => openRun(latest.run_id)}>
+                    查看决策卡
+                    <ArrowUpRight className="size-3" strokeWidth={1.6} />
+                  </Button>
+                ) : undefined
+              }
+            />
+            {transmission.length === 0 ? (
+              <EmptyState
+                icon={<GitBranch className="size-6" strokeWidth={1.5} />}
+                title="尚未生成传导链"
+                description="传导链来自研判结论，不在前端硬编码。运行一次协同研判后，这里会显示真实节点与方向。"
+                action={
+                  <Button variant="primary" size="sm" onClick={() => setSpace('investigation')}>
+                    发起研判
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {transmission.map((node, index) => (
+                    <React.Fragment key={`${node}-${index}`}>
+                      <span className="rounded-md border border-[var(--border-default)] bg-[var(--surface-inset)] px-2 py-1 text-dense text-[var(--text-primary)]">
+                        {node}
+                      </span>
+                      {index < transmission.length - 1 ? (
+                        <ArrowRight className="size-3.5 shrink-0 text-[var(--text-tertiary)]" strokeWidth={1.6} aria-hidden />
+                      ) : null}
+                    </React.Fragment>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 gap-2 border-t border-[var(--border-subtle)] pt-2 sm:grid-cols-2">
+                  <div>
+                    <div className="text-meta text-[var(--text-tertiary)]">主导驱动</div>
+                    {drivers.length === 0 ? (
+                      <p className="mt-1 text-dense leading-relaxed text-[var(--text-tertiary)]">
+                        本次 kernel 未返回驱动分解，如实留空。
+                      </p>
+                    ) : (
+                      <ul className="mt-1 space-y-1">
+                        {drivers.map((d, i) => (
+                          <li key={i} className="flex items-center justify-between gap-2 text-dense">
+                            <span className="truncate text-[var(--text-secondary)]">{d.name ?? `驱动 ${i + 1}`}</span>
+                            <span className="shrink-0 font-mono-code text-meta tabular-nums text-[var(--text-tertiary)]">
+                              {(d.contribution ?? 0).toFixed(3)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-meta text-[var(--text-tertiary)]">模态贡献</div>
+                    <div className="mt-1 flex items-center gap-3 text-dense text-[var(--text-secondary)]">
+                      <span className="font-mono-code">
+                        数值 {typeof latest?.modality_contrib?.numeric === 'number' ? latest.modality_contrib.numeric.toFixed(2) : '—'}
+                      </span>
+                      <span className="font-mono-code">
+                        文本 {typeof latest?.modality_contrib?.text === 'number' ? latest.modality_contrib.text.toFixed(2) : '—'}
+                      </span>
+                    </div>
+                    <div className="mt-2 text-meta text-[var(--text-tertiary)]">
+                      定量校验{' '}
+                      <StatusDot
+                        tone={latest?.quantitative_verified ? 'ok' : 'warn'}
+                        label={latest?.quantitative_verified ? '通过' : '未通过'}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </Surface>
+
+          <Surface>
+            <SectionHead
+              icon={<ShieldAlert className="size-3.5" strokeWidth={1.6} />}
+              title="研判时间线"
+              meta={`${investigations.length} 次记录`}
+            />
+            {pendingTriage && latest ? (
+              <Alert
+                tone="warn"
+                className="mb-2"
+                icon={<AlertTriangle className="size-3.5" strokeWidth={1.6} />}
+                title="最近一次研判需要人工裁决"
+                action={
+                  <Button variant="secondary" size="sm" onClick={() => openRun(latest.run_id)}>
+                    去裁决
+                  </Button>
+                }
+              >
+                {latest.hitl_status === 'pending'
+                  ? latest.hitl_reasons.slice(0, 2).join('；') || '存在未决冲突或核验未通过。'
+                  : `仍有 ${latest.verification.unresolved_conflicts} 项冲突未解决。`}
+              </Alert>
+            ) : null}
+
+            {investigations.length === 0 ? (
+              <EmptyState
+                icon={<Clock className="size-6" strokeWidth={1.5} />}
+                title="还没有研判记录"
+                description="每次研判都会写入本地审计链，并出现在这里。"
+                action={
+                  <Button variant="primary" size="sm" onClick={() => setSpace('investigation')}>
+                    开始第一次研判
+                  </Button>
+                }
+              />
+            ) : (
+              <ol className="space-y-1.5">
+                {investigations.slice(0, 7).map((run) => (
+                  <li key={run.run_id}>
+                    <Button
+                      variant="ghost"
+                      onClick={() => openRun(run.run_id)}
+                      className="h-auto w-full flex-col items-stretch gap-1 rounded-md border border-transparent px-2 py-1.5 text-left hover:border-[var(--border-default)] hover:bg-[var(--surface-inset)]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="meta">{run.as_of.slice(0, 10)}</span>
+                        <RiskBadge level={run.risk_level} />
+                      </div>
+                      <span className="line-clamp-2 text-dense leading-snug text-pretty text-[var(--text-secondary)]">
+                        {run.headline}
+                      </span>
+                      <span className="flex items-center justify-between gap-2 text-meta text-[var(--text-tertiary)]">
+                        <span>{MODE_LABEL[run.mode] ?? run.mode}</span>
+                        <span>{fmtAgo(run.created_at)}</span>
+                      </span>
+                    </Button>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Surface>
         </div>
+
+        <footer className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[var(--border-subtle)] pt-2.5 text-meta text-[var(--text-tertiary)]">
+          <Tooltip content="CFSI 为训练期经验 CDF 映射的压力分位，不是绝对风险度量" side="top">
+            <span className="font-mono-code">cfsi-v1 · stress_pca_q90</span>
+          </Tooltip>
+          <span>缺失维度不填 0</span>
+          <span>缺维时 τ 按可用维度重新估计</span>
+          {latest ? <span className="ml-auto">最近结论 {latest.run_id.slice(0, 16)}</span> : null}
+        </footer>
       </div>
     </div>
   );

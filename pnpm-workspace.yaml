@@ -8,3 +8,8 @@ allowBuilds:
   esbuild: true
   electron: true
   electron-winstaller: true
+
+# Pi Agent 由本项目直接集成，版本锁定在 1.7.0；其发布节奏快于默认的
+# minimumReleaseAge 窗口，放行该 scope 的已锁定版本。
+minimumReleaseAgeExclude:
+  - '@earendil-works/*'

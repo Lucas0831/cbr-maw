@@ -1,0 +1,6 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": ["**/*.test.ts", "**/*.test.tsx"],
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": ["@types/node", "@types/react", "@types/react-dom"]
+}

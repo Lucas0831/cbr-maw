@@ -1,7 +1,17 @@
-import React, { useState } from 'react';
+import {
+  Alert,
+  Badge,
+  Button,
+  IconButton,
+  Select,
+  Skeleton,
+  Spinner,
+  Surface,
+} from '@cbr-maw/design-system';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRight, CheckCircle2, FileUp, Loader2, X } from 'lucide-react';
-import { Badge, Button, EmptyState, Surface } from '@cbr-maw/design-system';
+import { AlertTriangle, ArrowRight, CheckCircle2, FileUp, X } from 'lucide-react';
+import type React from 'react';
+import { useState } from 'react';
 import {
   commitUpload,
   fetchSeriesCatalog,
@@ -91,16 +101,16 @@ export const UploadWizard: React.FC<{
   if (phase === 'idle') {
     return (
       <Surface className="border-dashed">
-        <label className="flex cursor-pointer flex-col items-center gap-2 py-6 text-center">
-          <FileUp className="h-6 w-6 text-[var(--text-tertiary)]" strokeWidth={1.5} />
-          <span className="text-xs font-medium text-[var(--text-primary)]">选择要入库的数据文件</span>
-          <span className="text-[11px] text-[var(--text-tertiary)]">
+        <label className="flex cursor-default flex-col items-center gap-1.5 py-6 text-center transition-colors duration-[var(--dur-fast)] hover:bg-[var(--surface-elevated)]/40">
+          <FileUp className="size-6 text-[var(--text-tertiary)]" strokeWidth={1.5} />
+          <span className="text-body font-medium text-[var(--text-primary)]">选择要入库的数据文件</span>
+          <span className="text-dense text-[var(--text-tertiary)]">
             支持 CSV / TSV / XLSX / JSON / JSONL / ZIP；先预览映射，确认后再入库
           </span>
           <input
             type="file"
             accept=".csv,.tsv,.xlsx,.xls,.json,.jsonl,.ndjson,.zip,.txt"
-            className="hidden"
+            className="sr-only"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void handleFile(f);
@@ -109,10 +119,9 @@ export const UploadWizard: React.FC<{
           />
         </label>
         {error ? (
-          <div className="mt-2 flex items-center gap-1.5 rounded-md border border-[var(--danger-border)] bg-[var(--danger-tint)] px-2.5 py-1.5 text-[11px] text-[var(--danger-ink)]">
-            <AlertTriangle className="h-3 w-3" strokeWidth={1.5} />
+          <Alert tone="danger" className="mt-2" icon={<AlertTriangle className="size-3" strokeWidth={1.6} />}>
             {error}
-          </div>
+          </Alert>
         ) : null}
       </Surface>
     );
@@ -121,11 +130,12 @@ export const UploadWizard: React.FC<{
   if (phase === 'previewing' || phase === 'committing') {
     return (
       <Surface>
-        <div className="flex items-center gap-2 py-6 justify-center">
-          <Loader2 className="h-4 w-4 animate-spin text-[var(--text-tertiary)]" strokeWidth={1.8} />
-          <span className="text-xs text-[var(--text-secondary)]">
+        <div className="flex flex-col items-center gap-2 py-6">
+          <Spinner className="size-4" />
+          <span className="text-dense text-[var(--text-secondary)]">
             {phase === 'previewing' ? '正在解析并推断列映射…' : '正在写入工作区…'}
           </span>
+          <Skeleton className="h-2 w-40" />
         </div>
       </Surface>
     );
@@ -135,13 +145,13 @@ export const UploadWizard: React.FC<{
     return (
       <Surface className="border-[var(--ok-border)]">
         <div className="flex items-start gap-2">
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ok-ink)]" strokeWidth={1.8} />
+          <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[var(--ok-ink)]" strokeWidth={1.8} />
           <div>
-            <div className="text-xs font-medium text-[var(--text-primary)]">
+            <div className="text-dense font-medium text-[var(--text-primary)]">
               已入库 {result?.rows ?? 0} 行观测
             </div>
             {result && result.failures > 0 ? (
-              <p className="mt-1 text-[11px] text-[var(--warn-ink)]">{result.failures} 条序列落库失败</p>
+              <p className="mt-1 text-dense text-[var(--warn-ink)]">{result.failures} 条序列落库失败</p>
             ) : null}
             <Button size="sm" variant="secondary" className="mt-2" onClick={reset}>
               继续上传
@@ -153,49 +163,45 @@ export const UploadWizard: React.FC<{
   }
 
   const accepted: UploadMapping[] = preview?.accepted ?? [];
-  const needsReview = accepted.filter((a) => (overrides[a.file] ?? a.series_id) !== a.series_id || a.mapping_basis === 'custom');
+  const needsReview = accepted.filter(
+    (a) => (overrides[a.file] ?? a.series_id) !== a.series_id || a.mapping_basis === 'custom',
+  );
 
   return (
     <Surface>
-      <div className="flex items-center justify-between">
-        <div className="text-xs font-semibold text-[var(--text-primary)]">
-          确认映射 · {preview?.file_name}
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="truncate text-dense font-semibold text-[var(--text-primary)]">确认映射</div>
+          <div className="meta mt-0.5 truncate">{preview?.file_name}</div>
         </div>
-        <button
-          type="button"
-          onClick={reset}
-          className="rounded p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-          aria-label="取消上传"
-        >
-          <X className="h-3.5 w-3.5" strokeWidth={1.5} />
-        </button>
+        <IconButton label="取消上传" onClick={reset}>
+          <X className="size-3.5" strokeWidth={1.6} />
+        </IconButton>
       </div>
-      <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-tertiary)]">
-        系统已推断每份数据的归属序列。若推断不正确，请在右侧选择正确序列或保持「不入库」。
+      <p className="mt-1.5 text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]">
+        系统已推断每份数据的归属序列。推断不正确时，在右侧选择正确序列，或保持「不入库」。
       </p>
 
       <div className="mt-2.5 space-y-1.5">
         {accepted.map((item) => {
           const chosen = overrides[item.file] ?? item.series_id;
           return (
-            <div
-              key={item.file}
-              className="flex flex-wrap items-center gap-2 rounded-md bg-[var(--surface-inset)] px-2.5 py-2"
-            >
+            <div key={item.file} className="flex flex-wrap items-center gap-2 rounded-md bg-[var(--surface-inset)] px-2.5 py-2">
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[11px] font-medium text-[var(--text-primary)]">{item.file}</div>
-                <div className="mt-0.5 flex items-center gap-1.5 font-mono-code text-[10px] text-[var(--text-tertiary)]">
-                  <span>{item.rows} 行</span>
-                  <Badge tone={item.mapping_basis === 'exact' ? 'ok' : 'warn'} className="px-1 py-0">
+                <div className="truncate text-dense font-medium text-[var(--text-primary)]">{item.file}</div>
+                <div className="mt-0.5 flex items-center gap-1.5">
+                  <span className="meta">{item.rows} 行</span>
+                  <Badge tone={item.mapping_basis === 'exact' ? 'ok' : 'warn'} pill={false}>
                     {MAPPING_BASIS_ZH[item.mapping_basis ?? 'custom'] ?? item.mapping_basis}
                   </Badge>
                 </div>
               </div>
-              <ArrowRight className="h-3 w-3 shrink-0 text-[var(--text-tertiary)]" strokeWidth={1.5} />
-              <select
+              <ArrowRight className="size-3 shrink-0 text-[var(--text-tertiary)]" strokeWidth={1.6} aria-hidden />
+              <Select
                 value={chosen}
-                onChange={(e) => {
-                  const v = e.target.value;
+                ariaLabel={`${item.file} 的归属序列`}
+                size="sm"
+                onValueChange={(v) => {
                   setOverrides((prev) => {
                     const next = { ...prev };
                     if (v === '__skip__') next[item.file] = '__skip__';
@@ -204,41 +210,38 @@ export const UploadWizard: React.FC<{
                     return next;
                   });
                 }}
-                className="max-w-[260px] shrink-0 rounded-md border border-[var(--border-default)] bg-[var(--surface-base)] px-2 py-1 font-mono-code text-[10px] text-[var(--text-primary)]"
-              >
-                {chosen !== '__skip__' && !catalog.some((s: SeriesMeta) => s.series_id === chosen) ? (
-                  <option value={chosen}>{chosen}</option>
-                ) : null}
-                {catalog.map((s: SeriesMeta) => (
-                  <option key={s.series_id} value={s.series_id}>
-                    {s.name ? `${s.name} · ${s.series_id}` : s.series_id}
-                  </option>
-                ))}
-                <option value="__skip__">不入库</option>
-              </select>
+                className="max-w-[240px] shrink-0 font-mono-code"
+                options={[
+                  ...(chosen !== '__skip__' && !catalog.some((s: SeriesMeta) => s.series_id === chosen)
+                    ? [{ value: chosen, label: chosen }]
+                    : []),
+                  ...catalog.map((s: SeriesMeta) => ({
+                    value: s.series_id,
+                    label: s.name ? `${s.name} · ${s.series_id}` : s.series_id,
+                  })),
+                  { value: '__skip__', label: '不入库' },
+                ]}
+              />
             </div>
           );
         })}
       </div>
 
       {(preview?.rejected ?? []).length > 0 ? (
-        <div className="mt-2 rounded-md border border-[var(--warn-border)] bg-[var(--warn-tint)] px-2.5 py-1.5 text-[11px] text-[var(--warn-ink)]">
+        <Alert tone="warn" className="mt-2">
           {preview?.rejected?.length} 个文件未通过清洗：{preview?.rejected?.[0]?.reason}
-        </div>
+        </Alert>
       ) : null}
 
       {error ? (
-        <div className="mt-2 flex items-center gap-1.5 rounded-md border border-[var(--danger-border)] bg-[var(--danger-tint)] px-2.5 py-1.5 text-[11px] text-[var(--danger-ink)]">
-          <AlertTriangle className="h-3 w-3" strokeWidth={1.5} />
+        <Alert tone="danger" className="mt-2" icon={<AlertTriangle className="size-3" strokeWidth={1.6} />}>
           {error}
-        </div>
+        </Alert>
       ) : null}
 
-      <div className="mt-3 flex items-center justify-between">
-        <span className="text-[10px] text-[var(--text-tertiary)]">
-          {needsReview.length > 0 ? `${needsReview.length} 项建议复核` : '全部为精确命中'}
-        </span>
-        <div className="flex items-center gap-2">
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <span className="meta">{needsReview.length > 0 ? `${needsReview.length} 项建议复核` : '全部为精确命中'}</span>
+        <div className="flex items-center gap-1.5">
           <Button size="sm" variant="ghost" onClick={reset}>
             取消
           </Button>

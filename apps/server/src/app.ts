@@ -6,20 +6,25 @@ import { streamSSE } from 'hono/streaming';
 import {
   AblationFlagsSchema,
   CONTRACT_VERSION,
+  type AgentCitation,
+  type AgentMessage,
+  type AgentToolTrace,
   type CampaignMeta,
   type DecisionCard,
   type InitStatus,
 } from '@cbr-maw/contracts';
+import { PiHarness } from './agent/pi-harness.js';
+import { AgentStore, newMessageId } from './agent/store.js';
 import {
   AnnotationStore,
   DataPipeline,
+  assessCoverage,
   DEFAULT_NOTIFY_CONFIG,
   dispatchAlert,
   FileSecretStore,
   MonitorService,
   buildCaseFile,
   computeLedgerStats,
-  DIMENSION_SERIES,
   ensureDataLayout,
   readJsonState,
   writeJsonState,
@@ -42,6 +47,30 @@ import {
   type ExperimentReport,
   type SecretStore,
 } from '@cbr-maw/core';
+
+/**
+ * 允许访问本地 API 的来源：Electron 内置协议，或任意本机 dev 端口。
+ * 远程网站（含 DNS 重绑定后的域名）仍然会被拒绝。
+ */
+function isAllowedOrigin(origin: string): boolean {
+  if (origin === 'cbr-app://local') return true;
+  try {
+    const url = new URL(origin);
+    return (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]')
+    );
+  } catch {
+    return false;
+  }
+}
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+/** 上传文件名只保留基名与安全字符，避免 `../` 把文件写到收件箱之外。 */
+function safeUploadName(raw: string): string {
+  const base = path.basename(raw).replace(/[^\w.\-()\u4e00-\u9fa5 ]+/g, '_').trim();
+  return base.slice(0, 120) || 'upload';
+}
 
 export interface CreateCbrAppOptions {
   repoRoot: string;
@@ -109,6 +138,13 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     dataHome,
   });
   const chatAgent = new ScholarChatAgent(router);
+  const agentStore = new AgentStore(dataHome);
+  const piHarness = new PiHarness({
+    dataHome,
+    kernel,
+    getApiKey: async () => (await secrets.get('DEEPSEEK_API_KEY')) ?? (await secrets.get('CBR_API_KEY')),
+    model: router.getConfig().model,
+  });
   const pipeline = new DataPipeline({ kernel, collector, dataHome, repoRoot });
   ensureDataLayout(dataHome);
 
@@ -235,8 +271,146 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     },
   });
 
+  // --- Data Steward：常驻来源体检 ------------------------------------------
+  // 桌面端不应「打开页面才开始探测来源」。这里用本地定时器按间隔体检，
+  // 带白名单、超时、kill switch 与可追溯审计；只探测，不自动大规模抓取。
+  interface StewardConfig {
+    enabled: boolean;
+    intervalMinutes: number;
+    probeTimeoutS: number;
+    /** 只体检这些来源；为空表示全部启用来源。 */
+    allowlist: string[];
+    /** 可选：体检通过后自动抓取。默认关闭，避免未经许可消耗外部站点与预算。 */
+    autoCollect: boolean;
+    /** 单轮自动抓取的来源数上限（预算闸门）。 */
+    maxCollectPerRun: number;
+  }
+  const stewardDir = path.join(dataHome, 'steward');
+  const stewardConfigFile = path.join(stewardDir, 'config.json');
+  const stewardAuditFile = path.join(stewardDir, 'audit.jsonl');
+  fs.mkdirSync(stewardDir, { recursive: true });
+  let stewardConfig: StewardConfig = {
+    enabled: true,
+    intervalMinutes: 30,
+    probeTimeoutS: 12,
+    allowlist: [],
+    autoCollect: false,
+    maxCollectPerRun: 3,
+    ...readJsonState<Partial<StewardConfig>>(stewardConfigFile, {}),
+  };
+  let stewardRunning = false;
+  let stewardLastRunAt: string | null = null;
+  const stewardLastResults: Array<Record<string, unknown>> = [];
+
+  const stewardAudit = (record: Record<string, unknown>) => {
+    try {
+      fs.appendFileSync(stewardAuditFile, `${JSON.stringify(record)}\n`, 'utf8');
+    } catch {
+      /* 审计写失败不影响体检。 */
+    }
+  };
+
+  const runStewardOnce = async (trigger: 'schedule' | 'manual' | 'startup') => {
+    if (stewardRunning || !stewardConfig.enabled) return { ran: false, reason: 'disabled-or-running' };
+    stewardRunning = true;
+    const startedAt = new Date().toISOString();
+    try {
+      const list = await collector.request<{ sources?: Array<{ id: string; enabled?: boolean }> }>(
+        'sources.list',
+        { include_disabled: false },
+      );
+      const ids = (list?.sources ?? [])
+        .filter((s) => s.enabled !== false)
+        .map((s) => s.id)
+        .filter((id) => stewardConfig.allowlist.length === 0 || stewardConfig.allowlist.includes(id));
+      stewardLastResults.length = 0;
+      const collectable: string[] = [];
+      for (const id of ids) {
+        const t0 = Date.now();
+        try {
+          const res = await collector.request('sources.probe', {
+            source_id: id,
+            timeout_s: stewardConfig.probeTimeoutS,
+          });
+          stewardLastResults.push({ source_id: id, ok: true, latency_ms: Date.now() - t0, result: res });
+          stewardAudit({ ts: new Date().toISOString(), trigger, source_id: id, ok: true, latency_ms: Date.now() - t0 });
+          collectable.push(id);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          stewardLastResults.push({ source_id: id, ok: false, latency_ms: Date.now() - t0, error: message });
+          stewardAudit({ ts: new Date().toISOString(), trigger, source_id: id, ok: false, latency_ms: Date.now() - t0, error: message });
+        }
+        // 限速：来源之间留出间隔，避免同时打满外部站点。
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+
+      // 自动抓取是可选项，且受单轮预算约束；默认关闭。
+      if (stewardConfig.autoCollect && collectable.length) {
+        const budget = Math.max(1, Math.min(stewardConfig.maxCollectPerRun, collectable.length));
+        for (const id of collectable.slice(0, budget)) {
+          const t0 = Date.now();
+          try {
+            const res = await collector.request('collect.run', { source_id: id, dry_run: false }, 120_000);
+            stewardAudit({
+              ts: new Date().toISOString(),
+              trigger,
+              action: 'collect',
+              source_id: id,
+              ok: true,
+              latency_ms: Date.now() - t0,
+              result: res,
+            });
+          } catch (err) {
+            stewardAudit({
+              ts: new Date().toISOString(),
+              trigger,
+              action: 'collect',
+              source_id: id,
+              ok: false,
+              latency_ms: Date.now() - t0,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      }
+      stewardLastRunAt = new Date().toISOString();
+      return { ran: true, count: ids.length, started_at: startedAt };
+    } catch (err) {
+      return { ran: false, reason: err instanceof Error ? err.message : String(err) };
+    } finally {
+      stewardRunning = false;
+    }
+  };
+
+  const stewardTimer = setInterval(() => {
+    if (!stewardConfig.enabled || stewardRunning) return;
+    const last = stewardLastRunAt ? Date.parse(stewardLastRunAt) : 0;
+    if (Date.now() - last < stewardConfig.intervalMinutes * 60_000) return;
+    void runStewardOnce('schedule');
+  }, 60_000);
+  // Electron 关闭窗口时定时器不应阻止进程退出。
+  stewardTimer.unref?.();
+
   const app = new Hono();
-  app.use('/api/*', cors());
+  app.use('/api/*', async (c, next) => {
+    const origin = c.req.header('origin');
+    // 只接受本应用自己的来源；其他网页即使能访问 127.0.0.1 也读不到案件数据。
+    if (origin && !isAllowedOrigin(origin)) return c.json({ error: 'forbidden origin' }, 403);
+    if (c.req.header('sec-fetch-site') === 'cross-site') {
+      return c.json({ error: 'forbidden cross-site request' }, 403);
+    }
+    await next();
+  });
+  app.use(
+    '/api/*',
+    cors({
+      origin: (origin) => (isAllowedOrigin(origin) ? origin : ''),
+      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowHeaders: ['Content-Type', 'Last-Event-ID'],
+      maxAge: 600,
+    }),
+  );
 
   app.get('/api/health', (c) => c.json({ ok: true, ts: new Date().toISOString() }));
 
@@ -321,6 +495,14 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
           campaignId: body.campaignId,
           flags,
           onEvent: async (ev) => {
+            // 先落盘再推送：桌面端崩溃/关窗后仍能回放整条过程链。
+            try {
+              const runDir = path.join(dataHome, 'runs');
+              fs.mkdirSync(runDir, { recursive: true });
+              fs.appendFileSync(path.join(runDir, `${ev.run_id}.jsonl`), `${JSON.stringify(ev)}\n`, 'utf8');
+            } catch {
+              /* 记录失败不应中断研判。 */
+            }
             await stream.writeSSE({ event: 'run_event', data: JSON.stringify(ev) });
           },
         });
@@ -357,6 +539,23 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     const p = path.join(dataHome, 'traces', `${c.req.param('id')}.json`);
     if (!fs.existsSync(p)) return c.json({ error: '未找到研判记录' }, 404);
     return c.json(JSON.parse(fs.readFileSync(p, 'utf8')));
+  });
+
+  /** 过程板历史回放：读取落盘的 RunEvent 序列。 */
+  app.get('/api/investigations/:id/events', (c) => {
+    const p = path.join(dataHome, 'runs', `${c.req.param('id')}.jsonl`);
+    if (!fs.existsSync(p)) return c.json({ events: [] });
+    try {
+      const events = fs
+        .readFileSync(p, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .slice(-5000);
+      return c.json({ events });
+    } catch {
+      return c.json({ events: [] });
+    }
   });
 
   app.post('/api/investigations/:id/hitl', async (c) => {
@@ -399,13 +598,487 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     });
   });
 
+  // -------------------------------------------------------------------------
+  // Agent 工作台：会话持久化 + 真实记忆/知识检索 + 可观测工具轨迹
+  // -------------------------------------------------------------------------
+
+  app.get('/api/agent/sessions', (c) => c.json({ sessions: agentStore.list() }));
+
+  app.post('/api/agent/sessions', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { title?: string };
+    return c.json({ session: agentStore.create(body.title) });
+  });
+
+  app.get('/api/agent/sessions/:id', (c) => {
+    const id = c.req.param('id');
+    const session = agentStore.get(id);
+    if (!session) return c.json({ error: '未找到该会话' }, 404);
+    return c.json({ session, messages: agentStore.messages(id), events: agentStore.events(id) });
+  });
+
+  app.patch('/api/agent/sessions/:id', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { title?: string; pinned?: boolean };
+    const session = agentStore.update(c.req.param('id'), body);
+    if (!session) return c.json({ error: '未找到该会话' }, 404);
+    return c.json({ session });
+  });
+
+  app.delete('/api/agent/sessions/:id', (c) => {
+    const id = c.req.param('id');
+    const ok = agentStore.remove(id);
+    piHarness.dispose(id);
+    if (!ok) return c.json({ error: '未找到该会话' }, 404);
+    return c.json({ ok: true });
+  });
+
+  /** 当前实际生效的 Agent 运行时（Pi / 内置），Doctor 按真实结果展示。 */
+  app.get('/api/agent/runtime', async (c) => {
+    await piHarness.ensureReady();
+    return c.json(piHarness.status());
+  });
+
+  /** 记忆检索：与资料库共用同一份 kernel 记忆，单独接口便于工作台按会话时点查询。 */
+  app.get('/api/agent/memory', async (c) => {
+    const q = c.req.query('q') || '跨境金融风险';
+    const asOf = c.req.query('as_of') || new Date().toISOString();
+    const topK = Math.min(Math.max(Number(c.req.query('top_k') ?? 20), 1), 50);
+    try {
+      const res = await kernel.request('memory.search', { query: q, as_of: asOf, top_k: topK });
+      const stats = await kernel.request('memory.stats', {});
+      return c.json({ res, stats });
+    } catch (err) {
+      return c.json({ res: { hits: [] }, stats: {}, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  /** Dream：调用内核深层反思，回看历史预警与事后走势；不做任何伪造的去重数字。 */
+  app.post('/api/agent/dream', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      as_of?: string;
+      lookback_days?: number;
+      horizon?: number;
+      session_id?: string;
+    };
+    const started = Date.now();
+    const lookback = Math.min(Math.max(body.lookback_days ?? 120, 10), 2000);
+    const horizon = Math.min(Math.max(body.horizon ?? 20, 1), 120);
+    const runReflection = (asOf: string) =>
+      kernel.request<{
+        window?: Record<string, unknown>;
+        performance?: Record<string, unknown>;
+        cases?: unknown[];
+        limitations?: string[];
+      }>('reflection.deep', { as_of: asOf, lookback_days: lookback, horizon }, 120_000);
+
+    // 复盘需要「当日信号」存在。CFSI 会在概览页按需计算，但 signals 表只有
+    // 真正跑过 signal.compute 才有记录；这里先补算一次，再复盘。
+    const ensureSignal = async (asOf: string) => {
+      try {
+        await kernel.request('signal.compute', { as_of: asOf }, 60_000);
+      } catch {
+        /* 该日维度不足时交给 reflection 报出真实原因。 */
+      }
+    };
+
+    /** 按工作日回填历史信号（并发 4），让首次 Dream 也有可复盘的窗口。 */
+    const backfillSignals = async (anchor: string, days: number) => {
+      const weekdays: string[] = [];
+      const cursor = new Date(`${anchor}T00:00:00Z`);
+      for (let i = 0; i < days * 2 && weekdays.length < days; i += 1) {
+        cursor.setUTCDate(cursor.getUTCDate() - 1);
+        const dow = cursor.getUTCDay();
+        if (dow === 0 || dow === 6) continue;
+        weekdays.push(cursor.toISOString().slice(0, 10));
+      }
+      let cursorIndex = 0;
+      const workers = Array.from({ length: 4 }, async () => {
+        while (cursorIndex < weekdays.length) {
+          const day = weekdays[cursorIndex];
+          cursorIndex += 1;
+          await ensureSignal(day);
+        }
+      });
+      await Promise.all(workers);
+      return weekdays.length;
+    };
+    let backfilled = 0;
+
+    try {
+      const requested = body.as_of ?? new Date().toISOString();
+      let res: Awaited<ReturnType<typeof runReflection>>;
+      try {
+        await ensureSignal(requested);
+        res = await runReflection(requested);
+      } catch {
+        // 周末/停更时「今天」没有已计算信号：锚定到最后一个真正计算过 CFSI 的交易日。
+        const hist = await kernel
+          .request<{ columns?: string[]; rows?: unknown[][] }>('db.query', {
+            view: 'cfsi_history',
+            as_of: '9999-12-31',
+            limit: 4000,
+          })
+          .catch(() => null);
+        const cols = hist?.columns ?? [];
+        const idx = cols.indexOf('as_of');
+        let latest: string | null = null;
+        if (idx >= 0) {
+          for (const row of hist?.rows ?? []) {
+            const day = String(row[idx] ?? '').slice(0, 10);
+            if (/^\d{4}-\d{2}-\d{2}$/.test(day) && (!latest || day > latest)) latest = day;
+          }
+        }
+        if (!latest) throw new Error('没有可用于复盘的已计算信号');
+        await ensureSignal(latest);
+        try {
+          res = await runReflection(latest);
+        } catch {
+          // 复盘需要「窗口内每一天」都有信号。首次 Dream 时只补了锚点，
+          // 这里按工作日回填 lookback 内的信号，再复盘一次。
+          backfilled = await backfillSignals(latest, lookback);
+          res = await runReflection(latest);
+        }
+      }
+      if (body.session_id) {
+        agentStore.appendEvent({
+          ts: new Date().toISOString(),
+          session_id: body.session_id,
+          kind: 'dream',
+          name: 'reflection.deep',
+          status: 'ok',
+          latency_ms: Date.now() - started,
+          detail: { performance: res?.performance ?? {}, cases: res?.cases?.length ?? 0 },
+        });
+      }
+      const stats = await kernel
+        .request<Record<string, unknown>>('memory.stats', {})
+        .catch(() => ({}) as Record<string, unknown>);
+      return c.json({
+        ok: true,
+        window: res?.window ?? {},
+        performance: res?.performance ?? {},
+        cases: res?.cases?.length ?? 0,
+        limitations: res?.limitations ?? [],
+        backfilled_days: backfilled,
+        stats,
+      });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 200);
+    }
+  });
+
+  app.post('/api/agent/chat', async (c) => {
+    const body = (await c.req.json()) as {
+      sessionId?: string;
+      question: string;
+      contextCard?: DecisionCard | null;
+      asOf?: string;
+      history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    };
+    const question = (body.question ?? '').trim();
+    if (!question) return c.json({ error: '缺少问题内容' }, 400);
+    const asOf = body.asOf ?? new Date().toISOString();
+    const session = body.sessionId ? agentStore.get(body.sessionId) : null;
+    const active = session ?? agentStore.create(question.slice(0, 28));
+
+    return streamSSE(c, async (stream) => {
+      const started = Date.now();
+      const citations: AgentCitation[] = [];
+      const tools: AgentToolTrace[] = [];
+      let recallHits = 0;
+      const memoryWrites = 0;
+      let totalTokens = 0;
+      let toolSeq = 0;
+      const emitTool = async (trace: AgentToolTrace) => {
+        tools.push(trace);
+        agentStore.appendEvent({
+          ts: new Date().toISOString(),
+          session_id: active.id,
+          kind: 'tool',
+          name: trace.name,
+          status: trace.status,
+          latency_ms: trace.latency_ms,
+          detail: trace.detail,
+        });
+        await stream.writeSSE({ event: 'tool', data: JSON.stringify(trace) });
+      };
+
+      await stream.writeSSE({ event: 'session', data: JSON.stringify({ session: active }) });
+
+      // Pi 运行时负责工具调用；不可用时才在这里预召回，避免重复检索。
+      const piReady = await piHarness.ensureReady();
+
+      if (!piReady) {
+      // 1) 记忆召回：强 PIT（available_at <= as_of），失败时如实降级。
+      const memStarted = Date.now();
+      try {
+        const mem = await kernel.request<{ hits?: Array<Record<string, unknown>> }>(
+          'memory.search',
+          { query: question, as_of: asOf, top_k: 6 },
+          20_000,
+        );
+        const hits = Array.isArray(mem?.hits) ? mem.hits : [];
+        recallHits = hits.length;
+        for (const hit of hits.slice(0, 6)) {
+          const text = String(hit.text ?? '').trim();
+          citations.push({
+            id: String(hit.id ?? `mem_${citations.length}`),
+            kind: 'memory',
+            title: String(hit.subject ?? hit.kind ?? '记忆条目').slice(0, 60),
+            excerpt: text.slice(0, 220) || undefined,
+            source: `memory/${String(hit.store ?? 'mi')}`,
+            score: typeof hit.score === 'number' ? hit.score : null,
+            available_at: typeof hit.available_at === 'string' ? hit.available_at : undefined,
+          });
+        }
+        await emitTool({
+          id: `t_${++toolSeq}`,
+          name: 'memory.search',
+          label: '记忆召回',
+          status: 'ok',
+          latency_ms: Date.now() - memStarted,
+          summary: hits.length ? `命中 ${hits.length} 条时点前记忆` : '无历史记忆命中',
+          detail: { top_k: 6, as_of: asOf },
+        });
+      } catch (err) {
+        await emitTool({
+          id: `t_${++toolSeq}`,
+          name: 'memory.search',
+          label: '记忆召回',
+          status: 'error',
+          latency_ms: Date.now() - memStarted,
+          summary: err instanceof Error ? err.message : '记忆检索失败',
+        });
+      }
+
+      // 2) 知识库检索：索引未建时是 E_DATA_MISSING，属预期降级。
+      const kbStarted = Date.now();
+      try {
+        const kb = await kernel.request<{ hits?: Array<Record<string, unknown>> }>(
+          'kb.search',
+          { query: question, top_k: 5 },
+          20_000,
+        );
+        const hits = Array.isArray(kb?.hits) ? kb.hits : [];
+        for (const hit of hits.slice(0, 5)) {
+          const text = String(hit.text ?? '').trim();
+          citations.push({
+            id: String(hit.chunk_id ?? `kb_${citations.length}`),
+            kind: 'kb',
+            title: String(hit.document_id ?? '知识库片段').slice(0, 60),
+            excerpt: text.slice(0, 220) || undefined,
+            source: String(hit.source_id ?? 'kb'),
+            score: typeof hit.score === 'number' ? hit.score : null,
+            available_at: typeof hit.published_at === 'string' ? hit.published_at : undefined,
+          });
+        }
+        await emitTool({
+          id: `t_${++toolSeq}`,
+          name: 'kb.search',
+          label: '知识库检索',
+          status: hits.length ? 'ok' : 'skipped',
+          latency_ms: Date.now() - kbStarted,
+          summary: hits.length ? `命中 ${hits.length} 个文档片段` : '知识库为空或未建索引',
+        });
+      } catch (err) {
+        await emitTool({
+          id: `t_${++toolSeq}`,
+          name: 'kb.search',
+          label: '知识库检索',
+          status: 'error',
+          latency_ms: Date.now() - kbStarted,
+          summary: err instanceof Error ? err.message : '知识库检索失败',
+        });
+      }
+
+      }
+
+      const memoryContext = citations
+        .map((cite) => `- [${cite.kind}] ${cite.title}: ${cite.excerpt ?? ''}`)
+        .join('\n')
+        .slice(0, 6000);
+
+      const contextNote = body.contextCard
+        ? `run_${body.contextCard.run_id.slice(-8)} · ${body.contextCard.as_of.slice(0, 10)}`
+        : `实时上下文 · ${asOf.slice(0, 10)}`;
+
+      // 3) 用户消息落库（先落库，断流也不丢提问）。
+      agentStore.append({
+        id: newMessageId(),
+        session_id: active.id,
+        role: 'user',
+        content: question,
+        created_at: new Date().toISOString(),
+        citations: [],
+        tools: [],
+        surface_ids: [],
+        context_note: contextNote,
+      });
+
+      // 4) 首选 Pi 运行时：模型自行调用 memory_search / kb_search。
+      if (piReady) {
+        const persistAssistant = async (
+          content: string,
+          result: { tools: AgentToolTrace[]; citations: AgentCitation[]; tokens: number },
+        ) => {
+          const assistant: AgentMessage = {
+            id: newMessageId(),
+            session_id: active.id,
+            role: 'assistant',
+            content,
+            created_at: new Date().toISOString(),
+            citations: result.citations,
+            tools: result.tools,
+            usage: {
+              tool_calls: result.tools.length,
+              recall_hits: result.citations.length,
+              memory_writes: 0,
+              latency_ms: Date.now() - started,
+              total_tokens: result.tokens,
+            },
+            surface_ids: [],
+            context_note: contextNote,
+          };
+          const updated = agentStore.append(assistant);
+          agentStore.appendEvent({
+            ts: new Date().toISOString(),
+            session_id: active.id,
+            kind: 'message',
+            name: 'assistant.reply',
+            status: 'ok',
+            latency_ms: assistant.usage?.latency_ms,
+            detail: { runtime: 'pi', tokens: result.tokens, citations: result.citations.length },
+          });
+          await stream.writeSSE({ event: 'done', data: JSON.stringify({ message: assistant, session: updated }) });
+        };
+
+        const piContextSummary = body.contextCard
+          ? `等级=${body.contextCard.risk_level}, CFSI=${body.contextCard.cfsi_value ?? 'N/A'}, ${body.contextCard.headline}`
+          : undefined;
+        let piText = '';
+        try {
+          const result = await piHarness.run({
+            sessionId: active.id,
+            question,
+            history: body.history ?? [],
+            asOf,
+            contextNote,
+            contextCardSummary: piContextSummary,
+            signal: c.req.raw.signal,
+            handlers: {
+              onDelta: async (delta) => {
+                piText += delta;
+                await stream.writeSSE({ event: 'text_delta', data: JSON.stringify({ delta }) });
+              },
+              onTool: async (trace) => {
+                tools.push(trace);
+                agentStore.appendEvent({
+                  ts: new Date().toISOString(),
+                  session_id: active.id,
+                  kind: 'tool',
+                  name: trace.name,
+                  status: trace.status,
+                  latency_ms: trace.latency_ms,
+                  detail: trace.detail,
+                });
+                await stream.writeSSE({ event: 'tool', data: JSON.stringify(trace) });
+              },
+            },
+          });
+          await persistAssistant(result.text, result);
+          return;
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          await emitTool({
+            id: `t_${++toolSeq}`,
+            name: 'pi.runtime',
+            label: 'Pi 运行时',
+            status: 'skipped',
+            latency_ms: 0,
+            summary: `回退到内置编排器：${message}`,
+          });
+          if (piText.trim()) {
+            // 已经流给用户的内容不能丢，也不再让内置编排器重复回答。
+            await persistAssistant(piText, { tools, citations, tokens: totalTokens });
+            return;
+          }
+        }
+      }
+
+      const surfaceIds: string[] = [];
+      let fullText = '';
+      try {
+        await chatAgent.streamReply({
+          question,
+          contextCard: body.contextCard,
+          history: body.history,
+          memoryContext,
+          abortSignal: c.req.raw.signal,
+          onTextDelta: async (delta) => {
+            fullText += delta;
+            await stream.writeSSE({ event: 'text_delta', data: JSON.stringify({ delta }) });
+          },
+          onA2ui: async (msg) => {
+            if (msg.type === 'createSurface') surfaceIds.push(msg.surfaceId);
+            await stream.writeSSE({ event: 'a2ui', data: JSON.stringify(msg) });
+          },
+          onUsage: (usage) => {
+            totalTokens = usage.inputTokens + usage.outputTokens;
+          },
+        });
+
+        const assistant: AgentMessage = {
+          id: newMessageId(),
+          session_id: active.id,
+          role: 'assistant',
+          content: fullText,
+          created_at: new Date().toISOString(),
+          citations,
+          tools,
+          usage: {
+            tool_calls: tools.length,
+            recall_hits: recallHits,
+            memory_writes: memoryWrites,
+            latency_ms: Date.now() - started,
+            total_tokens: totalTokens,
+          },
+          surface_ids: surfaceIds,
+          context_note: contextNote,
+        };
+        const updated = agentStore.append(assistant);
+        agentStore.appendEvent({
+          ts: new Date().toISOString(),
+          session_id: active.id,
+          kind: 'message',
+          name: 'assistant.reply',
+          status: 'ok',
+          latency_ms: assistant.usage?.latency_ms,
+          detail: { tokens: totalTokens, citations: citations.length },
+        });
+        await stream.writeSSE({ event: 'done', data: JSON.stringify({ message: assistant, session: updated }) });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        agentStore.appendEvent({
+          ts: new Date().toISOString(),
+          session_id: active.id,
+          kind: 'error',
+          name: 'assistant.reply',
+          status: 'error',
+          latency_ms: Date.now() - started,
+          detail: { message },
+        });
+        await stream.writeSSE({ event: 'error', data: JSON.stringify({ message }) });
+      }
+    });
+  });
+
   app.post('/api/files/upload', async (c) => {
     const formData = await c.req.formData();
     const file = formData.get('file');
     if (!file || !(file instanceof File)) return c.json({ error: '未检测到上传文件' }, 400);
+    if (file.size > MAX_UPLOAD_BYTES) return c.json({ error: '文件超过 50MB 上限' }, 413);
     const buf = Buffer.from(await file.arrayBuffer());
     const res = await handleDroppedFile({
-      fileName: file.name,
+      fileName: safeUploadName(file.name),
       buffer: buf,
       dataHome,
       collector,
@@ -476,17 +1149,58 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
 
   app.get('/api/situation/overview', async (c) => {
     const asOf = c.req.query('as_of') || new Date().toISOString();
+    const traceDir = path.join(dataHome, 'traces');
+    const investigations = fs.existsSync(traceDir)
+      ? fs
+          .readdirSync(traceDir)
+          .filter((f) => f.endsWith('.json'))
+          .sort()
+          .reverse()
+          .slice(0, 30)
+          .map((f) => {
+            const card = JSON.parse(fs.readFileSync(path.join(traceDir, f), 'utf8')) as DecisionCard;
+            return {
+              run_id: card.run_id,
+              as_of: card.as_of,
+              campaign_id: card.campaign_id,
+              mode: card.mode,
+              risk_level: card.risk_level,
+              headline: card.headline,
+              created_at: card.created_at,
+            };
+          })
+      : [];
+    const latest = investigations.length
+      ? (JSON.parse(
+          fs.readFileSync(path.join(traceDir, `${investigations[0].run_id}.json`), 'utf8'),
+        ) as DecisionCard)
+      : null;
+
     try {
-      const cfsi = await kernel.request('cfsi.compute', { as_of: asOf });
+      const cfsi = await kernel.request<{
+        dims?: Record<string, unknown>;
+        missing_dims?: string[];
+      }>('cfsi.compute', { as_of: asOf });
       const rawHist = (await kernel.request('db.query', {
         view: 'cfsi_history',
         as_of: asOf,
         limit: 180,
       })) as { columns?: string[]; rows?: unknown[][] };
       const rows = zipRows(rawHist?.columns, rawHist?.rows);
-      return c.json({ cfsi, history: { rows } });
+      const coverage = assessCoverage({
+        availableDims: Object.keys(cfsi?.dims ?? {}),
+        missingDims: Array.isArray(cfsi?.missing_dims) ? cfsi.missing_dims : [],
+      });
+      return c.json({ cfsi, history: { rows }, latest, investigations, coverage });
     } catch (err) {
-      return c.json({ cfsi: null, history: { rows: [] }, error: err instanceof Error ? err.message : String(err) });
+      return c.json({
+        cfsi: null,
+        history: { rows: [] },
+        latest,
+        investigations,
+        coverage: null,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   });
 
@@ -933,10 +1647,11 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     const formData = await c.req.formData();
     const file = formData.get('file');
     if (!file || !(file instanceof File)) return c.json({ error: '未检测到上传文件' }, 400);
+    if (file.size > MAX_UPLOAD_BYTES) return c.json({ error: '文件超过 50MB 上限' }, 413);
     const buf = Buffer.from(await file.arrayBuffer());
     const inboxDir = path.join(dataHome, 'inbox');
     fs.mkdirSync(inboxDir, { recursive: true });
-    const savedPath = path.join(inboxDir, `${Date.now()}_${file.name}`);
+    const savedPath = path.join(inboxDir, `${Date.now()}_${safeUploadName(file.name)}`);
     fs.writeFileSync(savedPath, buf);
     try {
       const res = await collector.request<{
@@ -1153,6 +1868,53 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     return c.json({ ok: digest === integrity.digest, expected: integrity.digest, actual: digest });
   });
 
+  // ---- Data Steward -------------------------------------------------------
+  app.get('/api/steward', (c) => {
+    let audit: Array<Record<string, unknown>> = [];
+    try {
+      audit = fs
+        .readFileSync(stewardAuditFile, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .slice(-100)
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+    } catch {
+      audit = [];
+    }
+    return c.json({
+      config: stewardConfig,
+      state: { running: stewardRunning, last_run_at: stewardLastRunAt, last_results: stewardLastResults },
+      audit,
+    });
+  });
+
+  app.put('/api/steward', async (c) => {
+    const body = (await c.req.json()) as Partial<StewardConfig>;
+    stewardConfig = {
+      ...stewardConfig,
+      ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+      ...(typeof body.intervalMinutes === 'number'
+        ? { intervalMinutes: Math.min(Math.max(body.intervalMinutes, 5), 24 * 60) }
+        : {}),
+      ...(typeof body.probeTimeoutS === 'number'
+        ? { probeTimeoutS: Math.min(Math.max(body.probeTimeoutS, 3), 60) }
+        : {}),
+      ...(Array.isArray(body.allowlist) ? { allowlist: body.allowlist.map(String) } : {}),
+      ...(typeof body.autoCollect === 'boolean' ? { autoCollect: body.autoCollect } : {}),
+      ...(typeof body.maxCollectPerRun === 'number'
+        ? { maxCollectPerRun: Math.min(Math.max(body.maxCollectPerRun, 1), 20) }
+        : {}),
+    };
+    writeJsonState(stewardConfigFile, stewardConfig);
+    stewardAudit({ ts: new Date().toISOString(), trigger: 'config', config: stewardConfig });
+    return c.json({ ok: true, config: stewardConfig });
+  });
+
+  app.post('/api/steward/run', async (c) => {
+    const res = await runStewardOnce('manual');
+    return c.json({ ok: true, ...res, state: { last_run_at: stewardLastRunAt, last_results: stewardLastResults } });
+  });
+
   app.get('/api/diagnostics', (c) => {
     return c.json({
       kernel_ready: kernel.isReady,
@@ -1166,7 +1928,14 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   // 早间巡检定时器（每分钟检查，仅在到点且当日未跑时执行）
   monitor.start();
 
+  // 启动后延迟体检一次，避免与内核/采集器冷启动抢资源。
+  const stewardBoot = setTimeout(() => void runStewardOnce('startup'), 8000);
+  stewardBoot.unref?.();
+
   const shutdown = async () => {
+    clearInterval(stewardTimer);
+    clearTimeout(stewardBoot);
+    piHarness.disposeAll();
     monitor.stop();
     await Promise.allSettled([kernel.shutdown(), collector.shutdown()]);
   };

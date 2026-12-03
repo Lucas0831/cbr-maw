@@ -88,7 +88,6 @@ export function computeLedgerStats(entries: LedgerEntry[]): LedgerStats {
   const hit: Record<string, number | null> = {};
   const fa: Record<string, number | null> = {};
   const miss: Record<string, number | null> = {};
-  let settled = 0;
 
   for (const h of horizons) {
     let predictedHigh = 0;
@@ -100,7 +99,6 @@ export function computeLedgerStats(entries: LedgerEntry[]): LedgerStats {
     for (const e of eligible) {
       const outcome = e.outcomes[h];
       if (outcome === null) continue;
-      settled++;
       const saidHigh = Boolean(HIGH_LEVELS[e.risk_level]);
       if (saidHigh) {
         predictedHigh++;

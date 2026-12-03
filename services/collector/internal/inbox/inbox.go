@@ -202,15 +202,19 @@ func expand(path string, data []byte) ([]member, error) {
 	}
 	sort.Strings(names)
 	out := make([]member, 0, len(names))
+	const maxMemberBytes = 256 << 20 // 单个成员解压上限，防止压缩炸弹撑爆内存
 	for _, name := range names {
 		rc, err := byName[name].Open()
 		if err != nil {
 			return nil, fmt.Errorf("读取压缩包成员 %s 失败: %w", name, err)
 		}
-		content, err := io.ReadAll(rc)
+		content, err := io.ReadAll(io.LimitReader(rc, maxMemberBytes+1))
 		rc.Close()
 		if err != nil {
 			return nil, fmt.Errorf("读取压缩包成员 %s 失败: %w", name, err)
+		}
+		if len(content) > maxMemberBytes {
+			return nil, fmt.Errorf("压缩包成员 %s 解压后超过 256MB 上限", name)
 		}
 		out = append(out, member{name: name, data: content})
 	}

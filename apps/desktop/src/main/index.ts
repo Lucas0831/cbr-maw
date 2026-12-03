@@ -1,8 +1,26 @@
 import path from 'node:path';
 import fs from 'node:fs';
-import { app, BrowserWindow, ipcMain, protocol } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } from 'electron';
+import type { MenuItemConstructorOptions, WebContents } from 'electron';
 import { createCbrApp } from '@cbr-maw/server';
 import { SafeStorageSecretStore } from './secure-store.js';
+
+/**
+ * 打包后的渲染进程只允许加载同源资源，不执行内联脚本。
+ * 主题引导已挪到 public/theme-init.js，因此这里不需要 'unsafe-inline'。
+ */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -33,30 +51,76 @@ let mainWin: BrowserWindow | null = null;
 let cbrApp: ReturnType<typeof createCbrApp> | null = null;
 
 function resolveResourceRoot(): string {
-  return app.isPackaged ? process.resourcesPath : path.resolve(import.meta.dirname, '../../../..');
+  // Electron 45 在开发态也可能把 app.isPackaged 报成 true（bundled main 场景），
+  // 只看标志位会把仓库根误判成 electron 自带的 resources 目录。
+  // 以「哪个候选目录里真的有 configs/roles.json」为准，开发态再回退到仓库根。
+  const candidates = [
+    process.env.CBR_DEV_URL ? path.resolve(app.getAppPath(), '../..') : process.resourcesPath,
+    process.resourcesPath,
+    path.resolve(app.getAppPath(), '../..'),
+    path.resolve(import.meta.dirname, '../../../..'),
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'configs/roles.json'))) return dir;
+  }
+  return app.isPackaged ? process.resourcesPath : path.resolve(app.getAppPath(), '../..');
 }
 
 function createWindow() {
   mainWin = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1100,
-    minHeight: 700,
-    titleBarStyle: 'hidden',
-    titleBarOverlay: process.platform === 'win32' ? { color: '#101115', symbolColor: '#e8ecf2', height: 44 } : undefined,
+    width: 1600,
+    height: 1000,
+    minWidth: 1240,
+    minHeight: 760,
+    // macOS 保留原生红绿灯（trafficLightPosition 与 44px 顶栏对齐）；
+    // Windows/Linux 用 hidden + 自绘按钮，overlay 颜色与 --surface-base 一致。
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
+    trafficLightPosition: process.platform === 'darwin' ? { x: 14, y: 14 } : undefined,
+    titleBarOverlay:
+      process.platform === 'win32'
+        ? { color: '#0a0a0a', symbolColor: '#fafafa', height: 48 }
+        : undefined,
+    backgroundColor: '#000000',
+    show: false,
     webPreferences: {
       preload: path.join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+      backgroundThrottling: false,
+      spellcheck: false,
     },
   });
 
-  if (process.env.CBR_DEV_URL) {
-    mainWin.loadURL(process.env.CBR_DEV_URL);
-  } else {
-    mainWin.loadURL('cbr-app://local/');
-  }
+  // 桌面应用不该有网页缩放：固定 100%，禁用捏合缩放。
+  // 开发态热重载可能在 frame 尚未就绪时调用，需吞掉「frame disposed」拒绝。
+  void mainWin.webContents.setVisualZoomLevelLimits(1, 1).catch(() => undefined);
+  mainWin.webContents.on('did-finish-load', () => {
+    try {
+      mainWin?.webContents.setZoomFactor(1);
+    } catch {
+      /* 窗口已关闭或 frame 已释放。 */
+    }
+  });
+  mainWin.on('closed', () => {
+    mainWin = null;
+  });
+
+  // 首帧渲染后再显示，避免浅色闪屏。
+  mainWin.once('ready-to-show', () => {
+    if (mainWin && !mainWin.isDestroyed()) mainWin.show();
+  });
+
+  const loading = process.env.CBR_DEV_URL
+    ? mainWin.loadURL(process.env.CBR_DEV_URL)
+    : mainWin.loadURL('cbr-app://local/');
+  // 开发态 Vite 尚未就绪时 loadURL 会拒绝；不接住就是一条未处理的 Promise 拒绝。
+  void loading.catch((err) => {
+    console.error('[cbr] 页面加载失败：', err instanceof Error ? err.message : String(err));
+  });
 }
 
 app.whenReady().then(() => {
@@ -64,25 +128,61 @@ app.whenReady().then(() => {
   const dataHome = path.join(app.getPath('userData'), 'cbr-maw-data');
   fs.mkdirSync(dataHome, { recursive: true });
 
+  app.setName('CBR-MAW');
+  if (process.platform === 'win32') app.setAppUserModelId('com.cbr.maw');
+
+  // 纯本地桌面应用不需要摄像头/麦克风/定位/通知等任何浏览器权限，一律拒绝。
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+
   const secrets = new SafeStorageSecretStore(dataHome);
   cbrApp = createCbrApp({ repoRoot: resourceHome, dataHome, secretStore: secrets });
 
   const webDist = path.join(resourceHome, 'apps/web/dist');
+  const webRoot = fs.existsSync(webDist) ? fs.realpathSync(webDist) : path.resolve(webDist);
+  const insideRoot = (candidate: string) => candidate === webRoot || candidate.startsWith(webRoot + path.sep);
   protocol.handle('cbr-app', async (request) => {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
       return cbrApp!.app.fetch(request);
     }
     const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
-    let filePath = path.join(webDist, rel);
-    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-      filePath = path.join(webDist, 'index.html');
+    const resolved = path.resolve(webRoot, rel);
+    // 目录穿越防线：先查解析路径边界，再用 realpath 防符号链接逃逸。
+    if (!insideRoot(resolved)) {
+      return new Response('Forbidden', { status: 403 });
+    }
+    let filePath = resolved;
+    try {
+      if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+        filePath = path.join(webRoot, 'index.html');
+      }
+      filePath = fs.realpathSync(filePath);
+    } catch {
+      return new Response('Not Found', { status: 404 });
+    }
+    if (!insideRoot(filePath)) {
+      return new Response('Forbidden', { status: 403 });
     }
     const ext = path.extname(filePath).toLowerCase();
     const buf = fs.readFileSync(filePath);
     return new Response(buf, {
       status: 200,
-      headers: { 'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream' },
+      headers: {
+        'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  });
+
+  // 开发态由 Vite 提供页面（HMR 需要 ws），生产态统一注入 CSP。
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    if (process.env.CBR_DEV_URL) {
+      callback({ responseHeaders: details.responseHeaders });
+      return;
+    }
+    callback({
+      responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [CSP] },
     });
   });
 
@@ -95,11 +195,123 @@ app.whenReady().then(() => {
   ipcMain.handle('cbr:secrets:hasKey', async () => Boolean(await secrets.get('DEEPSEEK_API_KEY')));
 
   createWindow();
+  installMenu();
 });
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
+
+// 全局导航护栏：不允许新窗口、内嵌 webview，也不允许跳出本应用源。
+app.on('web-contents-created', (_event, contents) => {
+  // 外链只交给系统浏览器，且只允许 https，绝不在应用内开新窗口。
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+  contents.on('will-navigate', (event, url) => {
+    if (!isAppUrl(url)) event.preventDefault();
+  });
+  contents.on('will-redirect', (event, url) => {
+    if (!isAppUrl(url)) event.preventDefault();
+  });
+  installContextMenu(contents);
+});
+
+/** 用 URL 解析比较源，避免 `cbr-app://local.evil.com` 这类前缀绕过。 */
+function isAppUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    const dev = process.env.CBR_DEV_URL;
+    if (dev) return url.origin === new URL(dev).origin;
+    return url.protocol === 'cbr-app:' && url.host === 'local';
+  } catch {
+    return false;
+  }
+}
+
+/** 原生应用菜单：快捷键走 Electron 菜单，再经 preload 转发给渲染层。 */
+function installMenu() {
+  const isMac = process.platform === 'darwin';
+  const isDev = Boolean(process.env.CBR_DEV_URL);
+  const send = (action: string) => mainWin?.webContents.send('cbr:menu', action);
+  // 与 web 端 `lib/spaces.ts` 的顺序保持一致：AI 工作台在最前。
+  const spaces: Array<[string, string, string]> = [
+    ['ai', 'AI 工作台', 'CmdOrCtrl+1'],
+    ['situation', '市场态势', 'CmdOrCtrl+2'],
+    ['investigation', '研判工作台', 'CmdOrCtrl+3'],
+    ['experiments', '研究实验', 'CmdOrCtrl+4'],
+    ['library', '资料库', 'CmdOrCtrl+5'],
+    ['doctor', '诊断', 'CmdOrCtrl+6'],
+  ];
+
+  const template: MenuItemConstructorOptions[] = [
+    ...(isMac ? [{ role: 'appMenu' } as MenuItemConstructorOptions] : []),
+    {
+      label: '文件',
+      submenu: [
+        { label: '新建研判', accelerator: 'CmdOrCtrl+N', click: () => send('new-investigation') },
+        { type: 'separator' },
+        isMac ? { role: 'close' } : { role: 'quit', label: '退出' },
+      ],
+    },
+    { role: 'editMenu', label: '编辑' },
+    {
+      label: '视图',
+      submenu: [
+        ...spaces.map(([id, label, accelerator]) => ({
+          label,
+          accelerator,
+          click: () => send(`space:${id}`),
+        })),
+        { type: 'separator' },
+        { label: '搜索与跳转', accelerator: 'CmdOrCtrl+K', click: () => send('command-palette') },
+        { label: 'AI 侧舱', accelerator: 'CmdOrCtrl+J', click: () => send('toggle-ai') },
+        { label: '设置', accelerator: 'CmdOrCtrl+,', click: () => send('space:settings') },
+        ...(isDev
+          ? ([
+              { type: 'separator' },
+              { role: 'reload' },
+              { role: 'toggleDevTools' },
+            ] as MenuItemConstructorOptions[])
+          : []),
+      ],
+    },
+    { role: 'windowMenu', label: '窗口' },
+  ];
+
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+/** 右键菜单只给编辑能力，不暴露任何应用内部命令。 */
+function installContextMenu(contents: WebContents) {
+  contents.on('context-menu', (_event, params) => {
+    const items: MenuItemConstructorOptions[] = [];
+    if (params.isEditable) {
+      items.push(
+        { role: 'cut', label: '剪切' },
+        { role: 'copy', label: '复制' },
+        { role: 'paste', label: '粘贴' },
+        { type: 'separator' },
+        { role: 'selectAll', label: '全选' },
+      );
+    } else if (params.selectionText.trim()) {
+      items.push({ role: 'copy', label: '复制' });
+    }
+    if (params.linkURL && /^https:\/\//i.test(params.linkURL)) {
+      items.push(
+        { type: 'separator' },
+        {
+          label: '在浏览器中打开链接',
+          click: () => void shell.openExternal(params.linkURL),
+        },
+      );
+    }
+    if (items.length === 0) return;
+    Menu.buildFromTemplate(items).popup({ window: mainWin ?? undefined });
+  });
+}
 
 app.on('before-quit', async () => {
   await cbrApp?.shutdown();

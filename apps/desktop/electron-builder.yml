@@ -1,5 +1,7 @@
 appId: com.cbrmaw.desktop
 productName: CBR-MAW
+# 本地打包不发布；不声明时 electron-builder 会去 .git/config 猜仓库并直接报错。
+publish: null
 directories:
   output: ../../build/desktop
 asar: true

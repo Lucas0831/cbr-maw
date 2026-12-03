@@ -7,22 +7,22 @@
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit && node build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests",
-    "dev": "CBR_DEV_URL=http://localhost:5173 electron .",
+    "test": "vitest run --passWithNoTests --exclude '**/dist/**'",
+    "dev": "node scripts/dev.mjs",
     "package:dir": "electron-builder --linux dir --config electron-builder.yml",
     "package:linux": "electron-builder --linux AppImage deb --config electron-builder.yml",
     "package:win": "electron-builder --win nsis portable --config electron-builder.yml"
   },
   "dependencies": {
-    "@cbr-maw/contracts": "workspace:*",
     "@cbr-maw/core": "workspace:*",
-    "@cbr-maw/server": "workspace:*"
+    "@cbr-maw/server": "workspace:*",
+    "@earendil-works/pi-coding-agent": "1.7.0"
   },
   "devDependencies": {
-    "@types/node": "^22.15.29",
-    "electron": "^35.2.0",
-    "electron-builder": "^26.0.12",
-    "esbuild": "^0.25.12",
-    "typescript": "^5.8.3"
+    "@types/node": "^26.6.11",
+    "electron": "45.5.0",
+    "electron-builder": "^26.18.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
   }
 }
