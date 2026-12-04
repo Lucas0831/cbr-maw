@@ -29,6 +29,7 @@ import {
   handleDroppedFile,
   InvestigationOrchestrator,
   JevJudgeClient,
+  loadRegistry,
   MonitorService,
   maskSecret,
   type NotifyConfig,
@@ -141,12 +142,14 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   const jev = new JevJudgeClient(secrets);
 
   const rolesConfig = JSON.parse(fs.readFileSync(path.join(repoRoot, 'configs/roles.json'), 'utf8'));
+  const promptsDir = path.join(repoRoot, 'configs/prompts');
+  const promptRegistry = loadRegistry(promptsDir);
   const orchestrator = new InvestigationOrchestrator({
     kernel,
     router,
     jev,
     rolesConfig,
-    promptsDir: path.join(repoRoot, 'configs/prompts'),
+    promptsDir,
     dataHome,
   });
   const chatAgent = new ScholarChatAgent(router);
@@ -851,13 +854,8 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     const cardLine = card
       ? `当前研判：等级=${card.risk_level}，CFSI=${card.cfsi_value ?? 'N/A'}，未裁决冲突=${card.verification?.unresolved_conflicts ?? 0}，主题=${card.headline}`
       : '';
-    const system = `你是 CBR-MAW 跨境金融风险研究台的问题建议器。根据用户当前页面的事实，生成 3 个最值得继续追问的问题。
-只输出 JSON：{"questions":["…","…","…"]}。
-要求：
-- 每条 10–30 个汉字，是具体问题，不是短语标签。
-- 至少指向一个给定事实或当前研判；不得编造未提供的数字。
-- 不要“有什么风险”“怎么看”“如何应对”这类空泛问题。
-- 三条角度不同，不重复，不寒暄，不解释。`;
+    // Prompt 是数据：统一走 Registry，禁止在此内联 system prompt。
+    const system = promptRegistry.compose('suggest');
     const user = [
       title ? `页面：${title}` : '',
       `时点：${asOf.slice(0, 10)}`,

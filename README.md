@@ -45,7 +45,7 @@
 ## ✨ 核心特性
 
 ### 1. 三主体多智能体协同推演（R0–R5）
-- **三方视角博弈**：内置 [`regulator`](configs/prompts/regulator.md)（监管：`In / Watch / Out`）、[`institution`](configs/prompts/institution.md)（机构：`Discount / Hedge / Equilibrium`）、[`investor`](configs/prompts/investor.md)（投资者：`Buy / Hold / Sell`）三大主体与 [`cross_validation`](configs/prompts/cross_validation.md) 交叉验证器。
+- **三方视角博弈**：内置 [`regulator`](configs/prompts/fragments/role/regulator.md)（监管：`In / Watch / Out`）、[`institution`](configs/prompts/fragments/role/financing.md)（机构：`Discount / Hedge / Equilibrium`）、[`investor`](configs/prompts/fragments/role/investor.md)（投资者：`Buy / Hold / Sell`）三大主体与 [`cross_validation`](configs/prompts/fragments/task/cross_validation.md) 交叉验证器。
 - **可审计的六阶段**：独立分析 → 证据共享 → 交叉验证 → 分歧识别 → 协调处理 → 交付核验。每一步的输入、引用与工具调用都留痕。
 - **FR-11 行动映射损失**：R4 事实与方向裁决触发受影响主体重新评估离散行动，保留偏好分歧；分主体核算真实行动损失 $L_{\text{action}}$ 与协同治理成本 $\mu \cdot C$，并保留传统信号级损失对照。
 - **确定性置信度约束**：没有定量工具支撑时自动封顶置信度（FR-05），纯文本推断拿不到高置信。

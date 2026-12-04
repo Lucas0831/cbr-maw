@@ -16,6 +16,7 @@ export * from './monitor/notify.js';
 export * from './monitor/scheduler.js';
 export * from './monitor/service.js';
 export * from './multimodal/adapter.js';
+export * from './prompts/registry.js';
 export * from './research/coverage.js';
 export * from './research/dual-path-measure.js';
 export * from './research/evidence-bundle.js';

@@ -18,6 +18,7 @@ import type {
 } from '@cbr-maw/contracts';
 import type { JevJudgeClient } from '../llm/jev.js';
 import type { SlotRouter } from '../llm/slot-router.js';
+import { loadRegistry, type PromptRegistry } from '../prompts/registry.js';
 import {
   assessCoverage,
   type CoverageAssessment,
@@ -65,9 +66,29 @@ const ACTION_ZH: Record<SubjectAction, string> = {
 
 export class InvestigationOrchestrator {
   private readonly gate: PermissionGate;
+  private readonly registry: PromptRegistry;
 
   constructor(private readonly deps: OrchestratorDeps) {
     this.gate = new PermissionGate(deps.rolesConfig.roles);
+    this.registry = loadRegistry(deps.promptsDir);
+  }
+
+  /** 角色模板变量：全部来自 roles.json，占位符在组合时强制渲染。 */
+  private roleVars(policy: RolePolicy): Record<string, string> {
+    const list = (v: unknown) => (Array.isArray(v) ? v.join('、') : String(v ?? ''));
+    return {
+      objective:
+        String(policy.display_name ? `${policy.display_name}：` : '') + list(policy.tool_permissions),
+      focus: Array.isArray((policy as unknown as { focus?: string[] }).focus)
+        ? ((policy as unknown as { focus?: string[] }).focus as string[]).join('、')
+        : '',
+      info_permissions: list(policy.info_permissions),
+      tool_permissions: list(policy.tool_permissions),
+      thresholds: JSON.stringify(policy.thresholds ?? {}),
+      decision_loss_weights: JSON.stringify(policy.decision_loss_weights ?? {}),
+      forbidden_actions: '',
+      output_style: '',
+    };
   }
 
   private emit(
@@ -88,12 +109,6 @@ export class InvestigationOrchestrator {
       role,
       detail,
     });
-  }
-
-  private loadPrompt(file: string): string {
-    const p = path.join(this.deps.promptsDir, file);
-    if (fs.existsSync(p)) return fs.readFileSync(p, 'utf8');
-    return '';
   }
 
   async run(input: RunInvestigationInput): Promise<DecisionCard> {
@@ -245,7 +260,6 @@ export class InvestigationOrchestrator {
 
     // 3. R0 独立分析（三主体各自取证并形成初始风险卡）
     this.emit(onEvent, runId, 'R0', 'stage_start', `启动 R0 独立分析（模式：${mode}）`);
-    const commonRules = this.loadPrompt('common_rules.md');
     const roleCards: RoleRiskCard[] = [];
 
     for (const role of ROLE_ORDER) {
@@ -350,8 +364,8 @@ export class InvestigationOrchestrator {
         }
       }
 
-      const rolePromptFile = role === 'institution' ? 'institution.md' : `${role}.md`;
-      const rolePrompt = this.loadPrompt(rolePromptFile);
+      const rolePromptId = role === 'institution' ? 'r0_institution' : `r0_${role}`;
+      const roleSystemPrompt = this.registry.compose(rolePromptId, this.roleVars(policy));
       const evidenceSummary = roleEvidence
         .map((e) =>
           e.kind === 'tool'
@@ -375,7 +389,7 @@ export class InvestigationOrchestrator {
               : role === 'institution'
                 ? 'strict_tool_call'
                 : 'multimodal_fast',
-          system: `${commonRules}\n\n${rolePrompt}`,
+          system: roleSystemPrompt,
           user: userPrompt,
         });
         llmOut = res.json;
