@@ -1,4 +1,5 @@
 import type { AciErr } from '@cbr-maw/contracts';
+import { shouldEscalateToHuman } from '../llm/control-points.js';
 import type { SidecarSupervisor } from '../sidecar/supervisor.js';
 import { aciErr } from './envelope.js';
 import type { AciContext, AciGate } from './gate.js';
@@ -21,6 +22,8 @@ export interface VerbDeps {
   workspaceDir: string;
   /** 可选：本地待审收件箱（桌面端注入；服务端无 UI 时可缺省）。 */
   inbox?: import('../collab/inbox.js').ProposalInbox;
+  /** 可选：JEV 决策层，用于 L0 动作的 HITL 升级判定（§8.1）；缺省不做升级判定。 */
+  decisionPort?: import('../llm/decision-port.js').DecisionPort;
   /** 提案的额外溯源（agent_id / scope），缺省用会话派生值。 */
   provenance?: { agent_id?: string; scope?: import('@cbr-maw/contracts').SessionScope };
 }
@@ -41,6 +44,39 @@ function unsupported(verb: string): AciErr {
     kind: 'E_INVALID_PARAMS',
     reason: `动词 ${verb} 在当前宿主未启用`,
     hint: '该能力依赖桌面端 OSINT 沙箱或人审收件箱；浏览器/服务端模式暂不可用。',
+  });
+}
+
+/**
+ * `note` 写入的不确定性信号（§8.1 HITL 升级判定输入）。
+ * 含数值/日期主张的写入一旦结论有误代价更高，故不确定性更高。
+ */
+function noteUncertainty(content: string): string {
+  const hasNumericClaim = /(\d+(\.\d+)?%|\d{4}-\d{2}-\d{2})/.test(content);
+  if (content.length > 2000 && hasNumericClaim) {
+    return '长文写入且含数值/日期主张，存在未核验结论风险。';
+  }
+  if (hasNumericClaim) return '写入内容含数值/日期主张。';
+  return '常规文本写入，无数值主张。';
+}
+
+/**
+ * L0 动作的 HITL 升级闸门（§8.1 / §8.2）。
+ *
+ * 权限表已对 L1/L2 静态强制审批，此处只对 **L0** 动作征询决策层；
+ * 决策层只能升级、不能降级，未配置或置信度不足时放行。
+ */
+async function escalateIfNeeded(deps: VerbDeps, action: string, uncertainty: string): Promise<AciErr | null> {
+  const decision = await shouldEscalateToHuman(deps.decisionPort, {
+    action,
+    riskLevel: 'L0',
+    uncertainty,
+  });
+  if (!decision.value) return null;
+  return aciErr({
+    kind: 'E_NEED_LOGIN',
+    reason: `决策层建议对该动作升级人工审批：${decision.rationale}`,
+    hint: '调用 ask_human 触发审批卡，获准后再执行该动作。',
   });
 }
 
@@ -301,10 +337,13 @@ export async function verbFetch(
 
 /** `note`：创建、追加或局部编辑会话工作区文件。 */
 export async function verbNote(
-  _deps: VerbDeps,
+  deps: VerbDeps,
   ctx: AciContext,
   input: { path: string; op: 'write' | 'append' | 'patch'; content: string },
 ): Promise<VerbResult> {
+  const escalation = await escalateIfNeeded(deps, `note(${input.op})`, noteUncertainty(input.content));
+  if (escalation) return { payload: escalation };
+
   const fs = await import('node:fs');
   const path = await import('node:path');
   const { isSafeWorkspacePath } = await import('./uri.js');
@@ -317,7 +356,7 @@ export async function verbNote(
       }),
     };
   }
-  const file = path.join(_deps.workspaceDir, input.path);
+  const file = path.join(deps.workspaceDir, input.path);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (input.op === 'append' && fs.existsSync(file)) {
     fs.appendFileSync(file, input.content, 'utf8');
@@ -359,7 +398,7 @@ export async function verbNote(
 
 /** `cite`：把草稿主张绑定到证据 URI，并做引用合法性核验。 */
 export async function verbCite(
-  _deps: VerbDeps,
+  deps: VerbDeps,
   ctx: AciContext,
   input: { claim_text: string; claim_type: 'numeric' | 'directional' | 'text'; evidence_uris: string[] },
 ): Promise<VerbResult> {
@@ -393,6 +432,12 @@ export async function verbCite(
       }),
     };
   }
+  const escalation = await escalateIfNeeded(
+    deps,
+    `cite(${input.claim_type})`,
+    input.claim_type === 'numeric' ? '数值主张绑定证据，错误代价高。' : '方向性/文本主张绑定证据。',
+  );
+  if (escalation) return { payload: escalation };
   return {
     payload: {
       ok: true,

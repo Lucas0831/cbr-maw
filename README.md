@@ -67,7 +67,7 @@
 - **会话即研究单元**：会话携带 `scope / as_of / pit_strict / workspace / thread`，前端状态按 `session_id` 隔离（`case` / `run` store 采用「活动切片 + 按会话键快照」，切换会话换入对应切片并持久化）；态势全局唯一只读，会话细化必须带 `derived_from`。
 - **ACI 工具协议**：10 类资源 URI（`series/ev/kb/mem/wiki/bb/ws/web/view/run`）+ **7 个常驻动词**（`find / read / fetch / note / cite / propose / ask_human`）+ `tool_search` 按需激活 9 个确定性工具。没有泛化 `compute` 包装层，领域工具保留原生 JSON Schema 约束。
 - **统一返回信封**：单条工具返回硬限 ≤ 1.5k tokens，超限结果落盘为 `ws://artifacts/<id>` 句柄；报错带 `hint` 与 `suggestions`（序列模糊匹配），模型可自纠错。
-- **双轨编排**：探索轨道用 Vercel AI SDK v7 `ToolLoopAgent`；论文 R0–R5 保持纯确定性引擎，写 `harness_fingerprint`。线程持久化用按 `thread_id` 分片的极薄 JSONL（同线程串行写、崩溃半行自愈、只存句柄）。
+- **双轨编排**：探索轨道用 Vercel AI SDK v7 `ToolLoopAgent`，其运行时循环接入 JEV 控制点（探索停止、HITL 升级、OSINT 相关性过滤、动态 UI 模板路由，缺省走保守确定性分支）；论文 R0–R5 为纯确定性 **LangGraph `StateGraph`**（拓扑 `mi → memory → r0 → r1 → r2 → r3 → r4 → r5`，零黑盒 Prompt），写 `harness_fingerprint`。线程持久化用按 `thread_id` 分片的极薄 JSONL（同线程串行写、崩溃半行自愈、只存句柄）。
 - **JEV 决策层**：`DecisionPort` 适配 `Experimental_DecisionModelV4`，裁判不可用/超时统一回退 `undecided`（不再自动判 `confirmed`）；claim 置信度由语义核验 + 工具证据确定性推导，不采信 LLM 自评；R3 冲突分类在注入 `DecisionPort` 时由 JEV 精细化 `fact/directional/preference`，不可用回退确定性规则。
 - **双模式 PIT**：`as_of` / `pit_strict` 只由 Harness 注入；`pit_strict` 下 `max_source_as_of > as_of` 一律拒绝。内核 `kb.search` / `tools.invoke` 缺 `as_of` 直接报 `E_INVALID_PARAMS`，消灭缺省兜底。
 - **统一召回**：`knowledge.recall` 强制按角色 `info_permissions` 做域过滤（序列按 `series_id` 域前缀、记忆/知识按 `domain` 标签），UI 与 ACI `find` 共用同一条路径。

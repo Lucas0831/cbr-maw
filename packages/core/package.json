@@ -18,6 +18,7 @@
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.96",
     "@cbr-maw/contracts": "workspace:*",
+    "@langchain/langgraph": "1.7.0",
     "ai": "^7.0.183",
     "json-rpc-2.0": "^1.8.1",
     "p-limit": "^7.3.3",

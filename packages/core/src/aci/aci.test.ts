@@ -7,7 +7,8 @@ import type { AciContext } from './gate.js';
 import { aciErr, aciOk, decodeCursor, encodeCursor, estimateTokens, MAX_ENVELOPE_TOKENS } from './envelope.js';
 import { formatUri, isSafeWorkspacePath, parseUri, workspaceUri } from './uri.js';
 import { ProposalInbox } from '../collab/inbox.js';
-import { verbRead } from './verbs.js';
+import { verbCite, verbNote, verbRead } from './verbs.js';
+import type { DecisionPort } from '../llm/decision-port.js';
 
 const roles = {
   regulator: {
@@ -144,5 +145,84 @@ describe('aci read bb://', () => {
     };
     expect(ok.ok).toBe(true);
     expect(ok.provenance?.source).toBe('blackboard');
+  });
+});
+
+describe('aci L0 HITL escalation gate (§8.1)', () => {
+  const gate = new AciGate({ roles });
+
+  function port(escalate: boolean): DecisionPort {
+    return {
+      model: 'fake',
+      decide: async () => ({
+        answers: { escalate: { type: 'boolean', probability: escalate ? 0.9 : 0.1 } } as never,
+        model: 'fake',
+        cached: false,
+        latencyMs: 1,
+      }),
+    };
+  }
+
+  it('writes the workspace file when the decision layer does not escalate', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cbr-aci-note-'));
+    const deps = { kernel: {} as never, gate, workspaceDir: dir, decisionPort: port(false) };
+    const res = await verbNote(deps, ctx, { path: 'notes/a.md', op: 'write', content: '普通笔记' });
+    expect((res.payload as { ok: boolean }).ok).toBe(true);
+    expect(fs.readFileSync(path.join(dir, 'notes/a.md'), 'utf8')).toBe('普通笔记');
+  });
+
+  it('blocks the write and points at ask_human when the decision layer escalates', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cbr-aci-note-'));
+    const deps = { kernel: {} as never, gate, workspaceDir: dir, decisionPort: port(true) };
+    const res = await verbNote(deps, ctx, { path: 'notes/b.md', op: 'write', content: '含 3.5% 的数值主张' });
+    const payload = res.payload as { ok: boolean; kind?: string; hint?: string };
+    expect(payload.ok).toBe(false);
+    expect(payload.kind).toBe('E_NEED_LOGIN');
+    expect(payload.hint).toContain('ask_human');
+    expect(fs.existsSync(path.join(dir, 'notes/b.md'))).toBe(false);
+  });
+
+  it('passes L0 actions through untouched without a decision port', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cbr-aci-note-'));
+    const deps = { kernel: {} as never, gate, workspaceDir: dir };
+    const res = await verbNote(deps, ctx, { path: 'notes/c.md', op: 'write', content: 'x' });
+    expect((res.payload as { ok: boolean }).ok).toBe(true);
+  });
+
+  it('cite escalates numeric claims but lets text claims through', async () => {
+    // 决策层只在动作描述含 numeric 时升级，模拟「只升不降」的语义分支。
+    const port: DecisionPort = {
+      model: 'fake',
+      decide: async ({ state }) => ({
+        answers: {
+          escalate: {
+            type: 'boolean',
+            probability: /numeric/.test(state) ? 0.9 : 0.1,
+          },
+        } as never,
+        model: 'fake',
+        cached: false,
+        latencyMs: 1,
+      }),
+    };
+    const escalating = { kernel: {} as never, gate, workspaceDir: '/tmp/ws', decisionPort: port };
+    const numeric = (
+      await verbCite(escalating, ctx, {
+        claim_text: 'CFSI 上升',
+        claim_type: 'numeric',
+        evidence_uris: ['ev://ev_1'],
+      })
+    ).payload as { ok: boolean; kind?: string };
+    expect(numeric.ok).toBe(false);
+    expect(numeric.kind).toBe('E_NEED_LOGIN');
+
+    const text = (
+      await verbCite(escalating, ctx, {
+        claim_text: '监管口径变化',
+        claim_type: 'text',
+        evidence_uris: ['ev://ev_1'],
+      })
+    ).payload as { ok: boolean };
+    expect(text.ok).toBe(true);
   });
 });

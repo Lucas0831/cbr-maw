@@ -1291,6 +1291,7 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
             threads,
             repoRoot,
             promptId: 'summarize',
+            decisionPort,
           },
           {
             unit,
@@ -1356,7 +1357,13 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
           name: 'assistant.reply',
           status: 'ok',
           latency_ms: assistant.usage?.latency_ms,
-          detail: { runtime: 'ai-sdk', tools: tools.length, citations: citations.length },
+          detail: {
+            runtime: 'ai-sdk',
+            tools: tools.length,
+            citations: citations.length,
+            ui_template: out.uiTemplate,
+            stop: out.stop,
+          },
         });
         await stream.writeSSE({
           event: 'done',

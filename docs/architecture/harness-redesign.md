@@ -647,7 +647,9 @@ export interface RecallHit {
 - ✅ **动态 UI 数值引用拦截（Phase 1B 协议层）**：A2UI 结构化数值字段（`MetricCard.value`）只接受 `ref("ev_xxx")`；`checkNumericRef` 区分 `streaming_pending`（流式未闭合，渲染骨架态）/ `literal_violation`（字面数字或未核验文本，降级灰标）；渲染器经 `makeEvidenceResolver` 从当前决策卡证据池解析确定性工具数值，非工具证据解析为 null 并降级「未核验」。
 - ✅ **统一命令表（Phase 1B）**：`lib/commands.ts` 把 Cmd+K 的导航与动作收敛为带风险等级（`L0`/`L1`/`L2`）的纯数据表，`requiresApproval` 供 Copilot 判定写操作/外部动作必须先走 `ask_human`；命令面板改为消费该表，不再硬编码。
 - ✅ **结构化 `ViewContext` 登记（Phase 1B）**：`pageContext` 在原有 facts 之上新增 `resources / selection / visible_range`，`composeViewContext` 组装契约化 `ViewContext`（动作取自统一命令表）；研判页已登记 `run://` 资源与选中证据，供 Copilot 精准引用。
-- ⬜ `utilityProcess` 迁出与 `MessagePort` 直连、论文 R0–R5 LangGraph `StateGraph`、全空间 ViewContext 覆盖与 lint 门禁。
+- ✅ **控制点接入探索轨道运行时循环（§8.1 剩余决策点）**：`harness/explore-agent.ts` 的 `stopWhen` 改为异步停止条件，每步结束后调 `shouldStopExploring` 判断证据是否充分（步数硬上限仍为确定性强制，不消耗决策层）；`fetch` 结果经 `scoreRelevance` 过滤低相关正文（低于阈值只回传「已过滤」句柄，不进主上下文）；`note`/`cite` 两个 L0 写动作接入 `shouldEscalateToHuman` 升级闸门（决策层只能升级、不能降级，未配置或低置信度放行，升级时返回 `E_NEED_LOGIN` 并指向 `ask_human`，且**写动作在闸门拒绝时不落盘**）；收尾经 `chooseUiTemplate` 选动态 UI 模板，判定与模板随线程 JSONL 留痕。服务端 `/api/agent/chat` 已注入 `decisionPort`，并在事件 `detail` 中回传 `ui_template` 与 `stop`。
+- ✅ **论文 R0–R5 迁 LangGraph `StateGraph`（§6.2）**：新增 `agents/paper-graph.ts`，以 `Annotation.Root` 定义 `PaperRunState`（证据池、限制、覆盖度、角色卡、语义核验、冲突、决策卡等全部累加器），拓扑固定为 `mi → memory → r0 → r1 → r2 → r3 → r4 → r5`，全部通道为 LastValue（整体替换，避免累加型 reducer 重复计数）。`InvestigationOrchestrator` 改为实现 `PaperGraphHost`，原 `run()` 的六段逻辑原样拆为 `stageMi`…`stageR5` 节点（**零黑盒 Prompt、阶段语义不变**），其中 R1 从原先与 R2 合并拆为独立的「显式证据共享」节点，R2 节点对角色卡做深拷贝后再写回 claim 的 `status`/`confidence`，避免污染上游状态。`run()` 现直接驱动图执行并返回最终决策卡。
+- ⬜ `utilityProcess` 迁出与 `MessagePort` 直连、多蜂群黑板并发调度、OSINT 抓取执行、GEPA 离线优化闭环、Brainstorm 前端群聊页、全空间 ViewContext 覆盖与 lint 门禁。
 
 ### Phase 2 / 3（未开始）
 
@@ -657,4 +659,4 @@ export interface RecallHit {
 - ✅ **JEV 控制点库（§8.1 剩余决策点）**：`llm/control-points.ts` 提供探索停止判定、HITL 升级（L1/L2 静态强制、JEV 只升不降）、OSINT 相关性评分、动态 UI 模板路由；每个都返回 `decided/confidence`，不可用或低置信度走保守确定性默认分支，纯函数可离线重放与消融。
 - ✅ **Brainstorm 半透膜沙箱（§9.2）**：`collab/brainstorm.ts` 实现「读共享（按 PIT 过滤未来证据）· 写沙箱（强制 `hypothesis`，绝不自动晋升）」，硬性最大轮数/token 预算，晋升必须绑定证据并经收件箱人审；`/api/brainstorm/*` 接线。
 - ✅ **Chromium OSINT 沙箱安全基线（§12.3/§14）**：`apps/desktop/src/main/osint-sandbox.ts` 以纯数据固化 `persist:osint` 分区、零 preload、`sandbox/contextIsolation`、`nodeIntegration=false`、权限全拒、导航按源精确比对（拦截 `cbr-app/file/devtools`）；main 进程用 `session.fromPartition` 挂载会话级守卫，单测断言 `webPreferences` 与导航白名单。
-- ⬜ 把控制点接入 ToolLoopAgent 运行时循环、多蜂群黑板并发调度、OSINT 抓取执行（webRequest/CDP 捕获与登录窗）、GEPA 离线优化闭环、Brainstorm 前端群聊页。
+- ⬜ 多蜂群黑板并发调度、OSINT 抓取执行（webRequest/CDP 捕获与登录窗）、GEPA 离线优化闭环、Brainstorm 前端群聊页。
