@@ -19,6 +19,7 @@ import {
   computeHlrWeightUpdate,
   computeLedgerStats,
   computeMediaToneSeries,
+  consolidate,
   createDecisionPort,
   createGatewayModel,
   DataPipeline,
@@ -883,6 +884,48 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
           ? inbox.rollback(ids, actor)
           : inbox.reject(ids, actor);
     return c.json({ changed });
+  });
+
+  /** 跨会话沉淀 consolidate：把候选结论提炼为待审提案（绝不直接写正式知识库）。 */
+  app.post('/api/consolidate', async (c) => {
+    const body = (await c.req.json()) as {
+      session_id?: string;
+      role?: string;
+      as_of?: string;
+      pit_strict?: boolean;
+      triage?: boolean;
+      candidates?: Array<{
+        target?: 'blackboard' | 'wiki' | 'skill';
+        kind?: string;
+        content?: string;
+        evidence_uris?: string[];
+        max_source_as_of?: string;
+      }>;
+    };
+    const session = body.session_id ? agentStore.get(body.session_id) : null;
+    if (!session) return c.json({ error: '缺少有效会话' }, 400);
+    const unit = resolveResearchUnit({ session, dataHome });
+    const candidates = (body.candidates ?? [])
+      .filter((x) => typeof x.content === 'string' && x.content.trim().length > 0)
+      .map((x) => ({
+        target: (x.target ?? 'wiki') as 'blackboard' | 'wiki' | 'skill',
+        kind: x.kind ?? 'note',
+        content: String(x.content),
+        evidence_uris: Array.isArray(x.evidence_uris) ? x.evidence_uris : [],
+        max_source_as_of: x.max_source_as_of ?? unit.asOf,
+      }));
+    const result = await consolidate(
+      { inbox, triage: body.triage ?? true },
+      {
+        session_id: unit.sessionId,
+        role: body.role ?? 'single',
+        scope: unit.scope,
+        as_of: unit.asOf,
+        pit_strict: unit.pitStrict,
+        candidates,
+      },
+    );
+    return c.json(result);
   });
 
   /** 记忆检索：与资料库共用同一份 kernel 记忆，单独接口便于工作台按会话时点查询。 */
