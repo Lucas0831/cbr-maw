@@ -61,17 +61,30 @@
 - **双端 100% 前端复用**：Web 模式由 [`apps/server`](apps/server)（Hono HTTP + SSE）承载；桌面模式在 Electron 主进程内嵌同一个 Hono 应用，页面走 `cbr-app://local/`，不再占用本地端口。
 - **设计系统与协议门卫**：基于 [`packages/design-system`](packages/design-system)（React 19 + Tailwind CSS v4 原生 OKLCH 灰阶，明暗双套 WCAG 2.2 AA），由 [`packages/a2ui-catalog`](packages/a2ui-catalog) 与 [`packages/a2ui-react`](packages/a2ui-react) 校验生成式界面组件，越权组件不渲染。
 
-### 4. 数据三条路径统一落库
+### 4. Agent Harness v2：研究单元 · ACI · 双轨编排
+设计见 [harness-redesign.md](docs/architecture/harness-redesign.md)，评审修订见 [fix.md](docs/architecture/fix.md)。
+
+- **会话即研究单元**：会话携带 `scope / as_of / pit_strict / workspace / thread`，前端状态按 `session_id` 隔离；态势全局唯一只读，会话细化必须带 `derived_from`。
+- **ACI 工具协议**：10 类资源 URI（`series/ev/kb/mem/wiki/bb/ws/web/view/run`）+ **7 个常驻动词**（`find / read / fetch / note / cite / propose / ask_human`）+ `tool_search` 按需激活 9 个确定性工具。没有泛化 `compute` 包装层，领域工具保留原生 JSON Schema 约束。
+- **统一返回信封**：单条工具返回硬限 ≤ 1.5k tokens，超限结果落盘为 `ws://artifacts/<id>` 句柄；报错带 `hint` 与 `suggestions`（序列模糊匹配），模型可自纠错。
+- **双轨编排**：探索轨道用 Vercel AI SDK v7 `ToolLoopAgent`；论文 R0–R5 保持纯确定性引擎，写 `harness_fingerprint`。线程持久化用按 `thread_id` 分片的极薄 JSONL（同线程串行写、崩溃半行自愈、只存句柄）。
+- **JEV 决策层**：`DecisionPort` 适配 `Experimental_DecisionModelV4`，裁判不可用/超时统一回退 `undecided`（不再自动判 `confirmed`）；claim 置信度由语义核验 + 工具证据确定性推导，不采信 LLM 自评。
+- **双模式 PIT**：`as_of` / `pit_strict` 只由 Harness 注入；`pit_strict` 下 `max_source_as_of > as_of` 一律拒绝。内核 `kb.search` / `tools.invoke` 缺 `as_of` 直接报 `E_INVALID_PARAMS`，消灭缺省兜底。
+- **污点传播**：上下文读过不可信外部内容后，向非白名单域 `fetch` 或提交 `propose` 自动升级为人工确认，防止间接提示词注入外泄。
+- **Prompt 即数据**：`configs/prompts/registry.yaml` 声明 11 个 prompt，按 `base → domain → role → task → output` 固定序组合；缺变量直接失败，`pnpm prompts:lint` / `prompts:test` 做门禁。
+- **网关兼容**：内网网关原生 `tool_calls` 已实测可用（含 Turn2 回传闭环）；DSML 解析中间件默认关闭，`CBR_DSML_MIDDLEWARE=1` 启用。
+
+### 5. 数据三条路径统一落库
 - **种子、采集、上传**都经过同一条 `DataPipeline`，最终写入 PIT 存储；返回值是真实行数，不是「已提交」。
 - 内核派生序列（`term_spread`、`cgb_index` 等）由内核重算，外部提交会被拒绝，避免口径漂移。
 - 采集侧对不可达或无备源的序列标记 `stale` / `notApplicable` 并写明原因，不伪造数据。
 
-### 5. 五大历史危机档案与论文实验
+### 6. 五大历史危机档案与论文实验
 - 开局即载入五大真实历史危机档案：**2024 日元套息逆转**、**2022 美联储加息**、**2020 疫情冲击**、**2019 汇率破 7**、**2018 贸易摩擦**。
 - 内置消融实验、回测对比与可复现基准流水线（[`tools/build_campaigns.mjs`](tools/build_campaigns.mjs)、[`tools/build_demo_db.mjs`](tools/build_demo_db.mjs)）。
 - 新手引导与教程演示库随包分发，首次进入即可跑通全部工具。
 
-### 6. 桌面端安全基线
+### 7. 桌面端安全基线
 - `sandbox` 与 `contextIsolation` 常开，`nodeIntegration` 关闭；权限请求一律拒绝。
 - 密钥经 Electron `safeStorage` 加密后落盘，渲染进程拿不到明文。
 - 导航按 URL 源精确比对，`window.open` 只放行 https 外链并交给系统浏览器；生产态注入 CSP，禁止内联脚本。
@@ -277,6 +290,10 @@ CBR-MAW/
 | `pnpm typecheck` | 运行全仓 TypeScript 类型检查 |
 | `pnpm check` | 运行 Biome 代码规范与格式化检查 |
 | `pnpm verify:contracts` | 校验 `contracts/` Schema 与示例一致性 |
+| `pnpm prompts:lint` | 校验 Prompt Registry 结构、片段引用与变量一致性 |
+| `pnpm prompts:test` | Prompt 渲染快照与禁用表述断言 |
+| `pnpm smoke:gateway` | 内网网关 Function Calling 四用例闭环冒烟 |
+| `pnpm smoke:aci` | ACI 动词、tool_search、门卫、污点传播与信封落盘冒烟 |
 | `pnpm build:demo` | 构建演示用 DuckDB 数据工作区 |
 | `pnpm seed:workspace` | 初始化本地工作区种子数据 |
 
@@ -287,6 +304,7 @@ CBR-MAW/
 - **完整文档导航**：[`docs/INDEX.md`](docs/INDEX.md)
 - **架构与产品终稿设计**：[`docs/architecture/final-design.md`](docs/architecture/final-design.md)
 - **Agent Harness 重构设计**：[`docs/architecture/harness-redesign.md`](docs/architecture/harness-redesign.md)
+- **Harness 评审修订（6 个架构暗坑）**：[`docs/architecture/fix.md`](docs/architecture/fix.md)
 - **前端设计系统规范**：[`docs/architecture/frontend-design-system.md`](docs/architecture/frontend-design-system.md)
 - **开发指南**：[`docs/guides/development.md`](docs/guides/development.md)
 - **发布指南**：[`docs/guides/release.md`](docs/guides/release.md)
