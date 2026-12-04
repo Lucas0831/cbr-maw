@@ -16,6 +16,7 @@ jobs:
   build:
     name: Build ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -38,13 +39,13 @@ jobs:
             artifacts: |
               build/desktop/*.dmg
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v4
         with:
           version: 12.23.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
@@ -60,7 +61,7 @@ jobs:
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: services/collector/go.mod
           cache-dependency-path: services/collector/go.sum
@@ -84,11 +85,10 @@ jobs:
           cp "services/kernel/target/release/cbr-kernel${ext}" "build/bin/cbr-kernel${ext}"
           (cd services/collector && go build -o "../../build/bin/cbr-collector${ext}" ./cmd/collector)
 
-      - name: Build workspace
-        run: pnpm build
-
-      - name: Build demo workspace
-        run: pnpm build:demo
+      # build:desktop = build + build:demo + 桌面端 main/preload 打包；
+      # 只跑 pnpm build 不会产出 dist/main/index.mjs，electron-builder 会报入口文件缺失。
+      - name: Build workspace, demo data and desktop bundle
+        run: pnpm run build:desktop
 
       - name: Package desktop app
         run: ${{ matrix.package }}
@@ -105,8 +105,9 @@ jobs:
     name: Publish Release
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/download-artifact@v4
         with:

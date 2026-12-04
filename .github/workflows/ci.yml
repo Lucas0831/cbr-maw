@@ -13,30 +13,33 @@ jobs:
   node:
     name: TypeScript / Lint / Test
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v4
         with:
           version: 12.23.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      # 工作区包通过 dist 互相引用，干净检出时必须先构建。
+      - run: pnpm build
       - run: pnpm check
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm verify:contracts
-      - run: pnpm build
 
   kernel:
     name: Rust Kernel
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -52,16 +55,20 @@ jobs:
       - name: Build
         run: cargo build --release --manifest-path services/kernel/Cargo.toml
 
+      # CI 无模型缓存，关闭向量化，否则测试会卡在联网下载 embedding 模型。
       - name: Test
+        env:
+          CBR_EMBEDDING: 'off'
         run: cargo test --release --manifest-path services/kernel/Cargo.toml
 
   collector:
     name: Go Collector
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: services/collector/go.mod
           cache-dependency-path: services/collector/go.sum
