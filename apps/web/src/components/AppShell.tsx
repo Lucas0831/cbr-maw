@@ -35,6 +35,7 @@ import {
   fetchSeriesCatalog,
   fetchSituationOverview,
 } from '../lib/api';
+import { buildCommandTable, requiresApproval } from '../lib/commands';
 import { useSetSpace } from '../lib/nav';
 import { isSpace, SPACE_GROUPS, SPACE_META, type SpaceId } from '../lib/spaces';
 import type { Search as SearchParams } from '../router';
@@ -57,6 +58,14 @@ const NAV_ICONS: Record<SpaceId, React.FC<{ className?: string; strokeWidth?: nu
   library: Database,
   doctor: Stethoscope,
   settings: Settings,
+};
+
+/** 命令表动作 ID → 图标；未登记的动作回退到通用图标。 */
+const ACTION_ICONS: Record<string, React.FC<{ className?: string; strokeWidth?: number }>> = {
+  'ui.new_investigation': MessageSquarePlus,
+  'ui.open_ai': MessagesSquare,
+  'ui.go_now': RefreshCw,
+  'ui.run_doctor': Stethoscope,
 };
 
 type DesktopBridge = {
@@ -279,6 +288,44 @@ export const AppShell: React.FC = () => {
   }, [setAsOf, setSpace]);
 
   const openDoctor = useCallback(() => setSpace('doctor'), [setSpace]);
+
+  // 统一命令表（§10.2）：Cmd+K 与 Copilot 共用同一张带风险等级的表。
+  const commandTable = buildCommandTable({
+    spaces: (Object.keys(SPACE_META) as SpaceId[]).map((id) => ({
+      id,
+      label: SPACE_META[id].label,
+      hint: SPACE_META[id].hint,
+    })),
+  });
+
+  const runCommand = useCallback(
+    (id: string) => {
+      setCmdkOpen(false);
+      if (id.startsWith('ui.navigate.')) {
+        const next = id.slice('ui.navigate.'.length);
+        if (isSpace(next)) setSpace(next);
+        return;
+      }
+      switch (id) {
+        case 'ui.new_investigation':
+          newInvestigation();
+          return;
+        case 'ui.open_ai':
+          setSpace('ai');
+          return;
+        case 'ui.go_now':
+          goNow();
+          return;
+        case 'ui.run_doctor':
+          openDoctor();
+          return;
+        default:
+          // L2（如触发采集）需审批，命令面板不直接执行；留待 Copilot ask_human。
+          return;
+      }
+    },
+    [setCmdkOpen, setSpace, newInvestigation, goNow, openDoctor],
+  );
 
   // 原生菜单（Electron Menu）通过 preload 转发成 DOM 事件，渲染层只负责响应。
   useEffect(() => {
@@ -661,86 +708,55 @@ export const AppShell: React.FC = () => {
               heading="工作空间"
               className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-meta [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-[var(--text-tertiary)]"
             >
-              {(Object.keys(SPACE_META) as SpaceId[]).map((id) => {
-                const Icon = NAV_ICONS[id];
-                const meta = SPACE_META[id];
-                return (
-                  <Command.Item
-                    key={id}
-                    onSelect={() => {
-                      setSpace(id);
-                      setCmdkOpen(false);
-                    }}
-                    className="cmdk-item group flex h-9 items-center gap-2.5 rounded-md px-2.5 text-body text-[var(--text-secondary)]"
-                  >
-                    <Icon
-                      className="size-4 shrink-0 text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)] group-aria-selected:text-[var(--text-primary)]"
-                      strokeWidth={1.6}
-                    />
-                    <span>前往 {meta.label}</span>
-                    <span className="ml-auto text-meta text-[var(--text-tertiary)] transition-opacity duration-[var(--dur-fast)] opacity-70 group-aria-selected:opacity-100">
-                      {meta.hint}
-                    </span>
-                  </Command.Item>
-                );
-              })}
+              {commandTable
+                .filter((c) => c.group === '工作空间')
+                .map((cmd) => {
+                  const spaceId = cmd.id.slice('ui.navigate.'.length);
+                  if (!isSpace(spaceId)) return null;
+                  const Icon = NAV_ICONS[spaceId];
+                  const meta = SPACE_META[spaceId];
+                  return (
+                    <Command.Item
+                      key={cmd.id}
+                      value={`${cmd.label} ${(cmd.keywords ?? []).join(' ')}`}
+                      onSelect={() => runCommand(cmd.id)}
+                      className="cmdk-item group flex h-9 items-center gap-2.5 rounded-md px-2.5 text-body text-[var(--text-secondary)]"
+                    >
+                      <Icon
+                        className="size-4 shrink-0 text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)] group-aria-selected:text-[var(--text-primary)]"
+                        strokeWidth={1.6}
+                      />
+                      <span>前往 {meta.label}</span>
+                      <span className="ml-auto text-meta text-[var(--text-tertiary)] transition-opacity duration-[var(--dur-fast)] opacity-70 group-aria-selected:opacity-100">
+                        {meta.hint}
+                      </span>
+                    </Command.Item>
+                  );
+                })}
             </Command.Group>
             <Command.Group
               heading="动作"
               className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-meta [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-[var(--text-tertiary)]"
             >
-              <Command.Item
-                onSelect={() => {
-                  setCmdkOpen(false);
-                  newInvestigation();
-                }}
-                className="cmdk-item group flex h-9 items-center gap-2.5 rounded-md px-2.5 text-body text-[var(--text-secondary)]"
-              >
-                <MessageSquarePlus
-                  className="size-4 shrink-0 text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)] group-aria-selected:text-[var(--text-primary)]"
-                  strokeWidth={1.6}
-                />
-                <span>新建研判</span>
-              </Command.Item>
-              <Command.Item
-                onSelect={() => {
-                  setCmdkOpen(false);
-                  setSpace('ai');
-                }}
-                className="cmdk-item group flex h-9 items-center gap-2.5 rounded-md px-2.5 text-body text-[var(--text-secondary)]"
-              >
-                <MessagesSquare
-                  className="size-4 shrink-0 text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)] group-aria-selected:text-[var(--text-primary)]"
-                  strokeWidth={1.6}
-                />
-                <span>打开 AI 工作台</span>
-              </Command.Item>
-              <Command.Item
-                onSelect={() => {
-                  setCmdkOpen(false);
-                  goNow();
-                }}
-                className="cmdk-item group flex h-9 items-center gap-2.5 rounded-md px-2.5 text-body text-[var(--text-secondary)]"
-              >
-                <RefreshCw
-                  className="size-4 shrink-0 text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)] group-aria-selected:text-[var(--text-primary)]"
-                  strokeWidth={1.6}
-                />
-                <span>回到现在</span>
-              </Command.Item>
-              <Command.Item
-                onSelect={() => {
-                  setCmdkOpen(false);
-                  openDoctor();
-                }}
-                className="cmdk-item group flex h-9 items-center gap-2.5 rounded-md px-2.5 text-body text-[var(--text-secondary)]"
-              >
-                <Stethoscope
-                  className="size-4 shrink-0 text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)] group-aria-selected:text-[var(--text-primary)]"
-                  strokeWidth={1.6}
-                />
-                <span>运行诊断</span>
-              </Command.Item>
+              {commandTable
+                .filter((c) => c.group === '动作' && !requiresApproval(c))
+                .map((cmd) => {
+                  const Icon = ACTION_ICONS[cmd.id] ?? MessageSquarePlus;
+                  return (
+                    <Command.Item
+                      key={cmd.id}
+                      value={`${cmd.label} ${(cmd.keywords ?? []).join(' ')}`}
+                      onSelect={() => runCommand(cmd.id)}
+                      className="cmdk-item group flex h-9 items-center gap-2.5 rounded-md px-2.5 text-body text-[var(--text-secondary)]"
+                    >
+                      <Icon
+                        className="size-4 shrink-0 text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)] group-aria-selected:text-[var(--text-primary)]"
+                        strokeWidth={1.6}
+                      />
+                      <span>{cmd.label}</span>
+                    </Command.Item>
+                  );
+                })}
             </Command.Group>
           </Command.List>
         </Command.Dialog>
