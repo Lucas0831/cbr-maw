@@ -286,6 +286,7 @@ CBR-MAW/
 
 - **完整文档导航**：[`docs/INDEX.md`](docs/INDEX.md)
 - **架构与产品终稿设计**：[`docs/architecture/final-design.md`](docs/architecture/final-design.md)
+- **Agent Harness 重构设计**：[`docs/architecture/harness-redesign.md`](docs/architecture/harness-redesign.md)
 - **前端设计系统规范**：[`docs/architecture/frontend-design-system.md`](docs/architecture/frontend-design-system.md)
 - **开发指南**：[`docs/guides/development.md`](docs/guides/development.md)
 - **发布指南**：[`docs/guides/release.md`](docs/guides/release.md)
