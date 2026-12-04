@@ -43,6 +43,8 @@ export interface OrchestratorDeps {
   decisionPort?: DecisionPort;
   /** 可选：可复现指纹（由服务端计算注入）；缺省则卡片不带指纹。 */
   fingerprint?: HarnessFingerprint;
+  /** 可选：轨迹录制器，记录 R0 LLM 调用以便离线重放（§13.1）。 */
+  trajectory?: import('../evaluation/trajectory.js').TrajectoryRecorder;
 }
 
 export interface RunInvestigationInput {
@@ -413,16 +415,19 @@ export class InvestigationOrchestrator {
       let degradedReason: string | undefined;
 
       try {
+        const slot =
+          role === 'regulator'
+            ? 'long_context_causal'
+            : role === 'institution'
+              ? 'strict_tool_call'
+              : 'multimodal_fast';
         const res = await this.deps.router.generateJson({
-          slot:
-            role === 'regulator'
-              ? 'long_context_causal'
-              : role === 'institution'
-                ? 'strict_tool_call'
-                : 'multimodal_fast',
+          slot,
           system: roleSystemPrompt,
           user: userPrompt,
         });
+        // 轨迹留痕：按 (slot, system, user) 录制 LLM 输出，供离线重放（§13.1）。
+        this.deps.trajectory?.record('llm', { slot, system: roleSystemPrompt, user: userPrompt }, res.json);
         llmOut = res.json;
         tokensUsed = res.promptTokens + res.completionTokens;
       } catch (err) {

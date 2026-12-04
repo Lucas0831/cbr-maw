@@ -52,6 +52,7 @@ import {
   SlotRouter,
   semanticize8Dimensions,
   ThreadStore,
+  TrajectoryRecorder,
   writeJsonState,
 } from '@cbr-maw/core';
 import { Hono } from 'hono';
@@ -188,6 +189,9 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     dataHome,
     decisionPort,
     fingerprint: harnessFingerprint,
+    trajectory: new TrajectoryRecorder({
+      filePath: path.join(dataHome, 'traces', 'r0-trajectory.jsonl'),
+    }),
   });
   const agentStore = new AgentStore(dataHome);
   const threads = new ThreadStore(dataHome);
