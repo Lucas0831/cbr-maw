@@ -27,7 +27,7 @@
 | 状态 | `--{ok,info,warn,danger,idle}-{solid,ink,tint,border}` | solid 只给点/线/图标；ink 只给文字；tint/border 只给底与描边 |
 | 角色 | `--role-{regulator,institution,investor}-{ink,tint}` | 与状态色隔离，避免“谁”和“多严重”撞色 |
 | 层级 | `--shadow-e1 / e2 / e3` | 浮起卡 / 弹层 / 模态 |
-| 动效 | `--ease-out`、`--dur-fast 110ms / base 170ms / slow 240ms` | 反馈 ≤ 180ms |
+| 动效 | `--ease-out`、`--dur-fast 140ms / base 180ms / slow 260ms` | 反馈 ≤ 180ms |
 | 层级 | `--z-sticky 10 / overlay 40 / modal 50 / toast 60` | 禁止任意 z 值 |
 
 字号只用六档，通过 Tailwind 工具类消费：`text-meta` 12（元信息）、`text-dense` 13（表格与密集区）、`text-body` 14（正文）、`text-subtitle` 16（区块标题）、`text-title` 20（页面标题）、`text-display` 30（仅引导页）。禁止 `text-[13px]` 这类任意值。
@@ -45,7 +45,7 @@
 | 容器 | `Surface`、`Card` 内容一律用 `Surface padding="sm"` |
 | 表单 | `Field`、`SelectField`、`Textarea`、`Label`、`Switch`（.field 基类已统一外观与 focus） |
 | 导航 | `Tabs / TabsList / TabsTrigger / TabsPanel`（Radix，方向键可用）、`SegmentedControl`（radiogroup） |
-| 弹层 | `Dialog` + `DialogContent`（`variant="fullscreen"` 用于阻塞式流程）、`Sheet`（右侧证据抽屉） |
+| 弹层 | `Dialog` + `DialogContent`（`variant="fullscreen"` 用于阻塞式流程）、`Sheet`（右侧证据抽屉）、`HoverCard`（悬停就地展开，`openDelay` 120ms / `closeDelay` 60ms） |
 | 提示 | `Tooltip`（只补全图标与缩写，不重复可见文案） |
 | 数据 | `Table / TableHeader / TableBody / TableRow / TableHead / TableCell`、`Metric` |
 | 空/载 | `EmptyState`（必须给下一步）、`Skeleton`（结构化占位，不用转圈替代内容） |
@@ -59,7 +59,13 @@
 - **键盘**：`Ctrl/⌘ K` 命令面板；Radix 对话框 Esc 关闭、焦点陷阱、关闭后焦点回到触发元素；Tabs 方向键切换。
 - **错误就地显示**：错误出现在触发它的控件旁；危险操作有撤销或确认。
 - **空状态教用法**：一句说明 + 一个明确下一步。
-- **动效**：只做遮罩淡入与侧板滑入两个 authored 动效；尊重 `prefers-reduced-motion`、`prefers-reduced-transparency`、`prefers-contrast`。
+- **动效只表达状态变化**，不做装饰，且默认无位移：
+  - 路由切换只做 120ms 透明度显影，**禁止平移**（平移会让切换像网页“向上飘”）；从全屏工作台返回也不再给侧栏加滑入。
+  - 面板开合走宽度过渡 `--dur-slow`；拖动改宽时关闭过渡并跟手。
+  - 切会话：layout 阶段先隐藏新内容 → 定位到该会话记忆的滚动位置 → 320ms 显影。隐藏由 React 状态驱动并带 800ms 安全兜底，任何情况下不得长期停在透明。
+  - 动态插入（新消息、系统提示）用 GSAP 做一次轻微显影；批量载入历史不逐条播动画。
+  - 聊天滚动条默认隐藏，悬停该区域才显现；轨道始终占位，避免滚动条出现/消失导致抖动。
+  - 全部尊重 `prefers-reduced-motion`、`prefers-reduced-transparency`、`prefers-contrast`。
 
 ### 禁止
 
@@ -88,7 +94,8 @@
 
 - 路由是唯一真源：TanStack Router + hash history，路径 `#/{space}`，`space` 只接受 `lib/spaces.ts` 白名单。
 - 可深链接参数：`run`（某次研判）、`campaign`（历史档案）、`panel`（card/data/history）、`asof`、`mode`。刷新与分享必须回到同一视图。
-- Zustand 拆三份，禁止混放：`store/ui.ts`（主题、侧栏、引导）、`store/case.ts`（当前案件与决策卡）、`store/run.ts`（流式事件与对话，rAF 合帧写入）。
+- Zustand 拆三份，禁止混放：`store/ui.ts`（主题、侧栏、引导、过程抽屉开合）、`store/case.ts`（当前案件与决策卡）、`store/run.ts`（流式事件与对话，rAF 合帧写入）。
+- 本地持久化只存界面偏好：`cbr_theme`、`cbr_sidebar_collapsed`、`cbr_ai_dock_open`、`cbr_process_drawer_open`、面板宽度，以及按「面板 + 会话」记录的滚动位置（`lib/scrollMemory.ts`）。服务端数据不落这些键。
 - 服务端数据一律归 React Query，不在 store 里缓存。
 - API 统一走 `lib/api.ts`：非 2xx 抛 `ApiError`，默认 20s 超时，外部 signal 与超时任一触发即中断；SSE 用 `eventsource-parser`。
 
@@ -105,6 +112,8 @@
 
 - 视图一律同步加载：桌面端资源在本地，切换空间不允许出现「加载中」或骨架屏；首屏空闲时预取各视图首屏数据。
 - 禁用网页手势：正文外默认不可选中、不显示手型光标、禁用捏合缩放与链接拖拽；`main`、弹层、输入框与代码块仍可选中复制。
+- 光标策略（混合）：主操作按钮与链接 `pointer`，其余按钮、菜单、选项卡保持桌面箭头；不允许全站手型。
+- 面板：AI 侧舱与过程抽屉左缘可拖动改宽（带最小/最大钳制），拖动时关闭宽度过渡、悬停加粗边界并显示 `col-resize`；宽度与聊天滚动位置持久化到 `localStorage`。
 - Electron：`sandbox` + `contextIsolation` 常开、`nodeIntegration` 关闭、权限请求全拒、导航按 URL 源精确比对（防前缀绕过）、`window.open` 仅 https 外链交给系统浏览器、右键菜单只保留编辑能力。
 - 本地 API 只接受 `cbr-app://local` 与 localhost 来源，并拒绝 `Sec-Fetch-Site: cross-site`；上传文件名取 basename 并过滤字符，单文件上限 50MB，ZIP 单成员解压上限 256MB。
 - 依赖安全以 `pnpm audit --prod` 为准，必须 0 漏洞；未使用且存在公告的依赖直接删除（如旧版 `xlsx`）。

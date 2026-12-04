@@ -4,9 +4,9 @@ import {
   Button,
   EmptyState,
   Field,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
   RiskBadge,
   riskMeta,
   Spinner,
@@ -90,31 +90,17 @@ const EvidenceChip: React.FC<{
     return <span className="font-mono-code text-meta text-[var(--text-tertiary)]">[{shortId(id)}]</span>;
   }
   return (
-    <Popover>
-      <Tooltip
-        side="top"
-        content={
-          <div className="space-y-0.5">
-            <div className="font-medium">{item.title ?? item.tool ?? item.evidence_id}</div>
-            <div className="text-meta text-[var(--text-tertiary)]">
-              {item.tool ?? item.kind}
-              {typeof item.value === 'number' ? ` · ${item.value}${item.unit ?? ''}` : ''}
-            </div>
-            <div className="text-meta text-[var(--text-tertiary)]">点击展开就地摘要</div>
-          </div>
-        }
-      >
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label={`展开证据 ${item.evidence_id}`}
-            className="rounded-sm font-mono-code text-meta text-[var(--info-ink)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          >
-            [{shortId(item.evidence_id)}]
-          </button>
-        </PopoverTrigger>
-      </Tooltip>
-      <PopoverContent side="top" align="start">
+    <HoverCard openDelay={120} closeDelay={60}>
+      <HoverCardTrigger asChild>
+        <button
+          type="button"
+          aria-label={`展开证据 ${item.evidence_id}`}
+          className="rounded-sm font-mono-code text-meta text-[var(--info-ink)] underline-offset-2 transition-colors duration-[var(--dur-fast)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+        >
+          [{shortId(item.evidence_id)}]
+        </button>
+      </HoverCardTrigger>
+      <HoverCardContent side="top" align="start">
         <div className="line-clamp-2 text-dense font-medium text-pretty text-[var(--text-primary)]">
           {item.title ?? item.tool ?? item.evidence_id}
         </div>
@@ -140,8 +126,8 @@ const EvidenceChip: React.FC<{
         <Button variant="secondary" size="sm" className="mt-2 w-full" onClick={() => onInspect(item)}>
           打开来源与凭据
         </Button>
-      </PopoverContent>
-    </Popover>
+      </HoverCardContent>
+    </HoverCard>
   );
 };
 
@@ -151,25 +137,38 @@ const Disclosure: React.FC<{
   defaultOpen?: boolean;
   id?: string;
   children: React.ReactNode;
-}> = ({ title, meta, defaultOpen = false, id, children }) => (
-  <details
-    id={id}
-    open={defaultOpen}
-    className="group rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)]"
-  >
-    <summary className="flex cursor-default list-none items-center justify-between gap-2 px-2.5 py-2 [&::-webkit-details-marker]:hidden">
-      <span className="flex items-center gap-1.5 text-dense font-medium text-[var(--text-primary)]">
-        <ChevronDown
-          className="size-3.5 shrink-0 text-[var(--text-tertiary)] transition-transform group-open:rotate-180"
-          strokeWidth={1.8}
-        />
-        {title}
-      </span>
-      {meta ? <span className="shrink-0 text-meta text-[var(--text-tertiary)]">{meta}</span> : null}
-    </summary>
-    <div className="border-t border-[var(--border-subtle)] px-2.5 py-2">{children}</div>
-  </details>
-);
+}> = ({ title, meta, defaultOpen = false, id, children }) => {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div id={id} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)]">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--surface-inset)]"
+      >
+        <span className="flex items-center gap-1.5 text-dense font-medium text-[var(--text-primary)]">
+          <ChevronDown
+            className={`size-3.5 shrink-0 text-[var(--text-tertiary)] transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)] ${
+              open ? 'rotate-180' : ''
+            }`}
+            strokeWidth={1.8}
+          />
+          {title}
+        </span>
+        {meta ? <span className="shrink-0 text-meta text-[var(--text-tertiary)]">{meta}</span> : null}
+      </button>
+      <div
+        className="grid transition-[grid-template-rows] duration-[var(--dur-base)] ease-[var(--ease-out)]"
+        style={{ gridTemplateRows: open ? '1fr' : '0fr' }}
+      >
+        <div className="overflow-hidden">
+          <div className="border-t border-[var(--border-subtle)] px-2.5 py-2">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const SectionTitle: React.FC<{ title: string; meta?: React.ReactNode; id?: string }> = ({
   title,
