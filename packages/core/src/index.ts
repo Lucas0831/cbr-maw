@@ -7,6 +7,7 @@ export * from './collab/consolidate.js';
 export * from './collab/inbox.js';
 export * from './config/paths.js';
 export * from './evaluation/gates.js';
+export * from './evaluation/trajectory.js';
 export * from './experiments/runner.js';
 export * from './export/brief.js';
 export * from './harness/explore-agent.js';

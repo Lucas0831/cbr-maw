@@ -652,6 +652,7 @@ export interface RecallHit {
 ### Phase 2 / 3（未开始）
 
 - ✅ **评测硬门槛（Phase 3 核心）**：`evaluation/gates.ts` 对决策卡执行四项一票否决判定（PIT 泄漏 = 0、LLM 自产数值 = 0、claim 证据绑定率 = 100%、越权访问 = 0），纯函数零网络；`pnpm eval:gates` 扫描 traces 目录，任一卡不通过即退出码 1，可直接接入 CI 作为「新方法不退步」门禁；服务端 `/api/evaluation/gates` 同口径暴露。
+- ✅ **轨迹录制与离线确定性重放（§13.1）**：`evaluation/trajectory.ts` 按 `kind+稳定输入哈希+调用序号` 录制 LLM/工具/JEV 外部调用为 JSONL，离线 `TrajectoryReplayer` 零网络零费用重放；未命中显式 `ReplayMissError`，绝不伪造输出；录制/重放通道可无缝切换，支撑评测与消融复现。
 - ✅ **跨会话沉淀 `consolidate`**：与 `reflection` 拆名，把候选结论去重、冲突检测（并列保留）后经收件箱闸门进入待审提案，PIT 严格模式下直接跳过未来证据；`/api/consolidate` 接线，绝不直接写正式知识库。
 - ✅ **JEV 控制点库（§8.1 剩余决策点）**：`llm/control-points.ts` 提供探索停止判定、HITL 升级（L1/L2 静态强制、JEV 只升不降）、OSINT 相关性评分、动态 UI 模板路由；每个都返回 `decided/confidence`，不可用或低置信度走保守确定性默认分支，纯函数可离线重放与消融。
 - ✅ **Brainstorm 半透膜沙箱（§9.2）**：`collab/brainstorm.ts` 实现「读共享（按 PIT 过滤未来证据）· 写沙箱（强制 `hypothesis`，绝不自动晋升）」，硬性最大轮数/token 预算，晋升必须绑定证据并经收件箱人审；`/api/brainstorm/*` 接线。
