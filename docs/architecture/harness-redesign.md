@@ -653,4 +653,5 @@ export interface RecallHit {
 
 - ✅ **评测硬门槛（Phase 3 核心）**：`evaluation/gates.ts` 对决策卡执行四项一票否决判定（PIT 泄漏 = 0、LLM 自产数值 = 0、claim 证据绑定率 = 100%、越权访问 = 0），纯函数零网络；`pnpm eval:gates` 扫描 traces 目录，任一卡不通过即退出码 1，可直接接入 CI 作为「新方法不退步」门禁；服务端 `/api/evaluation/gates` 同口径暴露。
 - ✅ **跨会话沉淀 `consolidate`**：与 `reflection` 拆名，把候选结论去重、冲突检测（并列保留）后经收件箱闸门进入待审提案，PIT 严格模式下直接跳过未来证据；`/api/consolidate` 接线，绝不直接写正式知识库。
-- ⬜ JEV 接管全部 9 个控制点（当前 R2/R3 与收件箱预分拣）、多蜂群黑板、Brainstorm 群聊页、Chromium `persist:osint` 沙箱、GEPA 离线优化闭环。
+- ✅ **JEV 控制点库（§8.1 剩余决策点）**：`llm/control-points.ts` 提供探索停止判定、HITL 升级（L1/L2 静态强制、JEV 只升不降）、OSINT 相关性评分、动态 UI 模板路由；每个都返回 `decided/confidence`，不可用或低置信度走保守确定性默认分支，纯函数可离线重放与消融。
+- ⬜ 把控制点接入 ToolLoopAgent 运行时循环、多蜂群黑板、Brainstorm 群聊页、Chromium `persist:osint` 沙箱、GEPA 离线优化闭环。

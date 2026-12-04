@@ -15,6 +15,7 @@ export * from './harness/thread-store.js';
 export * from './ingest/file-drop.js';
 export * from './ingest/pipeline.js';
 export * from './knowledge/recall.js';
+export * from './llm/control-points.js';
 export * from './llm/decision-port.js';
 export * from './llm/dsml-middleware.js';
 export * from './llm/gateway.js';
