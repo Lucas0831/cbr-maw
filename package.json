@@ -19,6 +19,7 @@
     "check": "biome check .",
     "knip": "knip",
     "verify:contracts": "node tools/verify_contracts.mjs",
+    "smoke:gateway": "node tools/smoke_gateway_tools.mjs",
     "build:campaigns": "node tools/build_campaigns.mjs",
     "seed:workspace": "node tools/seed_workspace.mjs",
     "build:demo": "node tools/build_demo_db.mjs"

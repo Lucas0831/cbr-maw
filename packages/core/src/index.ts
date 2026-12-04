@@ -7,6 +7,8 @@ export * from './experiments/runner.js';
 export * from './export/brief.js';
 export * from './ingest/file-drop.js';
 export * from './ingest/pipeline.js';
+export * from './llm/dsml-middleware.js';
+export * from './llm/gateway.js';
 export * from './llm/jev.js';
 export * from './llm/slot-router.js';
 export * from './monitor/delta.js';
