@@ -64,7 +64,7 @@
 ### 4. Agent Harness v2：研究单元 · ACI · 双轨编排
 设计见 [harness-redesign.md](docs/architecture/harness-redesign.md)，评审修订见 [fix.md](docs/architecture/fix.md)。
 
-- **会话即研究单元**：会话携带 `scope / as_of / pit_strict / workspace / thread`，前端状态按 `session_id` 隔离；态势全局唯一只读，会话细化必须带 `derived_from`。
+- **会话即研究单元**：会话携带 `scope / as_of / pit_strict / workspace / thread`，前端状态按 `session_id` 隔离（`case` / `run` store 采用「活动切片 + 按会话键快照」，切换会话换入对应切片并持久化）；态势全局唯一只读，会话细化必须带 `derived_from`。
 - **ACI 工具协议**：10 类资源 URI（`series/ev/kb/mem/wiki/bb/ws/web/view/run`）+ **7 个常驻动词**（`find / read / fetch / note / cite / propose / ask_human`）+ `tool_search` 按需激活 9 个确定性工具。没有泛化 `compute` 包装层，领域工具保留原生 JSON Schema 约束。
 - **统一返回信封**：单条工具返回硬限 ≤ 1.5k tokens，超限结果落盘为 `ws://artifacts/<id>` 句柄；报错带 `hint` 与 `suggestions`（序列模糊匹配），模型可自纠错。
 - **双轨编排**：探索轨道用 Vercel AI SDK v7 `ToolLoopAgent`；论文 R0–R5 保持纯确定性引擎，写 `harness_fingerprint`。线程持久化用按 `thread_id` 分片的极薄 JSONL（同线程串行写、崩溃半行自愈、只存句柄）。

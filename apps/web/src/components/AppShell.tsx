@@ -31,12 +31,14 @@ import {
   fetchInitStatus,
   fetchInvestigations,
   fetchLibrarySources,
+  fetchResearchUnit,
   fetchSeriesCatalog,
   fetchSituationOverview,
 } from '../lib/api';
 import { useSetSpace } from '../lib/nav';
 import { isSpace, SPACE_GROUPS, SPACE_META, type SpaceId } from '../lib/spaces';
 import type { Search as SearchParams } from '../router';
+import { useAgentSessionStore } from '../store/agentSession';
 import { useCaseStore } from '../store/case';
 import { usePageContextStore } from '../store/pageContext';
 import { useRunStore } from '../store/run';
@@ -131,6 +133,27 @@ export const AppShell: React.FC = () => {
   } = useUiStore();
 
   const { asOf, setAsOf, setCurrentCard } = useCaseStore();
+
+  // 会话即研究单元：切换会话后从后端拉取该会话的研究时钟，灌回 as_of，
+  // 使态势/研判/检索都按会话自己的时点工作，而不是沿用上一个会话的时点。
+  const activeSessionId = useAgentSessionStore((s) => s.activeSessionId);
+  useEffect(() => {
+    if (!activeSessionId) return;
+    let cancelled = false;
+    void fetchResearchUnit(activeSessionId)
+      .then((unit) => {
+        if (cancelled) return;
+        if (unit.asOf && unit.asOf !== asOf) setAsOf(unit.asOf);
+      })
+      .catch(() => {
+        /* 研究单元暂不可用时保持当前时点，不阻断界面。 */
+      });
+    return () => {
+      cancelled = true;
+    };
+    // asOf 刻意不进依赖：只在会话切换时拉取一次，避免与时点自身写入形成回环。
+    // biome-ignore lint/correctness/useExhaustiveDependencies: 仅随会话切换触发
+  }, [activeSessionId]);
 
   // 没有登记上下文的页面（研究、诊断、设置）至少让侧舱知道「现在在哪」；
   // /ai 本身保留离开前一页的事实，供全屏工作台继续使用。

@@ -642,7 +642,8 @@ export interface RecallHit {
 - ✅ **本地待审收件箱 `ProposalInbox`**（本次新增，`collab/inbox.ts`）：提交即做 PIT 硬校验（`max_source_as_of > as_of` 拒绝）、JEV 预分拣（`approve_candidate/conflict_keep/reject/need_human`，低置信度→`need_human` 绝不自动晋升）、批量采纳/驳回/回滚 + JSONL 审计；ACI `propose` 已接线，服务端 `/api/inbox*` 提供管理入口。
 - ✅ **JEV 决策层接入 R3 冲突分类**（本次新增，`agents/conflict-classifier.ts`）：确定性规则优先，注入 `DecisionPort` 时由 JEV 精细化 `fact/directional/preference`，不可用回退确定性分类。
 - ✅ **每张 `DecisionCard` 写入 `harness_fingerprint`**，消融报告锁定首个成功样本的指纹（本次补齐 §13.3）。
-- ⬜ `utilityProcess` 迁出与 `MessagePort` 直连、前端会话态按 `session_id` 全量隔离、`useViewContext` 与统一 `Cmd+K` 命令表、OpenUI×A2UI `ref()` 数值拦截、论文 R0–R5 LangGraph `StateGraph`。
+- ✅ **前端会话态隔离（Phase 1A）**：`case` / `run` 两个 store 改为「活动切片 + 按会话键快照」，切换会话换入对应切片（研判卡、时点、对话、流式事件互不串台），`agentSession` 切换时同步 `bindSession`，并按会话从后端拉取研究时钟灌回 `as_of`；切片持久化到 localStorage，刷新后按会话恢复。
+- ⬜ `utilityProcess` 迁出与 `MessagePort` 直连、`useViewContext` 与统一 `Cmd+K` 命令表、OpenUI×A2UI `ref()` 数值拦截、论文 R0–R5 LangGraph `StateGraph`。
 
 ### Phase 2 / 3（未开始）
 
