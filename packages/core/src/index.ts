@@ -4,6 +4,7 @@ export * from './agents/orchestrator.js';
 export * from './collab/annotations.js';
 export * from './collab/inbox.js';
 export * from './config/paths.js';
+export * from './evaluation/gates.js';
 export * from './experiments/runner.js';
 export * from './export/brief.js';
 export * from './harness/explore-agent.js';

@@ -651,4 +651,5 @@ export interface RecallHit {
 
 ### Phase 2 / 3（未开始）
 
-- ⬜ JEV 接管全部 9 个控制点（当前仅 R3 与收件箱预分拣）、多蜂群黑板、Brainstorm 群聊页、Chromium `persist:osint` 沙箱、`consolidate` 流水线、GEPA 离线优化闭环。
+- ✅ **评测硬门槛（Phase 3 核心）**：`evaluation/gates.ts` 对决策卡执行四项一票否决判定（PIT 泄漏 = 0、LLM 自产数值 = 0、claim 证据绑定率 = 100%、越权访问 = 0），纯函数零网络；`pnpm eval:gates` 扫描 traces 目录，任一卡不通过即退出码 1，可直接接入 CI 作为「新方法不退步」门禁；服务端 `/api/evaluation/gates` 同口径暴露。
+- ⬜ JEV 接管全部 9 个控制点（当前 R2/R3 与收件箱预分拣）、多蜂群黑板、Brainstorm 群聊页、Chromium `persist:osint` 沙箱、`consolidate` 流水线、GEPA 离线优化闭环。

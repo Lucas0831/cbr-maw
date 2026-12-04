@@ -26,6 +26,7 @@ import {
   dispatchAlert,
   type ExperimentReport,
   ensureDataLayout,
+  evaluateCards,
   evaluateMoeExperts,
   exportDecisionBriefMarkdown,
   exportExperimentReport,
@@ -1520,6 +1521,39 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     return c.text(exportExperimentReport(rep, fmt), 200, {
       'Content-Type': 'text/plain; charset=utf-8',
     });
+  });
+
+  /**
+   * 评测硬门槛：对已落盘的决策卡执行四项一票否决判定（§13.2）。
+   * 默认扫描最近 50 张 trace；可用 ?run= 指定单张。
+   */
+  app.get('/api/evaluation/gates', async (c) => {
+    const tracesDir = path.join(dataHome, 'traces');
+    const cards: DecisionCard[] = [];
+    const single = c.req.query('run');
+    try {
+      if (single) {
+        const p = path.join(tracesDir, `${single}.json`);
+        if (fs.existsSync(p)) cards.push(JSON.parse(fs.readFileSync(p, 'utf8')) as DecisionCard);
+      } else if (fs.existsSync(tracesDir)) {
+        const files = fs
+          .readdirSync(tracesDir)
+          .filter((f) => f.startsWith('run_') && f.endsWith('.json'))
+          .sort()
+          .reverse()
+          .slice(0, 50);
+        for (const f of files) {
+          try {
+            cards.push(JSON.parse(fs.readFileSync(path.join(tracesDir, f), 'utf8')) as DecisionCard);
+          } catch {
+            /* 单张 trace 损坏不阻断整体评测。 */
+          }
+        }
+      }
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+    return c.json(evaluateCards(cards));
   });
 
   app.get('/api/settings', async (c) => {
