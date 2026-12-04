@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentMessage, AgentSession } from '@cbr-maw/contracts';
+import { AgentSessionSchema } from '@cbr-maw/contracts';
 
 /**
  * Agent 会话存储。
@@ -58,7 +59,8 @@ export class AgentStore {
     try {
       const raw = fs.readFileSync(this.indexFile, 'utf8');
       const parsed = JSON.parse(raw) as AgentSession[];
-      this.indexCache = Array.isArray(parsed) ? parsed : [];
+      // 旧索引可能只有 v1 的 7 个字段：按契约默认值补齐研究单元字段。
+      this.indexCache = Array.isArray(parsed) ? parsed.map((s) => AgentSessionSchema.parse(s)) : [];
     } catch {
       this.indexCache = [];
     }
@@ -91,14 +93,19 @@ export class AgentStore {
 
   create(title?: string): AgentSession {
     const ts = nowIso();
-    const session: AgentSession = {
-      id: sessionId(),
+    const id = sessionId();
+    // 研究单元字段由契约默认值统一填充，避免存储层重复实现默认口径。
+    const session = AgentSessionSchema.parse({
+      id,
       title: (title ?? '新会话').trim().slice(0, 60) || '新会话',
       pinned: false,
       created_at: ts,
       updated_at: ts,
       message_count: 0,
-    };
+      workspace_id: path.join(this.root, 'sessions', id, 'workspace'),
+      thread_id: id,
+      memory_namespace: `session:${id}`,
+    });
     this.writeIndex([session, ...this.readIndex()]);
     fs.writeFileSync(this.messageFile(session.id), '', 'utf8');
     return session;

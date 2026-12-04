@@ -27,7 +27,7 @@ use workspace::Workspace;
 /// 内核版本（随 Cargo.toml）。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// 支持的契约版本（`contracts/VERSION`）。
-pub const CONTRACT_VERSION: &str = "1.0.0";
+pub const CONTRACT_VERSION: &str = "2.0.0";
 
 /// 本内核实现的方法（`initialize.result.capabilities`）。
 pub const CAPABILITIES: [&str; 22] = [
@@ -861,7 +861,7 @@ mod tests {
         json!({
             "jsonrpc": "2.0", "id": id, "method": "initialize",
             "params": {
-                "contract_version": "1.0.0", "client_version": "0.1.0",
+                "contract_version": "2.0.0", "client_version": "0.1.0",
                 "workspace": "", "data_home": "/tmp", "resource_home": "/tmp"
             }
         })
@@ -892,7 +892,7 @@ mod tests {
         let mut kernel = Kernel::new();
         let response = run(&mut kernel, &init_request("1"));
         assert_eq!(response["result"]["sidecar"], "kernel");
-        assert_eq!(response["result"]["contract_version"], "1.0.0");
+        assert_eq!(response["result"]["contract_version"], "2.0.0");
         assert_eq!(response["result"]["schema_version"], workspace::SCHEMA_VERSION);
         let caps = response["result"]["capabilities"].as_array().unwrap();
         assert!(caps.iter().any(|c| c == "tools.invoke"));

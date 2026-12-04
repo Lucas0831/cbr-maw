@@ -27,12 +27,12 @@ sidecar.exe --workspace <path> --data-home <path> --resource-home <path> --log-l
 ```jsonc
 // → collector / kernel
 {"jsonrpc":"2.0","id":"1","method":"initialize","params":{
-  "contract_version":"1.0.0","client_version":"0.1.0",
+  "contract_version":"2.0.0","client_version":"0.1.0",
   "workspace":"<path>","data_home":"<path>","resource_home":"<path>",
   "capabilities":["sources.list","collect.run", "..."]}}
 // ←
 {"jsonrpc":"2.0","id":"1","result":{
-  "sidecar":"kernel","version":"0.1.0","contract_version":"1.0.0","schema_version":3,
+  "sidecar":"kernel","version":"0.1.0","contract_version":"2.0.0","schema_version":3,
   "capabilities":["db.query","tools.invoke", "..."]}}
 ```
 
