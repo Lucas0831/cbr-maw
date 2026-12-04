@@ -641,6 +641,7 @@ export interface RecallHit {
 - ✅ **统一召回 `knowledge.recall` 的 `info_permissions` 域过滤**（本次补齐，此前声明未使用）：序列按 `series_id` 域前缀、记忆/知识按回填 `domain` 过滤；`AciGate.allowedDomains` 供 `find` 复用。
 - ✅ **本地待审收件箱 `ProposalInbox`**（本次新增，`collab/inbox.ts`）：提交即做 PIT 硬校验（`max_source_as_of > as_of` 拒绝）、JEV 预分拣（`approve_candidate/conflict_keep/reject/need_human`，低置信度→`need_human` 绝不自动晋升）、批量采纳/驳回/回滚 + JSONL 审计；ACI `propose` 已接线，服务端 `/api/inbox*` 提供管理入口。
 - ✅ **JEV 决策层接入 R3 冲突分类**（本次新增，`agents/conflict-classifier.ts`）：确定性规则优先，注入 `DecisionPort` 时由 JEV 精细化 `fact/directional/preference`，不可用回退确定性分类。
+- ✅ **R2 语义核验统一走 DecisionPort**：`verifyClaims` 一次 `decide` 批量核验全部主张（降低串行延迟），缓存/trace/离线重放由决策层统一负责；不可用或低置信度统一 `undecided`，未配置决策层时回退 `JevJudgeClient`。
 - ✅ **每张 `DecisionCard` 写入 `harness_fingerprint`**，消融报告锁定首个成功样本的指纹（本次补齐 §13.3）。
 - ✅ **前端会话态隔离（Phase 1A）**：`case` / `run` 两个 store 改为「活动切片 + 按会话键快照」，切换会话换入对应切片（研判卡、时点、对话、流式事件互不串台），`agentSession` 切换时同步 `bindSession`，并按会话从后端拉取研究时钟灌回 `as_of`；切片持久化到 localStorage，刷新后按会话恢复。
 - ✅ **动态 UI 数值引用拦截（Phase 1B 协议层）**：A2UI 结构化数值字段（`MetricCard.value`）只接受 `ref("ev_xxx")`；`checkNumericRef` 区分 `streaming_pending`（流式未闭合，渲染骨架态）/ `literal_violation`（字面数字或未核验文本，降级灰标）；渲染器经 `makeEvidenceResolver` 从当前决策卡证据池解析确定性工具数值，非工具证据解析为 null 并降级「未核验」。

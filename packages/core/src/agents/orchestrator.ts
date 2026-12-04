@@ -18,6 +18,7 @@ import type {
   SubjectAction,
 } from '@cbr-maw/contracts';
 import type { DecisionPort } from '../llm/decision-port.js';
+import { verifyClaims } from '../llm/decision-port.js';
 import type { JevJudgeClient } from '../llm/jev.js';
 import type { SlotRouter } from '../llm/slot-router.js';
 import { loadRegistry, type PromptRegistry } from '../prompts/registry.js';
@@ -527,21 +528,51 @@ export class InvestigationOrchestrator {
     this.emit(onEvent, runId, 'R1', 'stage_start', '汇总证据池并执行 R2 双轨交叉核验');
     const allClaims = roleCards.flatMap((c) => c.claims);
     const semanticChecks: SemanticCheck[] = [];
-    for (const c of allClaims.slice(0, 20)) {
-      const evText = c.evidence_ids
-        .map((id) => evidencePool.get(id))
-        .filter(Boolean)
-        .map((e) => `${e!.tool ?? e!.title ?? ''}: ${e!.value ?? e!.excerpt ?? ''}`)
-        .join('; ');
-      const verdict = await this.deps.jev.verifyClaim(c.text, evText);
-      if (verdict.choice === 'refuted') c.status = 'conflicted';
-      semanticChecks.push({
-        claim_id: c.claim_id,
-        verdict: verdict.choice,
-        confidence: verdict.confidence,
-        rationale: verdict.rationale,
-        judge_available: verdict.judge_available,
-      });
+    const claimsToCheck = allClaims.slice(0, 20);
+    if (this.deps.decisionPort && claimsToCheck.length > 0) {
+      // R2 统一走 DecisionPort：一次 decide 批量核验，缓存/重放/消融共用一条路径。
+      const verdicts = await verifyClaims(
+        this.deps.decisionPort,
+        claimsToCheck.map((c) => ({
+          claimId: c.claim_id,
+          claimText: c.text,
+          evidenceText: c.evidence_ids
+            .map((id) => evidencePool.get(id))
+            .filter(Boolean)
+            .map((e) => `${e!.tool ?? e!.title ?? ''}: ${e!.value ?? e!.excerpt ?? ''}`)
+            .join('; '),
+        })),
+      );
+      const byId = new Map(verdicts.map((v) => [v.claim_id, v]));
+      for (const c of claimsToCheck) {
+        const v = byId.get(c.claim_id);
+        if (!v) continue;
+        if (v.choice === 'refuted') c.status = 'conflicted';
+        semanticChecks.push({
+          claim_id: c.claim_id,
+          verdict: v.choice,
+          confidence: v.confidence,
+          rationale: v.rationale,
+          judge_available: v.judge_available,
+        });
+      }
+    } else {
+      for (const c of claimsToCheck) {
+        const evText = c.evidence_ids
+          .map((id) => evidencePool.get(id))
+          .filter(Boolean)
+          .map((e) => `${e!.tool ?? e!.title ?? ''}: ${e!.value ?? e!.excerpt ?? ''}`)
+          .join('; ');
+        const verdict = await this.deps.jev.verifyClaim(c.text, evText);
+        if (verdict.choice === 'refuted') c.status = 'conflicted';
+        semanticChecks.push({
+          claim_id: c.claim_id,
+          verdict: verdict.choice,
+          confidence: verdict.confidence,
+          rationale: verdict.rationale,
+          judge_available: verdict.judge_available,
+        });
+      }
     }
     this.emit(onEvent, runId, 'R2', 'stage_end', `完成 ${semanticChecks.length} 条主张双轨交叉核验`);
 

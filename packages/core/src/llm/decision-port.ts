@@ -245,3 +245,83 @@ export function interpretChoice(
   }
   return { choice: answer.choice, confidence, undecided: false };
 }
+
+export interface ClaimVerdictInput {
+  claimId: string;
+  claimText: string;
+  evidenceText: string;
+}
+
+export interface ClaimVerdict {
+  claim_id: string;
+  choice: 'confirmed' | 'refuted' | 'uncertain' | 'undecided';
+  confidence: number | null;
+  judge_available: boolean;
+  rationale: string;
+}
+
+/**
+ * 批量主张语义核验（R2 统一走 DecisionPort）。
+ *
+ * 与逐个调用 JEV 相比：一次 `decide` 提交全部主张，显著降低串行延迟；
+ * 缓存与 trace 由 DecisionPort 统一负责，离线重放与消融可直接复用。
+ * 不可用 / 低置信度统一 `undecided`（绝不自动判 confirmed）。
+ */
+export async function verifyClaims(
+  port: DecisionPort | undefined,
+  claims: ClaimVerdictInput[],
+  threshold = 0.6,
+): Promise<ClaimVerdict[]> {
+  if (claims.length === 0) return [];
+  if (!port) {
+    return claims.map((c) => ({
+      claim_id: c.claimId,
+      choice: 'undecided',
+      confidence: null,
+      judge_available: false,
+      rationale: '决策层未配置（未使用模型判断，无置信度），需人工审核。',
+    }));
+  }
+
+  const questions: Record<string, DecisionQuestion> = {};
+  for (const c of claims) {
+    questions[c.claimId] = {
+      type: 'choice',
+      instructions: '判断该风险主张是否得到所附证据的严格支持。',
+      criteria: {
+        confirmed: '证据明确支持该主张',
+        refuted: '证据与该主张相矛盾',
+        uncertain: '证据不足以判定',
+      },
+    };
+  }
+
+  const state = JSON.stringify(
+    claims.map((c) => ({ id: c.claimId, claim: c.claimText, evidence: c.evidenceText })),
+  );
+  const res = await port.decide({ state, questions });
+
+  return claims.map((c) => {
+    const interpreted = interpretChoice(res.answers[c.claimId], threshold);
+    if (interpreted.undecided || !interpreted.choice) {
+      return {
+        claim_id: c.claimId,
+        choice: 'undecided',
+        confidence: interpreted.confidence,
+        judge_available: true,
+        rationale: `决策层未能给出高置信判断（model=${res.model}），需人工审核。`,
+      };
+    }
+    const choice =
+      interpreted.choice === 'confirmed' || interpreted.choice === 'refuted'
+        ? interpreted.choice
+        : 'uncertain';
+    return {
+      claim_id: c.claimId,
+      choice,
+      confidence: interpreted.confidence,
+      judge_available: true,
+      rationale: `决策层 (${res.model}) 判定为 ${choice}`,
+    };
+  });
+}
