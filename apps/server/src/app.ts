@@ -14,6 +14,7 @@ import {
   AciGate,
   AnnotationStore,
   assessCoverage,
+  BrainstormSandbox,
   buildCaseFile,
   computeHarnessFingerprint,
   computeHlrWeightUpdate,
@@ -192,6 +193,7 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   const threads = new ThreadStore(dataHome);
   const aciGate = new AciGate({ roles: rolesConfig.roles });
   const inbox = new ProposalInbox({ dataHome, port: decisionPort });
+  const brainstorm = new BrainstormSandbox({ inbox });
   const pipeline = new DataPipeline({ kernel, collector, dataHome, repoRoot });
   ensureDataLayout(dataHome);
 
@@ -926,6 +928,52 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       },
     );
     return c.json(result);
+  });
+
+  /** Brainstorm 群聊：读共享、写沙箱（§9.2）。 */
+  app.post('/api/brainstorm/threads', async (c) => {
+    const body = (await c.req.json()) as {
+      session_id?: string;
+      topic?: string;
+      max_turns?: number;
+      max_tokens?: number;
+    };
+    const session = body.session_id ? agentStore.get(body.session_id) : null;
+    if (!session) return c.json({ error: '缺少有效会话' }, 400);
+    const unit = resolveResearchUnit({ session, dataHome });
+    const thread = brainstorm.open({
+      topic: (body.topic ?? '头脑风暴').slice(0, 120),
+      scope: unit.scope,
+      as_of: unit.asOf,
+      pit_strict: unit.pitStrict,
+      max_turns: body.max_turns,
+      max_tokens: body.max_tokens,
+    });
+    return c.json({ thread });
+  });
+
+  app.post('/api/brainstorm/threads/:id/post', async (c) => {
+    const body = (await c.req.json()) as {
+      role?: string;
+      source_session?: string;
+      content?: string;
+      evidence_uris?: string[];
+    };
+    const res = brainstorm.post(c.req.param('id'), {
+      role: (body.role ?? 'proposer') as 'proposer' | 'challenger' | 'devils_advocate' | 'moderator',
+      source_session: body.source_session ?? 'unknown',
+      content: String(body.content ?? ''),
+      evidence_uris: Array.isArray(body.evidence_uris) ? body.evidence_uris : [],
+    });
+    return c.json(res, res.ok ? 200 : 400);
+  });
+
+  app.post('/api/brainstorm/threads/:id/promote', async (c) => {
+    const body = (await c.req.json()) as { message_id?: string; role?: string };
+    const res = brainstorm.promoteToProposal(c.req.param('id'), String(body.message_id ?? ''), {
+      role: body.role ?? 'single',
+    });
+    return c.json(res, res.ok ? 200 : 400);
   });
 
   /** 记忆检索：与资料库共用同一份 kernel 记忆，单独接口便于工作台按会话时点查询。 */
