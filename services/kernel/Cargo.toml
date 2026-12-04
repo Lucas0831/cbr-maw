@@ -14,13 +14,13 @@ serde = { version = "1", features = ["derive"] }
 # float_roundtrip：与 Python/旧版一致地解析高精度浮点（默认实现会丢末位，
 # 例如 38.050000000000004 → 38.05，直接破坏哈希与分位并列判定）。
 serde_json = { version = "1", features = ["float_roundtrip"] }
-sha2 = "0.10"
+sha2 = "0.11"
 chrono = { version = "0.4", features = ["serde"] }
 csv = "1"
-lancedb = { version = "0.41", default-features = false }
+lancedb = { version = "0.42", default-features = false }
 tokio = { version = "1", features = ["rt"] }
 futures = "0.3"
-lance-index = { version = "=14.0.2", features = ["tokenizer-jieba"] }
+lance-index = { version = "=15.0.0", features = ["tokenizer-jieba"] }
 fastembed = "7.8"
 
 # 门禁（clippy / test）统一走 dev profile：DuckDB 是 bundled C++，编译开销远大于

@@ -84,7 +84,11 @@ impl LocalEmbedder {
                 .ok_or_else(|| format!("模型清单缺少 {name} 的哈希"))?;
             let bytes =
                 std::fs::read(dir.join(name)).map_err(|e| format!("缺少模型文件 {name}：{e}"))?;
-            let actual = format!("{:x}", sha2::Sha256::digest(&bytes));
+            // sha2 0.11 的摘要类型不再实现 LowerHex，逐字节格式化。
+            let actual: String = sha2::Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
             if actual != expected {
                 return Err(format!(
                     "模型文件 {name} 校验失败（期望 {expected}，实际 {actual}）——请重跑预取脚本"
