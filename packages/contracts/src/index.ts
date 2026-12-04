@@ -145,7 +145,8 @@ export type ConflictRecord = z.infer<typeof ConflictRecordSchema>;
 
 export const SemanticCheckSchema = z.object({
   claim_id: z.string(),
-  verdict: z.enum(['confirmed', 'refuted', 'uncertain']),
+  // undecided = 裁判不可用或低置信度，交人工审核；绝不自动视为 confirmed。
+  verdict: z.enum(['confirmed', 'refuted', 'uncertain', 'undecided']),
   confidence: z.number().nullable(),
   rationale: z.string(),
   judge_available: z.boolean(),

@@ -25,6 +25,8 @@ describe('core domain', () => {
     const res = await jev.verifyClaim('市场压力抬升', 'ev_1: CFSI=1.2');
     expect(res.judge_available).toBe(false);
     expect(res.confidence).toBeNull();
+    // 治理红线：裁判不可用时证据非空也绝不判 confirmed，统一 undecided。
+    expect(res.choice).toBe('undecided');
   });
 
   it('aggregates ablation results from real decision cards', async () => {

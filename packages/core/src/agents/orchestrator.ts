@@ -46,6 +46,29 @@ export interface RunInvestigationInput {
 
 const ROLE_ORDER: Array<'regulator' | 'institution' | 'investor'> = ['regulator', 'institution', 'investor'];
 
+/**
+ * claim 级置信度确定性推导（harness-redesign §8.2 第 3 条）。
+ *
+ * 不再采信 LLM 自评的 `confidence`，改为由语义核验结论与工具证据绑定情况决定：
+ * - 工具证据 + 语义 confirmed：0.9
+ * - 工具证据 + 语义 uncertain：0.6
+ * - 工具证据 + 裁判 undecided/不可用：0.5（可展示，但需人工复核）
+ * - 无工具证据：0.35（FR-05 上限以下）
+ * - 语义 refuted：0.1
+ */
+function deriveClaimConfidence(input: {
+  verdict: 'confirmed' | 'refuted' | 'uncertain' | 'undecided' | undefined;
+  judgeAvailable: boolean;
+  toolBacked: boolean;
+}): number {
+  const { verdict, judgeAvailable, toolBacked } = input;
+  if (verdict === 'refuted') return 0.1;
+  if (!toolBacked) return 0.35;
+  if (verdict === 'confirmed' && judgeAvailable) return 0.9;
+  if (verdict === 'uncertain') return 0.6;
+  return 0.5;
+}
+
 const DEFAULT_ACTIONS: Record<'regulator' | 'institution' | 'investor', SubjectAction> = {
   regulator: 'Watch',
   institution: 'Hedge',
@@ -456,7 +479,8 @@ export class InvestigationOrchestrator {
           unit: finalUnit,
           direction: (rc.direction as Claim['direction']) ?? null,
           evidence_ids: validIds,
-          confidence: typeof rc.confidence === 'number' ? Math.min(1, Math.max(0, rc.confidence)) : 0.6,
+          // 置信度不由 LLM 自评：先占位，R2 结束后按「证据覆盖 + 语义核验」确定性推导。
+          confidence: 0,
           status: 'verified',
         });
       }
@@ -513,6 +537,21 @@ export class InvestigationOrchestrator {
       });
     }
     this.emit(onEvent, runId, 'R2', 'stage_end', `完成 ${semanticChecks.length} 条主张双轨交叉核验`);
+
+    // claim 级置信度同样不由 LLM 自评：由「语义核验结论 + 是否绑定工具证据」确定性推导。
+    const checkById = new Map(semanticChecks.map((s) => [s.claim_id, s]));
+    for (const card of roleCards) {
+      for (const claim of card.claims) {
+        const check = checkById.get(claim.claim_id);
+        claim.confidence = deriveClaimConfidence({
+          verdict: check?.verdict,
+          judgeAvailable: check?.judge_available ?? false,
+          toolBacked: claim.evidence_ids.some(
+            (id) => evidencePool.get(id)?.kind === 'tool' && typeof evidencePool.get(id)?.value === 'number',
+          ),
+        });
+      }
+    }
 
     // 5. R3 分歧识别 & R4 冲突仲裁（仅在 collaborative 模式下跨主体协调）
     this.emit(onEvent, runId, 'R3', 'stage_start', '识别跨主体事实/方向/偏好分歧');
@@ -599,7 +638,13 @@ export class InvestigationOrchestrator {
       limitations.push('FR-05 约束：缺少定量工具计算支撑，置信度已封顶 ≤ 0.45 且不产出高风险定级。');
     }
     if (!semanticChecks.some((s) => s.judge_available)) {
-      limitations.push('JEV 裁判未配置或不可达，语义核验已按规则门卫回退（无模型置信度）。');
+      limitations.push(
+        'JEV 裁判未配置或不可达：语义核验统一回退 undecided（需人工审核），不计入置信度加分。',
+      );
+    }
+    const undecidedCount = semanticChecks.filter((s) => s.verdict === 'undecided').length;
+    if (undecidedCount > 0) {
+      limitations.push(`${undecidedCount} 条主张的语义核验为 undecided，需人工复核后方可视为成立。`);
     }
     // 覆盖度不足时必须说清楚后果：参考级不产生正式告警、不进命中台账。
     if (coverage && coverage.tier !== 'official') {
