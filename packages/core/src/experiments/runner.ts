@@ -111,6 +111,8 @@ export async function runAblationExperiment(opts: RunAblationOptions): Promise<E
   const perArmLosses = new Map<AnalysisMode, number[]>();
   let anyReal = false;
   let lockedFingerprint: HarnessFingerprint | null = null;
+  // 指纹一致性：同一实验配置下所有决策卡必须共享同一指纹，否则实验不可复现。
+  const fingerprintSet = new Set<string>();
 
   for (const arm of config.arms) {
     const losses: number[] = [];
@@ -129,7 +131,10 @@ export async function runAblationExperiment(opts: RunAblationOptions): Promise<E
         runsOk++;
         anyReal = true;
         // 锁定首个决策卡的指纹：同一实验配置必须可跨时间复现。
-        if (!lockedFingerprint && card.harness_fingerprint) lockedFingerprint = card.harness_fingerprint;
+        if (card.harness_fingerprint) {
+          if (!lockedFingerprint) lockedFingerprint = card.harness_fingerprint;
+          fingerprintSet.add(JSON.stringify(card.harness_fingerprint));
+        }
         losses.push(card.loss.weighted_action_loss);
         penalties.push(card.loss.unresolved_conflict_penalty);
         costs.push(card.loss.coordination_cost);
@@ -199,6 +204,11 @@ export async function runAblationExperiment(opts: RunAblationOptions): Promise<E
         ? '样本量 < 5 的臂不给出 p 值（应为 null），不足以判定统计显著性。'
         : '配对 t 检验采用正态近似，样本量较小时结论应谨慎解读。',
       '本表区分「行动映射损失 L_action」与「旧 CBR 信号损失对照」；未达统计显著的结果按未观察到显著差异报告，不作性能夸大。',
+      fingerprintSet.size > 1
+        ? `警告：本次实验出现 ${fingerprintSet.size} 种 harness_fingerprint，配置在运行期间发生漂移，结果不可跨时间复现。`
+        : fingerprintSet.size === 1
+          ? '所有决策卡共享同一 harness_fingerprint，实验配置可跨时间复现。'
+          : '未记录 harness_fingerprint，无法验证可复现性。',
     ].join(' '),
   };
 }
