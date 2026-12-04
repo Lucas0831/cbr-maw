@@ -20,17 +20,54 @@ export interface LlmPreset {
 }
 
 export const LLM_PRESETS: LlmPreset[] = [
-  { id: 'deepseek', label: 'DeepSeek（默认推荐）', baseUrl: 'https://api.deepseek.com/v1', defaultModel: 'deepseek-chat' },
-  { id: 'openai', label: 'OpenAI 兼容接口', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini' },
-  { id: 'qwen', label: '通义千问 DashScope', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', defaultModel: 'qwen-plus' },
-  { id: 'glm', label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', defaultModel: 'glm-4-plus' },
-  { id: 'siliconflow', label: 'SiliconFlow', baseUrl: 'https://api.siliconflow.cn/v1', defaultModel: 'deepseek-ai/DeepSeek-V3' },
-  { id: 'custom', label: '自定义 OpenAI 兼容网关', baseUrl: 'http://127.0.0.1:11434/v1', defaultModel: 'qwen2.5:14b' },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek（默认推荐）',
+    baseUrl: 'https://api.deepseek.com/v1',
+    defaultModel: 'deepseek-chat',
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI 兼容接口',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o-mini',
+  },
+  {
+    id: 'qwen',
+    label: '通义千问 DashScope',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    defaultModel: 'qwen-plus',
+  },
+  {
+    id: 'glm',
+    label: '智谱 GLM',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    defaultModel: 'glm-4-plus',
+  },
+  {
+    id: 'siliconflow',
+    label: 'SiliconFlow',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    defaultModel: 'deepseek-ai/DeepSeek-V3',
+  },
+  {
+    id: 'custom',
+    label: '自定义 OpenAI 兼容网关',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    defaultModel: 'qwen2.5:14b',
+  },
 ];
 
 export class LlmFailure extends Error {
   constructor(
-    public readonly code: 'missingKey' | 'unauthorized' | 'timeout' | 'rateLimited' | 'invalidOutput' | 'truncated' | 'unavailable',
+    public readonly code:
+      | 'missingKey'
+      | 'unauthorized'
+      | 'timeout'
+      | 'rateLimited'
+      | 'invalidOutput'
+      | 'truncated'
+      | 'unavailable',
     message: string,
     public readonly retryable = false,
   ) {
@@ -64,11 +101,15 @@ export class SlotRouter {
   private async resolveModel(slot: ModelSlot) {
     const apiKey = (await this.secrets.get('DEEPSEEK_API_KEY')) ?? (await this.secrets.get('CBR_API_KEY'));
     if (!apiKey) {
-      throw new LlmFailure('missingKey', '未配置模型 API 密钥。请前往「设置」填入密钥后重试（零 Mock 模式不提供虚拟结论）。');
+      throw new LlmFailure(
+        'missingKey',
+        '未配置模型 API 密钥。请前往「设置」填入密钥后重试（零 Mock 模式不提供虚拟结论）。',
+      );
     }
     const override = !this.config.lockModels ? this.config.slotOverrides?.[slot] : undefined;
     const baseUrl = override?.baseUrl || process.env.DEEPSEEK_BASE_URL || this.config.baseUrl;
-    const normalizedBase = baseUrl.endsWith('/v1') || baseUrl.includes('/v4') ? baseUrl : `${baseUrl.replace(/\/$/, '')}/v1`;
+    const normalizedBase =
+      baseUrl.endsWith('/v1') || baseUrl.includes('/v4') ? baseUrl : `${baseUrl.replace(/\/$/, '')}/v1`;
     const modelId = override?.model || process.env.DEEPSEEK_MODEL || this.config.model;
 
     const provider = createOpenAICompatible({
@@ -96,12 +137,12 @@ export class SlotRouter {
     }
   }
 
-  async generateJson(params: {
-    slot: ModelSlot;
-    system: string;
-    user: string;
-    maxTokens?: number;
-  }): Promise<{ json: Record<string, unknown>; promptTokens: number; completionTokens: number; latencyMs: number }> {
+  async generateJson(params: { slot: ModelSlot; system: string; user: string; maxTokens?: number }): Promise<{
+    json: Record<string, unknown>;
+    promptTokens: number;
+    completionTokens: number;
+    latencyMs: number;
+  }> {
     const started = Date.now();
     const { model } = await this.resolveModel(params.slot);
     try {

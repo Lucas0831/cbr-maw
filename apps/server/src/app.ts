@@ -1,52 +1,52 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { Hono } from 'hono';
-import { cors } from 'hono/cors';
-import { streamSSE } from 'hono/streaming';
 import {
   AblationFlagsSchema,
-  CONTRACT_VERSION,
   type AgentCitation,
   type AgentMessage,
   type AgentToolTrace,
   type CampaignMeta,
+  CONTRACT_VERSION,
   type DecisionCard,
   type InitStatus,
 } from '@cbr-maw/contracts';
-import { PiHarness } from './agent/pi-harness.js';
-import { AgentStore, newMessageId } from './agent/store.js';
 import {
   AnnotationStore,
-  DataPipeline,
   assessCoverage,
+  buildCaseFile,
+  computeHlrWeightUpdate,
+  computeLedgerStats,
+  computeMediaToneSeries,
+  DataPipeline,
   DEFAULT_NOTIFY_CONFIG,
   dispatchAlert,
-  FileSecretStore,
-  MonitorService,
-  buildCaseFile,
-  computeLedgerStats,
+  type ExperimentReport,
   ensureDataLayout,
-  readJsonState,
-  writeJsonState,
-  type NotifyConfig,
-  InvestigationOrchestrator,
-  JevJudgeClient,
-  ScholarChatAgent,
-  SidecarSupervisor,
-  SlotRouter,
-  computeHlrWeightUpdate,
-  computeMediaToneSeries,
   evaluateMoeExperts,
   exportDecisionBriefMarkdown,
   exportExperimentReport,
+  FileSecretStore,
   handleDroppedFile,
+  InvestigationOrchestrator,
+  JevJudgeClient,
+  MonitorService,
   maskSecret,
+  type NotifyConfig,
   parseOfflineFeaturePack,
+  readJsonState,
   runAblationExperiment,
-  semanticize8Dimensions,
-  type ExperimentReport,
+  ScholarChatAgent,
   type SecretStore,
+  SidecarSupervisor,
+  SlotRouter,
+  semanticize8Dimensions,
+  writeJsonState,
 } from '@cbr-maw/core';
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { streamSSE } from 'hono/streaming';
+import { PiHarness } from './agent/pi-harness.js';
+import { AgentStore, newMessageId } from './agent/store.js';
 
 /**
  * 允许访问本地 API 的来源：Electron 内置协议，或任意本机 dev 端口。
@@ -68,7 +68,10 @@ const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 /** 上传文件名只保留基名与安全字符，避免 `../` 把文件写到收件箱之外。 */
 function safeUploadName(raw: string): string {
-  const base = path.basename(raw).replace(/[^\w.\-()\u4e00-\u9fa5 ]+/g, '_').trim();
+  const base = path
+    .basename(raw)
+    .replace(/[^\w.\-()\u4e00-\u9fa5 ]+/g, '_')
+    .trim();
   return base.slice(0, 120) || 'upload';
 }
 
@@ -113,7 +116,16 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   const collector = new SidecarSupervisor({
     name: 'collector',
     binaryPath: collectorBin,
-    args: ['--workspace', workspaceDir, '--data-home', dataHome, '--resource-home', repoRoot, '--repo-root', repoRoot],
+    args: [
+      '--workspace',
+      workspaceDir,
+      '--data-home',
+      dataHome,
+      '--resource-home',
+      repoRoot,
+      '--repo-root',
+      repoRoot,
+    ],
     workspace: workspaceDir,
     dataHome,
     resourceHome: repoRoot,
@@ -253,13 +265,14 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
           desktopNotifier?.(msg);
         },
       });
-      if (result.skippedReason) monitorEvents.push({
-        title: '未发送通知',
-        body: result.skippedReason,
-        runId: payload.runId,
-        level: payload.level,
-        ts: new Date().toISOString(),
-      });
+      if (result.skippedReason)
+        monitorEvents.push({
+          title: '未发送通知',
+          body: result.skippedReason,
+          runId: payload.runId,
+          level: payload.level,
+          ts: new Date().toISOString(),
+        });
       for (const e of result.errors) {
         monitorEvents.push({
           title: '通知发送失败',
@@ -334,12 +347,25 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
             timeout_s: stewardConfig.probeTimeoutS,
           });
           stewardLastResults.push({ source_id: id, ok: true, latency_ms: Date.now() - t0, result: res });
-          stewardAudit({ ts: new Date().toISOString(), trigger, source_id: id, ok: true, latency_ms: Date.now() - t0 });
+          stewardAudit({
+            ts: new Date().toISOString(),
+            trigger,
+            source_id: id,
+            ok: true,
+            latency_ms: Date.now() - t0,
+          });
           collectable.push(id);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           stewardLastResults.push({ source_id: id, ok: false, latency_ms: Date.now() - t0, error: message });
-          stewardAudit({ ts: new Date().toISOString(), trigger, source_id: id, ok: false, latency_ms: Date.now() - t0, error: message });
+          stewardAudit({
+            ts: new Date().toISOString(),
+            trigger,
+            source_id: id,
+            ok: false,
+            latency_ms: Date.now() - t0,
+            error: message,
+          });
         }
         // 限速：来源之间留出间隔，避免同时打满外部站点。
         await new Promise((resolve) => setTimeout(resolve, 250));
@@ -451,7 +477,12 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   });
 
   app.post('/api/init/verify-key', async (c) => {
-    const body = (await c.req.json()) as { apiKey?: string; provider?: string; baseUrl?: string; model?: string };
+    const body = (await c.req.json()) as {
+      apiKey?: string;
+      provider?: string;
+      baseUrl?: string;
+      model?: string;
+    };
     if (body.provider || body.baseUrl || body.model) {
       router.updateConfig({
         provider: body.provider ?? router.getConfig().provider,
@@ -520,7 +551,12 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   app.get('/api/investigations', (c) => {
     const dir = path.join(dataHome, 'traces');
     if (!fs.existsSync(dir)) return c.json([]);
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort().reverse().slice(0, 30);
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.json'))
+      .sort()
+      .reverse()
+      .slice(0, 30);
     const list = files.map((f) => {
       const card = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as DecisionCard;
       return {
@@ -648,7 +684,11 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       const stats = await kernel.request('memory.stats', {});
       return c.json({ res, stats });
     } catch (err) {
-      return c.json({ res: { hits: [] }, stats: {}, error: err instanceof Error ? err.message : String(err) });
+      return c.json({
+        res: { hits: [] },
+        stats: {},
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   });
 
@@ -780,10 +820,7 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
 
     const title = body.pageContext?.title?.trim() || '';
     const facts = (body.pageContext?.facts ?? [])
-      .filter(
-        (fact) =>
-          fact?.label && fact?.value && fact.value !== '—' && fact.label !== '时点',
-      )
+      .filter((fact) => fact?.label && fact?.value && fact.value !== '—' && fact.label !== '时点')
       .slice(0, 6) as Array<{ label: string; value: string }>;
     const card = body.contextCard ?? null;
     const asOf = body.asOf ?? new Date().toISOString();
@@ -913,88 +950,87 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       const piReady = await piHarness.ensureReady();
 
       if (!piReady) {
-      // 1) 记忆召回：强 PIT（available_at <= as_of），失败时如实降级。
-      const memStarted = Date.now();
-      try {
-        const mem = await kernel.request<{ hits?: Array<Record<string, unknown>> }>(
-          'memory.search',
-          { query: question, as_of: asOf, top_k: 6 },
-          20_000,
-        );
-        const hits = Array.isArray(mem?.hits) ? mem.hits : [];
-        recallHits = hits.length;
-        for (const hit of hits.slice(0, 6)) {
-          const text = String(hit.text ?? '').trim();
-          citations.push({
-            id: String(hit.id ?? `mem_${citations.length}`),
-            kind: 'memory',
-            title: String(hit.subject ?? hit.kind ?? '记忆条目').slice(0, 60),
-            excerpt: text.slice(0, 220) || undefined,
-            source: `memory/${String(hit.store ?? 'mi')}`,
-            score: typeof hit.score === 'number' ? hit.score : null,
-            available_at: typeof hit.available_at === 'string' ? hit.available_at : undefined,
+        // 1) 记忆召回：强 PIT（available_at <= as_of），失败时如实降级。
+        const memStarted = Date.now();
+        try {
+          const mem = await kernel.request<{ hits?: Array<Record<string, unknown>> }>(
+            'memory.search',
+            { query: question, as_of: asOf, top_k: 6 },
+            20_000,
+          );
+          const hits = Array.isArray(mem?.hits) ? mem.hits : [];
+          recallHits = hits.length;
+          for (const hit of hits.slice(0, 6)) {
+            const text = String(hit.text ?? '').trim();
+            citations.push({
+              id: String(hit.id ?? `mem_${citations.length}`),
+              kind: 'memory',
+              title: String(hit.subject ?? hit.kind ?? '记忆条目').slice(0, 60),
+              excerpt: text.slice(0, 220) || undefined,
+              source: `memory/${String(hit.store ?? 'mi')}`,
+              score: typeof hit.score === 'number' ? hit.score : null,
+              available_at: typeof hit.available_at === 'string' ? hit.available_at : undefined,
+            });
+          }
+          await emitTool({
+            id: `t_${++toolSeq}`,
+            name: 'memory.search',
+            label: '记忆召回',
+            status: 'ok',
+            latency_ms: Date.now() - memStarted,
+            summary: hits.length ? `命中 ${hits.length} 条时点前记忆` : '无历史记忆命中',
+            detail: { top_k: 6, as_of: asOf },
+          });
+        } catch (err) {
+          await emitTool({
+            id: `t_${++toolSeq}`,
+            name: 'memory.search',
+            label: '记忆召回',
+            status: 'error',
+            latency_ms: Date.now() - memStarted,
+            summary: err instanceof Error ? err.message : '记忆检索失败',
           });
         }
-        await emitTool({
-          id: `t_${++toolSeq}`,
-          name: 'memory.search',
-          label: '记忆召回',
-          status: 'ok',
-          latency_ms: Date.now() - memStarted,
-          summary: hits.length ? `命中 ${hits.length} 条时点前记忆` : '无历史记忆命中',
-          detail: { top_k: 6, as_of: asOf },
-        });
-      } catch (err) {
-        await emitTool({
-          id: `t_${++toolSeq}`,
-          name: 'memory.search',
-          label: '记忆召回',
-          status: 'error',
-          latency_ms: Date.now() - memStarted,
-          summary: err instanceof Error ? err.message : '记忆检索失败',
-        });
-      }
 
-      // 2) 知识库检索：索引未建时是 E_DATA_MISSING，属预期降级。
-      const kbStarted = Date.now();
-      try {
-        const kb = await kernel.request<{ hits?: Array<Record<string, unknown>> }>(
-          'kb.search',
-          { query: question, top_k: 5 },
-          20_000,
-        );
-        const hits = Array.isArray(kb?.hits) ? kb.hits : [];
-        for (const hit of hits.slice(0, 5)) {
-          const text = String(hit.text ?? '').trim();
-          citations.push({
-            id: String(hit.chunk_id ?? `kb_${citations.length}`),
-            kind: 'kb',
-            title: String(hit.document_id ?? '知识库片段').slice(0, 60),
-            excerpt: text.slice(0, 220) || undefined,
-            source: String(hit.source_id ?? 'kb'),
-            score: typeof hit.score === 'number' ? hit.score : null,
-            available_at: typeof hit.published_at === 'string' ? hit.published_at : undefined,
+        // 2) 知识库检索：索引未建时是 E_DATA_MISSING，属预期降级。
+        const kbStarted = Date.now();
+        try {
+          const kb = await kernel.request<{ hits?: Array<Record<string, unknown>> }>(
+            'kb.search',
+            { query: question, top_k: 5 },
+            20_000,
+          );
+          const hits = Array.isArray(kb?.hits) ? kb.hits : [];
+          for (const hit of hits.slice(0, 5)) {
+            const text = String(hit.text ?? '').trim();
+            citations.push({
+              id: String(hit.chunk_id ?? `kb_${citations.length}`),
+              kind: 'kb',
+              title: String(hit.document_id ?? '知识库片段').slice(0, 60),
+              excerpt: text.slice(0, 220) || undefined,
+              source: String(hit.source_id ?? 'kb'),
+              score: typeof hit.score === 'number' ? hit.score : null,
+              available_at: typeof hit.published_at === 'string' ? hit.published_at : undefined,
+            });
+          }
+          await emitTool({
+            id: `t_${++toolSeq}`,
+            name: 'kb.search',
+            label: '知识库检索',
+            status: hits.length ? 'ok' : 'skipped',
+            latency_ms: Date.now() - kbStarted,
+            summary: hits.length ? `命中 ${hits.length} 个文档片段` : '知识库为空或未建索引',
+          });
+        } catch (err) {
+          await emitTool({
+            id: `t_${++toolSeq}`,
+            name: 'kb.search',
+            label: '知识库检索',
+            status: 'error',
+            latency_ms: Date.now() - kbStarted,
+            summary: err instanceof Error ? err.message : '知识库检索失败',
           });
         }
-        await emitTool({
-          id: `t_${++toolSeq}`,
-          name: 'kb.search',
-          label: '知识库检索',
-          status: hits.length ? 'ok' : 'skipped',
-          latency_ms: Date.now() - kbStarted,
-          summary: hits.length ? `命中 ${hits.length} 个文档片段` : '知识库为空或未建索引',
-        });
-      } catch (err) {
-        await emitTool({
-          id: `t_${++toolSeq}`,
-          name: 'kb.search',
-          label: '知识库检索',
-          status: 'error',
-          latency_ms: Date.now() - kbStarted,
-          summary: err instanceof Error ? err.message : '知识库检索失败',
-        });
-      }
-
       }
 
       const pageFacts = (body.pageContext?.facts ?? [])
@@ -1015,7 +1051,12 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
         .slice(0, 6000);
 
       const contextNote =
-        [pageNote, body.contextCard ? `run_${body.contextCard.run_id.slice(-8)} · ${body.contextCard.as_of.slice(0, 10)}` : '']
+        [
+          pageNote,
+          body.contextCard
+            ? `run_${body.contextCard.run_id.slice(-8)} · ${body.contextCard.as_of.slice(0, 10)}`
+            : '',
+        ]
           .filter(Boolean)
           .join('；') || `时点 ${asOf.slice(0, 10)}`;
 
@@ -1066,7 +1107,10 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
             latency_ms: assistant.usage?.latency_ms,
             detail: { runtime: 'pi', tokens: result.tokens, citations: result.citations.length },
           });
-          await stream.writeSSE({ event: 'done', data: JSON.stringify({ message: assistant, session: updated }) });
+          await stream.writeSSE({
+            event: 'done',
+            data: JSON.stringify({ message: assistant, session: updated }),
+          });
         };
 
         const piContextSummary = body.contextCard
@@ -1172,7 +1216,10 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
           latency_ms: assistant.usage?.latency_ms,
           detail: { tokens: totalTokens, citations: citations.length },
         });
-        await stream.writeSSE({ event: 'done', data: JSON.stringify({ message: assistant, session: updated }) });
+        await stream.writeSSE({
+          event: 'done',
+          data: JSON.stringify({ message: assistant, session: updated }),
+        });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         agentStore.appendEvent({
@@ -1328,7 +1375,11 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       const health = await collector.request('sources.health', {});
       return c.json({ list, health });
     } catch (err) {
-      return c.json({ list: { sources: [] }, health: { entries: [] }, error: err instanceof Error ? err.message : String(err) });
+      return c.json({
+        list: { sources: [] },
+        health: { entries: [] },
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   });
 
@@ -1345,7 +1396,11 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       const stats = await kernel.request('memory.stats', {});
       return c.json({ res, stats });
     } catch (err) {
-      return c.json({ res: { hits: [] }, stats: {}, error: err instanceof Error ? err.message : String(err) });
+      return c.json({
+        res: { hits: [] },
+        stats: {},
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   });
 
@@ -1353,12 +1408,21 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   const a2uiIdempotency = new Set<string>();
 
   app.post('/api/a2ui/action', async (c) => {
-    const body = (await c.req.json()) as { action_id: string; idempotency_key: string; payload?: Record<string, unknown> };
+    const body = (await c.req.json()) as {
+      action_id: string;
+      idempotency_key: string;
+      payload?: Record<string, unknown>;
+    };
     if (a2uiIdempotency.has(body.idempotency_key)) {
       return c.json({ ok: true, deduplicated: true, action_id: body.action_id });
     }
     a2uiIdempotency.add(body.idempotency_key);
-    return c.json({ ok: true, deduplicated: false, action_id: body.action_id, executed_at: new Date().toISOString() });
+    return c.json({
+      ok: true,
+      deduplicated: false,
+      action_id: body.action_id,
+      executed_at: new Date().toISOString(),
+    });
   });
 
   app.post('/api/experiments/run', async (c) => {
@@ -1454,7 +1518,10 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       for (const line of fs.readFileSync(docsPath, 'utf8').split('\n')) {
         if (!line.trim()) continue;
         const d = JSON.parse(line) as { publish_time?: string; title?: string; body?: string };
-        docs.push({ date: String(d.publish_time ?? '').slice(0, 10), text: `${d.title ?? ''} ${d.body ?? ''}` });
+        docs.push({
+          date: String(d.publish_time ?? '').slice(0, 10),
+          text: `${d.title ?? ''} ${d.body ?? ''}`,
+        });
       }
     }
     return c.json(computeMediaToneSeries(docs, agg));
@@ -1487,7 +1554,12 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   });
 
   app.post('/api/research/reflection/run', async (c) => {
-    const body = (await c.req.json()) as { caseId?: string; oldWeight?: number; predictedProb?: number; realizedHighStress?: boolean };
+    const body = (await c.req.json()) as {
+      caseId?: string;
+      oldWeight?: number;
+      predictedProb?: number;
+      realizedHighStress?: boolean;
+    };
     const update = computeHlrWeightUpdate({
       caseId: body.caseId ?? 'case_2020_covid',
       oldWeight: body.oldWeight ?? 1.0,
@@ -1498,7 +1570,11 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   });
 
   app.post('/api/multimodal/import', async (c) => {
-    const body = (await c.req.json()) as { rawJson: string; modality: 'audio' | 'image' | 'video'; asOf?: string };
+    const body = (await c.req.json()) as {
+      rawJson: string;
+      modality: 'audio' | 'image' | 'video';
+      asOf?: string;
+    };
     const pack = parseOfflineFeaturePack(body.rawJson, body.modality, body.asOf ?? new Date().toISOString());
     return c.json(pack);
   });
@@ -1577,7 +1653,10 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
           }
           await kernel.switchWorkspace(demoDb);
           demoActive = true;
-          const info = await kernel.request<{ series_count?: number; obs_count?: number }>('workspace.info', {});
+          const info = await kernel.request<{ series_count?: number; obs_count?: number }>(
+            'workspace.info',
+            {},
+          );
           return c.json({ ok: true, active: true, bundled: true, ...info });
         }
         if (!fs.existsSync(seedPath)) {
@@ -1639,7 +1718,10 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     return c.json({
       ...snap,
       config: monitor.getConfig(),
-      ledger: { entries: monitor.getLedger().slice(-50).reverse(), stats: computeLedgerStats(monitor.getLedger()) },
+      ledger: {
+        entries: monitor.getLedger().slice(-50).reverse(),
+        stats: computeLedgerStats(monitor.getLedger()),
+      },
       events: monitorEvents.slice(-20).reverse(),
       dataHome,
     });
@@ -1759,7 +1841,11 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       const asOf = camp.as_of;
       let baseline: { level: string; cfsi: number } | null = null;
       try {
-        const res = await kernel.request<{ level?: string; cfsi?: number }>('cfsi.compute', { as_of: asOf }, 30000);
+        const res = await kernel.request<{ level?: string; cfsi?: number }>(
+          'cfsi.compute',
+          { as_of: asOf },
+          30000,
+        );
         if (res?.level) baseline = { level: res.level, cfsi: Number(res.cfsi ?? 0) };
       } catch {
         baseline = null;
@@ -1769,8 +1855,17 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
         continue;
       }
 
-      const horizons: Array<{ h: number; dayOffset: number; level: string | null; reachedHigh: boolean | null }> = [];
-      for (const [h, offset] of [[5, 7], [10, 14], [20, 28]] as const) {
+      const horizons: Array<{
+        h: number;
+        dayOffset: number;
+        level: string | null;
+        reachedHigh: boolean | null;
+      }> = [];
+      for (const [h, offset] of [
+        [5, 7],
+        [10, 14],
+        [20, 28],
+      ] as const) {
         try {
           const res = await kernel.request<{ level?: string }>(
             'cfsi.compute',
@@ -1896,7 +1991,10 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
           });
           persisted.push({ series_id: item.series_id, db_rows: out.rows });
         } catch (err) {
-          failures.push({ series_id: item.series_id, reason: err instanceof Error ? err.message : String(err) });
+          failures.push({
+            series_id: item.series_id,
+            reason: err instanceof Error ? err.message : String(err),
+          });
         }
       }
       uploadCache.delete(body.upload_id);
@@ -1960,7 +2058,11 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
         reviews: await annotations.listReviews(runId),
       });
     } catch (err) {
-      return c.json({ annotations: [], reviews: [], error: err instanceof Error ? err.message : String(err) });
+      return c.json({
+        annotations: [],
+        reviews: [],
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   });
 
@@ -2093,7 +2195,11 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
 
   app.post('/api/steward/run', async (c) => {
     const res = await runStewardOnce('manual');
-    return c.json({ ok: true, ...res, state: { last_run_at: stewardLastRunAt, last_results: stewardLastResults } });
+    return c.json({
+      ok: true,
+      ...res,
+      state: { last_run_at: stewardLastRunAt, last_results: stewardLastResults },
+    });
   });
 
   app.get('/api/diagnostics', (c) => {

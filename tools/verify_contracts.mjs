@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = '/home/xrak/Desktop/Shared/recently/CBR-MAW';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const toolsJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'contracts/tools/tools.json'), 'utf8'));
 const expectedTools = toolsJson.tools.map((t) => t.tool).sort();
 

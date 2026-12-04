@@ -1,10 +1,10 @@
+import type { CatalogComponentType } from '@cbr-maw/a2ui-catalog';
+import { validateCatalogComponent } from '@cbr-maw/a2ui-catalog';
+import type { A2uiMessage } from '@cbr-maw/contracts';
+import { Alert, Badge, Button, Divider, Metric, riskMeta, Surface } from '@cbr-maw/design-system';
+import { AlertTriangle, ArrowRight, CheckCircle2, ShieldAlert } from 'lucide-react';
 import React from 'react';
 import { create } from 'zustand';
-import type { A2uiMessage } from '@cbr-maw/contracts';
-import { validateCatalogComponent } from '@cbr-maw/a2ui-catalog';
-import { AlertTriangle, ArrowRight, CheckCircle2, ShieldAlert } from 'lucide-react';
-import type { CatalogComponentType } from '@cbr-maw/a2ui-catalog';
-import { Alert, Badge, Button, Divider, Metric, Surface, riskMeta } from '@cbr-maw/design-system';
 
 /**
  * `renderNode` 实际实现渲染分支的组件集合。
@@ -167,7 +167,14 @@ export const A2uiSurfaceRenderer: React.FC<{
       case 'Divider':
         return <Divider key={node.id} />;
       case 'MetricCard':
-        return <Metric key={node.id} label={str(p.label)} value={str(p.value)} subtext={p.subtext ? str(p.subtext) : undefined} />;
+        return (
+          <Metric
+            key={node.id}
+            label={str(p.label)}
+            value={str(p.value)}
+            subtext={p.subtext ? str(p.subtext) : undefined}
+          />
+        );
       case 'TransmissionChain': {
         const nodes = Array.isArray(p.nodes) ? (p.nodes as string[]) : [];
         return (

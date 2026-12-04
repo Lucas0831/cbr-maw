@@ -893,7 +893,7 @@ mod tests {
         let response = run(&mut kernel, &init_request("1"));
         assert_eq!(response["result"]["sidecar"], "kernel");
         assert_eq!(response["result"]["contract_version"], "1.0.0");
-        assert_eq!(response["result"]["schema_version"], 3);
+        assert_eq!(response["result"]["schema_version"], workspace::SCHEMA_VERSION);
         let caps = response["result"]["capabilities"].as_array().unwrap();
         assert!(caps.iter().any(|c| c == "tools.invoke"));
         assert!(caps.iter().any(|c| c == "cfsi.compute"));

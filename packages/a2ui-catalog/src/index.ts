@@ -63,12 +63,18 @@ export function validateCatalogComponent(
   props: Record<string, unknown>,
 ): { ok: true; type: CatalogComponentType } | { ok: false; reason: string } {
   if (!ALLOWED_CATALOG_COMPONENTS.includes(component as CatalogComponentType)) {
-    return { ok: false, reason: `组件 "${component}" 未在 A2UI 白名单目录中登记，已按 fail-closed 策略拒收。` };
+    return {
+      ok: false,
+      reason: `组件 "${component}" 未在 A2UI 白名单目录中登记，已按 fail-closed 策略拒收。`,
+    };
   }
   const schema = CatalogSchemas[component as CatalogComponentType];
   const parsed = schema.safeParse(props);
   if (!parsed.success) {
-    return { ok: false, reason: `组件 "${component}" 属性校验失败：${parsed.error.issues[0]?.message ?? '格式错误'}` };
+    return {
+      ok: false,
+      reason: `组件 "${component}" 属性校验失败：${parsed.error.issues[0]?.message ?? '格式错误'}`,
+    };
   }
   return { ok: true, type: component as CatalogComponentType };
 }

@@ -46,14 +46,24 @@ export interface CoverageAssessment {
  */
 export const DIMENSION_SERIES: Record<CfsiDimension, { series: string[]; label: string }> = {
   equity: { series: ['market.cn_equity.csi300', 'market.cn_equity.csi500'], label: '股票市场压力' },
-  bond: { series: ['market.cn_bond.cgb_10y', 'market.cn_bond.cgb_2y', 'market.cn_bond.repo_7d'], label: '债券与资金面压力' },
+  bond: {
+    series: ['market.cn_bond.cgb_10y', 'market.cn_bond.cgb_2y', 'market.cn_bond.repo_7d'],
+    label: '债券与资金面压力',
+  },
   crossborder: {
-    series: ['crossborder.flows.northbound_net', 'crossborder.flows.southbound_net', 'crossborder.flows.ah_premium'],
+    series: [
+      'crossborder.flows.northbound_net',
+      'crossborder.flows.southbound_net',
+      'crossborder.flows.ah_premium',
+    ],
     label: '跨境资金压力',
   },
   credit: { series: ['rates.credit.aa_spread'], label: '信用风险溢价' },
   fx: { series: ['market.fx.usdcny', 'market.fx.usdcnh'], label: '人民币汇率压力' },
-  global: { series: ['market.global.vix', 'market.global.sp500', 'market.global.us10y'], label: '全球风险传导' },
+  global: {
+    series: ['market.global.vix', 'market.global.sp500', 'market.global.us10y'],
+    label: '全球风险传导',
+  },
 };
 
 export function assessCoverage(input: CoverageInput): CoverageAssessment {
@@ -184,7 +194,10 @@ export function factorsFromCard(card: {
   const semanticPass =
     checks.length === 0
       ? 0
-      : checks.reduce((s, c) => s + (c.verdict === 'confirmed' ? 1 : c.verdict === 'uncertain' ? 0.5 : 0), 0) / checks.length;
+      : checks.reduce(
+          (s, c) => s + (c.verdict === 'confirmed' ? 1 : c.verdict === 'uncertain' ? 0.5 : 0),
+          0,
+        ) / checks.length;
 
   const conflictClear =
     card.conflicts.length === 0 ? 1 : card.conflicts.filter((c) => c.resolved).length / card.conflicts.length;

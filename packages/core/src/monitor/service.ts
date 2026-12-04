@@ -3,23 +3,23 @@ import path from 'node:path';
 import type {
   CardDelta,
   DecisionCard,
-  LedgerStats as SharedLedgerStats,
   MonitorConfig,
   MonitorState,
+  LedgerStats as SharedLedgerStats,
 } from '@cbr-maw/contracts';
+import { readJsonState, writeJsonState } from '../config/paths.js';
 import type { SidecarSupervisor } from '../sidecar/supervisor.js';
+import { computeDelta, notificationSummary } from './delta.js';
 import {
   DEFAULT_MONITOR_CONFIG,
-  EMPTY_MONITOR_STATE,
   decideIntraday,
   decideSweep,
+  EMPTY_MONITOR_STATE,
+  type GateInput,
   recordFullRun,
   recordGate,
   recordSweep,
-  type GateInput,
 } from './scheduler.js';
-import { notificationSummary, computeDelta } from './delta.js';
-import { readJsonState, writeJsonState } from '../config/paths.js';
 
 /**
  * 在线命中台账条目。
@@ -60,9 +60,7 @@ export interface MonitorSnapshot {
   running: boolean;
 }
 
-interface ResolveCard {
-  (runId: string): DecisionCard | null;
-}
+type ResolveCard = (runId: string) => DecisionCard | null;
 
 const HIGH_LEVELS: Record<string, true> = { high: true, critical: true };
 
@@ -118,7 +116,11 @@ export function computeLedgerStats(entries: LedgerEntry[]): LedgerStats {
   return {
     total: eligible.length,
     // 三个期限各结算一次，取其中任意一个已结算即视为该条已结算。
-    settled: new Set(eligible.filter((e) => e.outcomes.h5 !== null || e.outcomes.h10 !== null || e.outcomes.h20 !== null).map((e) => e.run_id)).size,
+    settled: new Set(
+      eligible
+        .filter((e) => e.outcomes.h5 !== null || e.outcomes.h10 !== null || e.outcomes.h20 !== null)
+        .map((e) => e.run_id),
+    ).size,
     hit_rate: hit as LedgerStats['hit_rate'],
     false_alarm: fa as LedgerStats['false_alarm'],
     miss: miss as LedgerStats['miss'],
@@ -165,7 +167,10 @@ export class MonitorService {
     this.configFile = path.join(stateDir, 'monitor.config.json');
     this.ledgerFile = path.join(stateDir, 'ledger.json');
     this.state = readJsonState<MonitorState>(this.stateFile, EMPTY_MONITOR_STATE);
-    this.config = { ...DEFAULT_MONITOR_CONFIG, ...readJsonState<Partial<MonitorConfig>>(this.configFile, {}) };
+    this.config = {
+      ...DEFAULT_MONITOR_CONFIG,
+      ...readJsonState<Partial<MonitorConfig>>(this.configFile, {}),
+    };
     this.ledger = readJsonState<LedgerEntry[]>(this.ledgerFile, []);
   }
 

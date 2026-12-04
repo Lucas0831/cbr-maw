@@ -17,7 +17,9 @@ const Row: React.FC<{ label: string; children: React.ReactNode; mono?: boolean }
 }) => (
   <div className="grid grid-cols-[7.5rem_1fr] gap-3 py-1.5">
     <dt className="text-meta text-[var(--text-tertiary)]">{label}</dt>
-    <dd className={`break-words text-dense text-[var(--text-secondary)] ${mono ? 'font-mono-code tabular-nums' : ''}`}>
+    <dd
+      className={`break-words text-dense text-[var(--text-secondary)] ${mono ? 'font-mono-code tabular-nums' : ''}`}
+    >
       {children}
     </dd>
   </div>
@@ -31,7 +33,10 @@ export const EvidenceDrawer: React.FC<{
   const [copied, setCopied] = useState(false);
 
   const params =
-    evidence?.params && Object.values(evidence.params).every((v) => v === null || ['string', 'number', 'boolean'].includes(typeof v))
+    evidence?.params &&
+    Object.values(evidence.params).every(
+      (v) => v === null || ['string', 'number', 'boolean'].includes(typeof v),
+    )
       ? Object.entries(evidence.params)
       : [];
 
@@ -58,9 +63,15 @@ export const EvidenceDrawer: React.FC<{
       footer={
         evidence ? (
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono-code text-meta text-[var(--text-tertiary)]">{evidence.evidence_id}</span>
+            <span className="font-mono-code text-meta text-[var(--text-tertiary)]">
+              {evidence.evidence_id}
+            </span>
             <Button size="sm" variant="secondary" onClick={() => void copyId()}>
-              {copied ? <Check className="size-3" strokeWidth={1.8} /> : <Copy className="size-3" strokeWidth={1.6} />}
+              {copied ? (
+                <Check className="size-3" strokeWidth={1.8} />
+              ) : (
+                <Copy className="size-3" strokeWidth={1.6} />
+              )}
               {copied ? '已复制' : '复制编号'}
             </Button>
           </div>
@@ -71,7 +82,10 @@ export const EvidenceDrawer: React.FC<{
         <div className="space-y-4">
           <section>
             <div className="mb-1.5 flex items-center gap-2">
-              <Badge tone={evidence.kind === 'tool' ? 'info' : evidence.kind === 'kb' ? 'accent' : 'ok'} pill={false}>
+              <Badge
+                tone={evidence.kind === 'tool' ? 'info' : evidence.kind === 'kb' ? 'accent' : 'ok'}
+                pill={false}
+              >
                 {KIND_LABEL[evidence.kind] ?? evidence.kind}
               </Badge>
               {evidence.tool ? (
@@ -84,8 +98,12 @@ export const EvidenceDrawer: React.FC<{
               </Row>
               {typeof evidence.value === 'number' ? (
                 <Row label="确定性数值" mono>
-                  <span className="text-subtitle font-semibold text-[var(--text-primary)]">{evidence.value}</span>
-                  {evidence.unit ? <span className="ml-1 text-meta text-[var(--text-tertiary)]">{evidence.unit}</span> : null}
+                  <span className="text-subtitle font-semibold text-[var(--text-primary)]">
+                    {evidence.value}
+                  </span>
+                  {evidence.unit ? (
+                    <span className="ml-1 text-meta text-[var(--text-tertiary)]">{evidence.unit}</span>
+                  ) : null}
                 </Row>
               ) : null}
               {params.length > 0 ? (

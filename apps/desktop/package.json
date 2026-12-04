@@ -1,6 +1,13 @@
 {
   "name": "@cbr-maw/desktop",
   "version": "1.0.0",
+  "description": "跨境金融风险多模态多智能体协同预警工作台（CBR-MAW）",
+  "author": {
+    "name": "Thecnfor",
+    "email": "dev@cbr-maw.local"
+  },
+  "homepage": "https://github.com/Thecnfor/cbr-maw",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "./dist/main/index.mjs",
@@ -10,8 +17,9 @@
     "test": "vitest run --passWithNoTests --exclude '**/dist/**'",
     "dev": "node scripts/dev.mjs",
     "package:dir": "electron-builder --linux dir --config electron-builder.yml",
-    "package:linux": "electron-builder --linux AppImage deb --config electron-builder.yml",
-    "package:win": "electron-builder --win nsis portable --config electron-builder.yml"
+    "package:linux": "electron-builder --linux AppImage deb pacman --config electron-builder.yml",
+    "package:win": "electron-builder --win nsis portable --config electron-builder.yml",
+    "package:mac": "electron-builder --mac dmg --config electron-builder.yml"
   },
   "dependencies": {
     "@cbr-maw/core": "workspace:*",
@@ -24,5 +32,6 @@
     "electron-builder": "^26.18.1",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
-  }
+  },
+  "desktopName": "cbr-maw.desktop"
 }

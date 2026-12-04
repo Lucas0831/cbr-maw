@@ -1,0 +1,124 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            package: pnpm --filter @cbr-maw/desktop package:linux
+            artifacts: |
+              build/desktop/*.AppImage
+              build/desktop/*.deb
+              build/desktop/*.pacman
+          - os: windows-latest
+            platform: windows
+            package: pnpm --filter @cbr-maw/desktop package:win
+            artifacts: |
+              build/desktop/*.exe
+          - os: macos-latest
+            platform: macos
+            package: pnpm --filter @cbr-maw/desktop package:mac
+            artifacts: |
+              build/desktop/*.dmg
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/kernel
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: services/collector/go.sum
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build sidecars into build/bin
+        shell: bash
+        run: |
+          set -euo pipefail
+          ext=""
+          if [ "${{ runner.os }}" = "Windows" ]; then ext=".exe"; fi
+          mkdir -p build/bin
+          cargo build --release --manifest-path services/kernel/Cargo.toml
+          cp "services/kernel/target/release/cbr-kernel${ext}" "build/bin/cbr-kernel${ext}"
+          (cd services/collector && go build -o "../../build/bin/cbr-collector${ext}" ./cmd/collector)
+
+      - name: Build workspace
+        run: pnpm build
+
+      - name: Build demo workspace
+        run: pnpm build:demo
+
+      - name: Package desktop app
+        run: ${{ matrix.package }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: ${{ matrix.artifacts }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ver="${TAG#v}"
+          notes="release-notes.md"
+          if [ -f CHANGELOG.md ]; then
+            awk -v ver="$ver" '
+              $0 ~ "^## \\[" ver "\\]" { found=1; next }
+              found && /^## \[/ { exit }
+              found { print }
+            ' CHANGELOG.md > "$notes"
+          fi
+          if [ -s "$notes" ]; then
+            gh release create "$TAG" artifacts/* --title "CBR-MAW ${TAG}" --notes-file "$notes"
+          else
+            gh release create "$TAG" artifacts/* --title "CBR-MAW ${TAG}" --generate-notes
+          fi

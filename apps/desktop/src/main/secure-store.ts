@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { safeStorage } from 'electron';
 import { FileSecretStore, type SecretStore } from '@cbr-maw/core';
+import { safeStorage } from 'electron';
 
 /**
  * Electron OS 原生加密存储（Windows DPAPI / macOS Keychain / Linux libsecret）。

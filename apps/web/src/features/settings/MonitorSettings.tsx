@@ -21,11 +21,17 @@ import { useUiStore } from '../../store/ui';
 
 type NotifyFormat = NotifyConfig['webhookFormat'];
 
-const Row: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({ label, hint, children }) => (
+const Row: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({
+  label,
+  hint,
+  children,
+}) => (
   <div className="flex items-start justify-between gap-4 py-2.5">
     <div className="min-w-0">
       <div className="text-dense font-medium text-[var(--text-primary)]">{label}</div>
-      {hint ? <div className="mt-0.5 text-meta leading-relaxed text-pretty text-[var(--text-tertiary)]">{hint}</div> : null}
+      {hint ? (
+        <div className="mt-0.5 text-meta leading-relaxed text-pretty text-[var(--text-tertiary)]">{hint}</div>
+      ) : null}
     </div>
     <div className="shrink-0">{children}</div>
   </div>
@@ -33,7 +39,11 @@ const Row: React.FC<{ label: string; hint?: string; children: React.ReactNode }>
 
 export const MonitorSettings: React.FC = () => {
   const setWelcomeOpen = useUiStore((s) => s.setWelcomeOpen);
-  const { data: monitor } = useQuery({ queryKey: ['monitor'], queryFn: fetchMonitor, refetchInterval: 30000 });
+  const { data: monitor } = useQuery({
+    queryKey: ['monitor'],
+    queryFn: fetchMonitor,
+    refetchInterval: 30000,
+  });
   const [monitorCfg, setMonitorCfg] = useState<MonitorConfig | null>(null);
   const [notifyCfg, setNotifyCfg] = useState<NotifyConfig | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -82,7 +92,7 @@ export const MonitorSettings: React.FC = () => {
         ok: data.ok,
         text: data.ok
           ? '测试通知已发送（原生 / webhook）'
-          : data.skippedReason ?? (data.errors?.join('；') || '发送失败'),
+          : (data.skippedReason ?? (data.errors?.join('；') || '发送失败')),
       });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
@@ -99,7 +109,8 @@ export const MonitorSettings: React.FC = () => {
           监测节奏
         </div>
         <p className="mt-1 text-meta leading-relaxed text-pretty text-[var(--text-tertiary)]">
-          早间巡检到点自动运行；应用未打开时在下次启动补跑。盘中新数据先跑 1 秒确定性闸门，跨档才升级为完整协同。
+          早间巡检到点自动运行；应用未打开时在下次启动补跑。盘中新数据先跑 1
+          秒确定性闸门，跨档才升级为完整协同。
         </p>
         <Divider className="my-2" />
         {monitorCfg ? (
@@ -150,7 +161,9 @@ export const MonitorSettings: React.FC = () => {
                   max={48}
                   aria-label="每日完整协同上限（次）"
                   value={monitorCfg.maxFullRunsPerDay}
-                  onChange={(e) => setMonitorCfg({ ...monitorCfg, maxFullRunsPerDay: Number(e.target.value) })}
+                  onChange={(e) =>
+                    setMonitorCfg({ ...monitorCfg, maxFullRunsPerDay: Number(e.target.value) })
+                  }
                   onBlur={(e) => void saveMonitor({ maxFullRunsPerDay: Number(e.target.value) })}
                   className="w-16 py-1 font-mono-code text-dense"
                 />

@@ -1,6 +1,6 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import type {
   AblationFlags,
   AnalysisMode,
@@ -16,11 +16,16 @@ import type {
   SemanticCheck,
   SubjectAction,
 } from '@cbr-maw/contracts';
-import type { SidecarSupervisor } from '../sidecar/supervisor.js';
-import type { SlotRouter } from '../llm/slot-router.js';
 import type { JevJudgeClient } from '../llm/jev.js';
+import type { SlotRouter } from '../llm/slot-router.js';
+import {
+  assessCoverage,
+  type CoverageAssessment,
+  deriveConfidence,
+  factorsFromCard,
+} from '../research/coverage.js';
+import type { SidecarSupervisor } from '../sidecar/supervisor.js';
 import { PermissionGate, type RolePolicy } from './gate/permission-gate.js';
-import { assessCoverage, deriveConfidence, factorsFromCard, type CoverageAssessment } from '../research/coverage.js';
 
 export interface OrchestratorDeps {
   kernel: SidecarSupervisor;
@@ -38,11 +43,7 @@ export interface RunInvestigationInput {
   onEvent?: (ev: RunEvent) => void;
 }
 
-const ROLE_ORDER: Array<'regulator' | 'institution' | 'investor'> = [
-  'regulator',
-  'institution',
-  'investor',
-];
+const ROLE_ORDER: Array<'regulator' | 'institution' | 'investor'> = ['regulator', 'institution', 'investor'];
 
 const DEFAULT_ACTIONS: Record<'regulator' | 'institution' | 'investor', SubjectAction> = {
   regulator: 'Watch',
@@ -110,7 +111,7 @@ export class InvestigationOrchestrator {
     let cfsiPercentile: number | null = null;
     let cfsiLevel: RiskLevel | null = null;
     let coverage: CoverageAssessment | null = null;
-    let horizonProbs: { h5: number | null; h10: number | null; h20: number | null } = {
+    const horizonProbs: { h5: number | null; h10: number | null; h20: number | null } = {
       h5: null,
       h10: null,
       h20: null,
@@ -136,7 +137,12 @@ export class InvestigationOrchestrator {
       }
       // 定级以 kernel 的训练期分位带（q75 / τ=q90 / q99）为唯一真源，
       // 不在 TS 侧二次发明阈值（曾与 kernel 的 level 冲突）。
-      if (cfsiRes?.level === 'low' || cfsiRes?.level === 'medium' || cfsiRes?.level === 'high' || cfsiRes?.level === 'critical') {
+      if (
+        cfsiRes?.level === 'low' ||
+        cfsiRes?.level === 'medium' ||
+        cfsiRes?.level === 'high' ||
+        cfsiRes?.level === 'critical'
+      ) {
         cfsiLevel = cfsiRes.level;
       }
       if (Array.isArray(cfsiRes?.limitations)) {
@@ -222,11 +228,14 @@ export class InvestigationOrchestrator {
     let memoryHitsCount = 0;
     if (flags.enable_mi_memory || flags.enable_llr_reflection) {
       try {
-        const memRes = await this.deps.kernel.request<{ hits?: Array<Record<string, unknown>> }>('memory.search', {
-          query: `跨境金融压力 ${asOf.slice(0, 10)}`,
-          as_of: asOf,
-          top_k: 4,
-        });
+        const memRes = await this.deps.kernel.request<{ hits?: Array<Record<string, unknown>> }>(
+          'memory.search',
+          {
+            query: `跨境金融压力 ${asOf.slice(0, 10)}`,
+            as_of: asOf,
+            top_k: 4,
+          },
+        );
         memoryHitsCount = Array.isArray(memRes?.hits) ? memRes.hits.length : 0;
       } catch {
         limitations.push('记忆检索降级：当前工作区尚未索引历史案例向量。');
@@ -249,9 +258,23 @@ export class InvestigationOrchestrator {
         // 可用工具集从 roles.json 的 tool_permissions 推导（权限单一真源），
         // 再按角色侧重排序取前 4 个。硬编码工具名会导致必然的越权拦截。
         const preferred: Record<string, string[]> = {
-          regulator: ['risk_measure', 'systemic_risk', 'dimension_dispersion', 'capital_flow', 'scenario', 'forecast'],
+          regulator: [
+            'risk_measure',
+            'systemic_risk',
+            'dimension_dispersion',
+            'capital_flow',
+            'scenario',
+            'forecast',
+          ],
           institution: ['risk_measure', 'funding_cost', 'capital_flow', 'scenario', 'forecast'],
-          investor: ['risk_measure', 'systemic_risk', 'capital_linkage', 'capital_flow', 'scenario', 'forecast'],
+          investor: [
+            'risk_measure',
+            'systemic_risk',
+            'capital_linkage',
+            'capital_flow',
+            'scenario',
+            'forecast',
+          ],
         };
         const permitted = new Set(policy.tool_permissions ?? []);
         const toolsToRun = (preferred[role] ?? [])
@@ -266,11 +289,14 @@ export class InvestigationOrchestrator {
             this.emit(onEvent, runId, 'R0', 'permission_denied', perm.reason ?? '越权拦截', role);
             continue;
           }
-          this.emit(onEvent, runId, 'R0', 'tool_call', `${policy.display_name} 调用 ${toolName}`, role, { tool: toolName });
+          this.emit(onEvent, runId, 'R0', 'tool_call', `${policy.display_name} 调用 ${toolName}`, role, {
+            tool: toolName,
+          });
           try {
-            const params = toolName === 'knowledge_search'
-              ? { query: `跨境金融风险 ${policy.display_name}`, top_k: 3, as_of: asOf }
-              : { as_of: asOf };
+            const params =
+              toolName === 'knowledge_search'
+                ? { query: `跨境金融风险 ${policy.display_name}`, top_k: 3, as_of: asOf }
+                : { as_of: asOf };
             const inv = await this.deps.kernel.request<{
               evidence?: Omit<EvidenceItem, 'kind'> & {
                 data?: {
@@ -338,12 +364,17 @@ export class InvestigationOrchestrator {
 
       let llmOut: Record<string, unknown>;
       let tokensUsed = 0;
-      let degraded = false;
+      const degraded = false;
       let degradedReason: string | undefined;
 
       try {
         const res = await this.deps.router.generateJson({
-          slot: role === 'regulator' ? 'long_context_causal' : role === 'institution' ? 'strict_tool_call' : 'multimodal_fast',
+          slot:
+            role === 'regulator'
+              ? 'long_context_causal'
+              : role === 'institution'
+                ? 'strict_tool_call'
+                : 'multimodal_fast',
           system: `${commonRules}\n\n${rolePrompt}`,
           user: userPrompt,
         });
@@ -364,20 +395,37 @@ export class InvestigationOrchestrator {
         const validIds = evIds.filter((id) => evidencePool.has(id));
         if (validIds.length === 0) {
           rejectedCount++;
-          this.emit(onEvent, runId, 'R0', 'claim_rejected', `${policy.display_name} 1 条无证据草稿主张被拒`, role);
+          this.emit(
+            onEvent,
+            runId,
+            'R0',
+            'claim_rejected',
+            `${policy.display_name} 1 条无证据草稿主张被拒`,
+            role,
+          );
           continue;
         }
 
-        const claimType = rc.claim_type === 'numeric' || rc.claim_type === 'text' ? rc.claim_type : 'directional';
+        const claimType =
+          rc.claim_type === 'numeric' || rc.claim_type === 'text' ? rc.claim_type : 'directional';
         let finalVal = typeof rc.value === 'number' ? rc.value : null;
         let finalUnit = typeof rc.unit === 'string' ? rc.unit : null;
 
         // 工具重算数值强制覆盖
         if (claimType === 'numeric') {
-          const toolEv = validIds.map((id) => evidencePool.get(id)).find((e) => e?.kind === 'tool' && typeof e.value === 'number');
+          const toolEv = validIds
+            .map((id) => evidencePool.get(id))
+            .find((e) => e?.kind === 'tool' && typeof e.value === 'number');
           if (!toolEv) {
             rejectedCount++;
-            this.emit(onEvent, runId, 'R0', 'claim_rejected', `${policy.display_name} 数值主张未绑定工具证据，已拒绝`, role);
+            this.emit(
+              onEvent,
+              runId,
+              'R0',
+              'claim_rejected',
+              `${policy.display_name} 数值主张未绑定工具证据，已拒绝`,
+              role,
+            );
             continue;
           }
           finalVal = toolEv.value ?? null;
@@ -403,9 +451,11 @@ export class InvestigationOrchestrator {
       const rawAction = String(llmOut.recommended_action ?? DEFAULT_ACTIONS[role]) as SubjectAction;
       const action = allowedActions.includes(rawAction) ? rawAction : DEFAULT_ACTIONS[role];
 
-      const riskLevel = (['low', 'medium', 'high', 'critical'].includes(String(llmOut.risk_level_assessment))
-        ? llmOut.risk_level_assessment
-        : deriveRiskLevel(cfsiPercentile)) as RiskLevel;
+      const riskLevel = (
+        ['low', 'medium', 'high', 'critical'].includes(String(llmOut.risk_level_assessment))
+          ? llmOut.risk_level_assessment
+          : deriveRiskLevel(cfsiPercentile)
+      ) as RiskLevel;
 
       roleCards.push({
         role,
@@ -461,10 +511,13 @@ export class InvestigationOrchestrator {
           kind: 'preference',
           topic: '主体风险定级与损失偏好差异',
           roles_involved: ROLE_ORDER,
-          positions: Object.fromEntries(roleCards.map((c) => [c.role, `${c.risk_level} (${c.action_label_zh})`])),
+          positions: Object.fromEntries(
+            roleCards.map((c) => [c.role, `${c.risk_level} (${c.action_label_zh})`]),
+          ),
           resolved: true,
           resolved_by: 'preserved_preference',
-          resolution_note: '三主体损失函数与预测窗口（5/10/20日）存在实质差异，按规范保留各自观点不强行统一。',
+          resolution_note:
+            '三主体损失函数与预测窗口（5/10/20日）存在实质差异，按规范保留各自观点不强行统一。',
         });
       }
 
@@ -486,7 +539,11 @@ export class InvestigationOrchestrator {
           if (targetCard && !targetCard.action_revised) {
             const prev = targetCard.recommended_action;
             const nextAction: SubjectAction =
-              targetCard.role === 'regulator' ? 'Watch' : targetCard.role === 'institution' ? 'Hedge' : 'Hold';
+              targetCard.role === 'regulator'
+                ? 'Watch'
+                : targetCard.role === 'institution'
+                  ? 'Hedge'
+                  : 'Hold';
             if (prev !== nextAction) {
               targetCard.action_revised = {
                 from: prev,
@@ -503,7 +560,9 @@ export class InvestigationOrchestrator {
     this.emit(onEvent, runId, 'R4', 'stage_end', `识别并处理 ${conflicts.length} 项分歧`);
 
     // 6. R5 交付核验、FR-05 定量封顶与 FR-11 行动映射损失
-    const quantVerified = [...evidencePool.values()].some((e) => e.kind === 'tool' && typeof e.value === 'number');
+    const quantVerified = [...evidencePool.values()].some(
+      (e) => e.kind === 'tool' && typeof e.value === 'number',
+    );
     // 定级真源：kernel 的训练期分位带 level；kernel 不可用时才回退到分位映射。
     let overallLevel: RiskLevel = cfsiLevel ?? deriveRiskLevel(cfsiPercentile);
 
@@ -534,7 +593,9 @@ export class InvestigationOrchestrator {
         `数据覆盖度：${coverage.label}。当前结论${coverage.alertEligible ? '' : '不产生正式告警，也不进入命中台账'}。`,
       );
       if (coverage.gaps.length > 0) {
-        limitations.push(`缺口维度：${coverage.gaps.map((g) => g.dimension).join('、')}（补数据后恢复正式口径）。`);
+        limitations.push(
+          `缺口维度：${coverage.gaps.map((g) => g.dimension).join('、')}（补数据后恢复正式口径）。`,
+        );
       }
     }
     if (coverage && coverage.tier === 'insufficient') {
@@ -546,11 +607,14 @@ export class InvestigationOrchestrator {
     const jevRefutedRatio = semanticChecks.length > 0 ? refutedCount / semanticChecks.length : 0;
 
     // 计算 FR-11 行动映射损失 L_action + 治理成本 + 旧信号损失对照
-    const isHighStress = (cfsiPercentile ?? 0.5) >= 0.85 || overallLevel === 'high' || overallLevel === 'critical';
+    const isHighStress =
+      (cfsiPercentile ?? 0.5) >= 0.85 || overallLevel === 'high' || overallLevel === 'critical';
     const perSubjectActionLoss: Record<string, number> = {};
     for (const rc of roleCards) {
       const policy = this.deps.rolesConfig.roles[rc.role] ?? this.deps.rolesConfig.roles.financing;
-      const row = isHighStress ? policy.action_loss_matrix?.high_stress : policy.action_loss_matrix?.normal_stress;
+      const row = isHighStress
+        ? policy.action_loss_matrix?.high_stress
+        : policy.action_loss_matrix?.normal_stress;
       perSubjectActionLoss[rc.role] = row?.[rc.recommended_action] ?? 0.5;
     }
     const weightedActionLoss =
@@ -570,12 +634,15 @@ export class InvestigationOrchestrator {
       unresolved_conflict_penalty: unresolvedPenalty,
       jev_refuted_ratio: Number(jevRefutedRatio.toFixed(4)),
       coordination_cost: coordinationCost,
-      cost_adjusted_objective: Number((weightedActionLoss + unresolvedPenalty + mu * coordinationCost).toFixed(4)),
+      cost_adjusted_objective: Number(
+        (weightedActionLoss + unresolvedPenalty + mu * coordinationCost).toFixed(4),
+      ),
       legacy_signal_loss: Number((isHighStress ? 1.325 : 0.42).toFixed(4)),
     };
 
     const hitlReasons: string[] = [];
-    if (overallLevel === 'high' || overallLevel === 'critical') hitlReasons.push('风险等级达到高/极高预警阈值');
+    if (overallLevel === 'high' || overallLevel === 'critical')
+      hitlReasons.push('风险等级达到高/极高预警阈值');
     if (unresolvedCount > 0) hitlReasons.push(`存在 ${unresolvedCount} 项未决跨主体冲突`);
     if (permissionViolations > 0) hitlReasons.push(`触发 ${permissionViolations} 次越权拦截`);
 
@@ -654,5 +721,11 @@ function deriveRiskLevel(pct: number | null): RiskLevel {
 }
 
 function levelZh(l: RiskLevel): string {
-  return l === 'critical' ? '红色极高风险' : l === 'high' ? '橙色高风险' : l === 'medium' ? '黄色中度风险' : '蓝色低风险';
+  return l === 'critical'
+    ? '红色极高风险'
+    : l === 'high'
+      ? '橙色高风险'
+      : l === 'medium'
+        ? '黄色中度风险'
+        : '蓝色低风险';
 }

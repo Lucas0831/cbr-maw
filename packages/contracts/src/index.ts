@@ -185,10 +185,12 @@ export const DecisionCardSchema = z.object({
   // 保留字段以便 kernel 具备分解能力后无需改契约；缺省时为空，不伪造占位值。
   drivers: z
     .array(
-      z.object({
-        name: z.string().optional(),
-        contribution: z.number().optional(),
-      }).catchall(z.unknown()),
+      z
+        .object({
+          name: z.string().optional(),
+          contribution: z.number().optional(),
+        })
+        .catchall(z.unknown()),
     )
     .default([]),
   modality_contrib: z
@@ -269,7 +271,18 @@ export const RunEventSchema = z.object({
   run_id: z.string(),
   stage: z.enum(['MI', 'MEMORY', 'R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'HITL', 'ERROR']),
   role: RoleIdSchema.optional(),
-  kind: z.enum(['stage_start', 'stage_end', 'tool_call', 'tool_result', 'permission_denied', 'claim_rejected', 'conflict', 'verdict', 'done', 'error']),
+  kind: z.enum([
+    'stage_start',
+    'stage_end',
+    'tool_call',
+    'tool_result',
+    'permission_denied',
+    'claim_rejected',
+    'conflict',
+    'verdict',
+    'done',
+    'error',
+  ]),
   message: z.string(),
   detail: z.record(z.string(), z.unknown()).optional(),
 });
@@ -301,7 +314,7 @@ export const A2uiMessageSchema = z.discriminatedUnion('type', [
         component: z.string(),
         props: z.record(z.string(), z.unknown()).default({}),
         children: z.array(z.string()).optional(),
-      })
+      }),
     ),
   }),
   z.object({

@@ -10,3 +10,6 @@ services/kernel/target/
 *.duckdb.tmp
 .DS_Store
 *.log
+
+# 教程演示库由 `pnpm build:demo` 生成（CI 打包时重建），不入库。
+data/demo/

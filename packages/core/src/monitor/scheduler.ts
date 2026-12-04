@@ -11,7 +11,10 @@
  * 所有判定都是纯函数，便于单测与审计（"为什么这次没跑"必须可回答）。
  */
 
-import type { MonitorConfig as SharedMonitorConfig, MonitorState as SharedMonitorState } from '@cbr-maw/contracts';
+import type {
+  MonitorConfig as SharedMonitorConfig,
+  MonitorState as SharedMonitorState,
+} from '@cbr-maw/contracts';
 
 export type MonitorConfig = SharedMonitorConfig;
 export type MonitorState = SharedMonitorState;
@@ -179,12 +182,7 @@ export function decideIntraday(params: {
 }
 
 /** 完整协同结束后更新状态。 */
-export function recordFullRun(
-  state: MonitorState,
-  now: Date,
-  runId: string,
-  tokens: number,
-): MonitorState {
+export function recordFullRun(state: MonitorState, now: Date, runId: string, tokens: number): MonitorState {
   const rolled = rollDay(state, now);
   return {
     ...rolled,

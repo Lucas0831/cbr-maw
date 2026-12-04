@@ -48,13 +48,7 @@ export interface PageHeaderProps {
  * 页面标题栏。所有空间共用同一套字号、字距与描述宽度，
  * 避免每个页面各写一份 `text-title` + `tracking-*`。
  */
-export const PageHeader: React.FC<PageHeaderProps> = ({
-  title,
-  description,
-  badges,
-  actions,
-  className,
-}) => (
+export const PageHeader: React.FC<PageHeaderProps> = ({ title, description, badges, actions, className }) => (
   <header className={cn('flex flex-wrap items-start justify-between gap-3', className)}>
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-2">
@@ -111,10 +105,7 @@ const DeltaText: React.FC<{ value: number; unit?: string; convention?: 'cn' | 'i
 export const Metric: React.FC<MetricProps> = ({ label, value, subtext, delta, className }) => (
   <div
     data-slot="metric"
-    className={cn(
-      'rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3',
-      className,
-    )}
+    className={cn('rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3', className)}
   >
     <div className="text-meta leading-tight text-[var(--text-tertiary)]">{label}</div>
     <div className="mt-1.5 flex items-baseline gap-2">

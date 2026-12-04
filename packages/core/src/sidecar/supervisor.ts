@@ -1,7 +1,7 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import readline from 'node:readline';
-import { JSONRPCClient, JSONRPCServer } from 'json-rpc-2.0';
 import { CONTRACT_VERSION } from '@cbr-maw/contracts';
+import { JSONRPCClient, JSONRPCServer } from 'json-rpc-2.0';
 
 export interface SidecarOptions {
   name: 'kernel' | 'collector';
@@ -116,7 +116,10 @@ export class SidecarSupervisor {
         capabilities: [],
       }),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new SidecarError('E_TIMEOUT', `${this.opts.name} initialize 超时`, true)), 10000),
+        setTimeout(
+          () => reject(new SidecarError('E_TIMEOUT', `${this.opts.name} initialize 超时`, true)),
+          10000,
+        ),
       ),
     ])) as { contract_version?: string };
 
@@ -153,7 +156,11 @@ export class SidecarSupervisor {
     }
   }
 
-  async request<T = unknown>(method: string, params: Record<string, unknown> = {}, timeoutMs = 30000): Promise<T> {
+  async request<T = unknown>(
+    method: string,
+    params: Record<string, unknown> = {},
+    timeoutMs = 30000,
+  ): Promise<T> {
     await this.ensureStarted();
     if (!this.client) {
       throw new SidecarError('E_NOT_INITIALIZED', `${this.opts.name} 未初始化`);
@@ -163,14 +170,21 @@ export class SidecarSupervisor {
       const result = await Promise.race([
         this.client.request(method, params),
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new SidecarError('E_TIMEOUT', `${method} 超时 (${timeoutMs}ms)`, true)), timeoutMs),
+          setTimeout(
+            () => reject(new SidecarError('E_TIMEOUT', `${method} 超时 (${timeoutMs}ms)`, true)),
+            timeoutMs,
+          ),
         ),
       ]);
       return result as T;
     } catch (err: unknown) {
       if (err instanceof SidecarError) throw err;
       const e = err as { code?: number; message?: string; data?: { kind?: string; retryable?: boolean } };
-      throw new SidecarError(e?.data?.kind ?? 'E_INTERNAL', e?.message ?? String(err), e?.data?.retryable ?? false);
+      throw new SidecarError(
+        e?.data?.kind ?? 'E_INTERNAL',
+        e?.message ?? String(err),
+        e?.data?.retryable ?? false,
+      );
     } finally {
       this.inFlightCount--;
     }

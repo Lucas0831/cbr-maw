@@ -23,9 +23,10 @@ export const SelectField: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>
   </select>
 );
 
-export const Textarea: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElement>> = ({ className, ...rest }) => (
-  <textarea data-slot="textarea" className={cn(FIELD, 'resize-none', className)} {...rest} />
-);
+export const Textarea: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElement>> = ({
+  className,
+  ...rest
+}) => <textarea data-slot="textarea" className={cn(FIELD, 'resize-none', className)} {...rest} />;
 
 /** 复选框：保留原生 input 的键盘与读屏行为，只统一外观。 */
 export const Checkbox = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process';
 /**
  * 构建教程演示库 `data/demo/demo.duckdb`（构建产物，不入 git）。
  *
@@ -11,9 +12,10 @@
  * 用法：node tools/build_demo_db.mjs [--seed <path>] [--out <path>]
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const KERNEL = path.join(ROOT, 'build/bin/cbr-kernel');
@@ -23,7 +25,28 @@ function arg(name, fallback) {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 }
 
-const seedPath = arg('seed', path.join(ROOT, '.local-workspace/seed_primary_obs.jsonl'));
+/**
+ * 种子：仓库自带 `data/seed/pit_primary_obs.jsonl.gz`（23 序列 / 4.9 万观测，
+ * 2015-01-05 → 2026-10-28）。CI 与全新克隆都只有这一份，因此默认用它；
+ * 本地若有解压版（`--seed` 指定或 `.local-workspace/seed_primary_obs.jsonl`）优先。
+ */
+function resolveSeed() {
+  const explicit = arg('seed', null);
+  if (explicit) return explicit;
+  const local = path.join(ROOT, '.local-workspace/seed_primary_obs.jsonl');
+  if (fs.existsSync(local)) return local;
+  return path.join(ROOT, 'data/seed/pit_primary_obs.jsonl.gz');
+}
+
+/** .gz 种子解到临时文件，内核只吃明文 NDJSON。 */
+function materializeSeed(seed) {
+  if (!seed.endsWith('.gz')) return seed;
+  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cbr-demo-seed-')), 'seed.jsonl');
+  fs.writeFileSync(tmp, gunzipSync(fs.readFileSync(seed)));
+  return tmp;
+}
+
+const seedPath = materializeSeed(resolveSeed());
 const outPath = arg('out', path.join(ROOT, 'data/demo/demo.duckdb'));
 const corpusDir = path.join(ROOT, 'data/knowledge/corpus');
 
@@ -70,9 +93,13 @@ const requests = [
   { jsonrpc: '2.0', id: '5', method: 'shutdown', params: {} },
 ];
 
-const child = spawn(KERNEL, ['--workspace', outPath, '--data-home', path.dirname(outPath), '--resource-home', ROOT], {
-  stdio: ['pipe', 'pipe', 'pipe'],
-});
+const child = spawn(
+  KERNEL,
+  ['--workspace', outPath, '--data-home', path.dirname(outPath), '--resource-home', ROOT],
+  {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  },
+);
 
 let stdout = '';
 child.stdout.on('data', (b) => {

@@ -1,13 +1,4 @@
-import {
-  Alert,
-  Badge,
-  Button,
-  IconButton,
-  Select,
-  Skeleton,
-  Spinner,
-  Surface,
-} from '@cbr-maw/design-system';
+import { Alert, Badge, Button, IconButton, Select, Skeleton, Spinner, Surface } from '@cbr-maw/design-system';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRight, CheckCircle2, FileUp, X } from 'lucide-react';
 import type React from 'react';
@@ -186,7 +177,10 @@ export const UploadWizard: React.FC<{
         {accepted.map((item) => {
           const chosen = overrides[item.file] ?? item.series_id;
           return (
-            <div key={item.file} className="flex flex-wrap items-center gap-2 rounded-md bg-[var(--surface-inset)] px-2.5 py-2">
+            <div
+              key={item.file}
+              className="flex flex-wrap items-center gap-2 rounded-md bg-[var(--surface-inset)] px-2.5 py-2"
+            >
               <div className="min-w-0 flex-1">
                 <div className="truncate text-dense font-medium text-[var(--text-primary)]">{item.file}</div>
                 <div className="mt-0.5 flex items-center gap-1.5">
@@ -196,7 +190,11 @@ export const UploadWizard: React.FC<{
                   </Badge>
                 </div>
               </div>
-              <ArrowRight className="size-3 shrink-0 text-[var(--text-tertiary)]" strokeWidth={1.6} aria-hidden />
+              <ArrowRight
+                className="size-3 shrink-0 text-[var(--text-tertiary)]"
+                strokeWidth={1.6}
+                aria-hidden
+              />
               <Select
                 value={chosen}
                 ariaLabel={`${item.file} 的归属序列`}
@@ -240,7 +238,9 @@ export const UploadWizard: React.FC<{
       ) : null}
 
       <div className="mt-3 flex items-center justify-between gap-2">
-        <span className="meta">{needsReview.length > 0 ? `${needsReview.length} 项建议复核` : '全部为精确命中'}</span>
+        <span className="meta">
+          {needsReview.length > 0 ? `${needsReview.length} 项建议复核` : '全部为精确命中'}
+        </span>
         <div className="flex items-center gap-1.5">
           <Button size="sm" variant="ghost" onClick={reset}>
             取消

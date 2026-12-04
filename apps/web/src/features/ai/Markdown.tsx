@@ -100,7 +100,12 @@ function parseBlocks(markdown: string): Block[] {
       continue;
     }
     const body: string[] = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|>\s?|```)/.test(lines[i]) && !/^(\s*)([-*+]|\d+\.)\s+/.test(lines[i])) {
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^(#{1,4}\s|>\s?|```)/.test(lines[i]) &&
+      !/^(\s*)([-*+]|\d+\.)\s+/.test(lines[i])
+    ) {
       body.push(lines[i]);
       i += 1;
     }
@@ -112,7 +117,9 @@ function parseBlocks(markdown: string): Block[] {
 export const Markdown: React.FC<{ text: string; className?: string }> = ({ text, className }) => {
   const blocks = parseBlocks(text);
   return (
-    <div className={`space-y-2 text-pretty text-dense leading-relaxed text-[var(--text-secondary)] ${className ?? ''}`}>
+    <div
+      className={`space-y-2 text-pretty text-dense leading-relaxed text-[var(--text-secondary)] ${className ?? ''}`}
+    >
       {blocks.map((block, idx) => {
         if (block.type === 'heading') {
           const size = block.level === 1 ? 'text-subtitle' : block.level === 2 ? 'text-body' : 'text-dense';
@@ -145,10 +152,7 @@ export const Markdown: React.FC<{ text: string; className?: string }> = ({ text,
         if (block.type === 'list') {
           const ListTag = block.ordered ? 'ol' : 'ul';
           return (
-            <ListTag
-              key={idx}
-              className={`space-y-1 pl-4 ${block.ordered ? 'list-decimal' : 'list-disc'}`}
-            >
+            <ListTag key={idx} className={`space-y-1 pl-4 ${block.ordered ? 'list-decimal' : 'list-disc'}`}>
               {(block.items ?? []).map((item, j) => (
                 <li key={j}>{renderInline(item)}</li>
               ))}

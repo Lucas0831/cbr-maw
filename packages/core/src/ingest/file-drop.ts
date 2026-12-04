@@ -43,7 +43,11 @@ export async function handleDroppedFile(params: {
   const ext = path.extname(params.fileName).toLowerCase();
   const inboxDir = path.join(params.dataHome, 'inbox');
   fs.mkdirSync(inboxDir, { recursive: true });
-  const safeName = path.basename(params.fileName).replace(/[^\w.\-()\u4e00-\u9fa5 ]+/g, '_').slice(0, 120) || 'upload';
+  const safeName =
+    path
+      .basename(params.fileName)
+      .replace(/[^\w.\-()\u4e00-\u9fa5 ]+/g, '_')
+      .slice(0, 120) || 'upload';
   const savedPath = path.join(inboxDir, `${Date.now()}_${safeName}`);
   fs.writeFileSync(savedPath, params.buffer);
 

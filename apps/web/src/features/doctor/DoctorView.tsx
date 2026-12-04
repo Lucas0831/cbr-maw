@@ -161,7 +161,11 @@ export const DoctorView: React.FC = () => {
   });
   const sources = useQuery({ queryKey: ['library-sources'], queryFn: fetchLibrarySources });
   const steward = useQuery({ queryKey: ['steward'], queryFn: fetchSteward, refetchInterval: 30_000 });
-  const runtime = useQuery({ queryKey: ['agent-runtime'], queryFn: fetchAgentRuntime, refetchInterval: 60_000 });
+  const runtime = useQuery({
+    queryKey: ['agent-runtime'],
+    queryFn: fetchAgentRuntime,
+    refetchInterval: 60_000,
+  });
   const situation = useQuery({
     queryKey: ['situation-overview', 'doctor'],
     queryFn: () => fetchSituationOverview(new Date().toISOString()),
@@ -228,9 +232,7 @@ export const DoctorView: React.FC = () => {
         ],
         logs: kernelLogs.slice(-8),
         icon: <Cpu className="size-4" strokeWidth={1.6} />,
-        action: status?.kernel_ready
-          ? undefined
-          : { label: '查看启动日志', onClick: () => void recheck() },
+        action: status?.kernel_ready ? undefined : { label: '查看启动日志', onClick: () => void recheck() },
       },
       {
         id: 'collector',
@@ -346,10 +348,7 @@ export const DoctorView: React.FC = () => {
           ['自动抓取', steward.data?.config.autoCollect ? '开启' : '关闭（仅体检）'],
           ['单轮预算', `${steward.data?.config.maxCollectPerRun ?? '—'} 个来源`],
           ['上次体检', fmtTime(steward.data?.state.last_run_at)],
-          [
-            '本次失败',
-            String((steward.data?.state.last_results ?? []).filter((r) => r.ok === false).length),
-          ],
+          ['本次失败', String((steward.data?.state.last_results ?? []).filter((r) => r.ok === false).length)],
           ['审计条数', String(steward.data?.audit?.length ?? 0)],
         ],
         icon: <Radar className="size-4" strokeWidth={1.6} />,
@@ -475,7 +474,12 @@ export const DoctorView: React.FC = () => {
           actions={
             <>
               <span className="meta">检查于 {fmtTime(checkedAt)}</span>
-              <Button variant="secondary" size="md" onClick={() => void recheck()} loading={init.isFetching || diag.isFetching}>
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={() => void recheck()}
+                loading={init.isFetching || diag.isFetching}
+              >
                 <RefreshCw className="size-3" strokeWidth={1.8} />
                 全部重查
               </Button>

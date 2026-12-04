@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用与排障
+    url: https://github.com/Thecnfor/cbr-maw/blob/main/docs/guides/troubleshooting.md
+    about: 启动失败、端口占用、窗口空白等问题先看这里
+  - name: 开发与发布
+    url: https://github.com/Thecnfor/cbr-maw/blob/main/docs/guides/development.md
+    about: 环境要求、sidecar 编译、发布流程

@@ -62,7 +62,9 @@ function auditRow(params: {
 }
 
 /** 解析 audit_events 行；detail 在库里是字符串化的 JSON。 */
-function parseAuditRows(res: { columns?: string[]; rows?: unknown[][] } | undefined): Array<Record<string, unknown>> {
+function parseAuditRows(
+  res: { columns?: string[]; rows?: unknown[][] } | undefined,
+): Array<Record<string, unknown>> {
   const cols = res?.columns ?? [];
   const rows = res?.rows ?? [];
   return rows.map((r) => {

@@ -2,12 +2,16 @@ packages:
   - 'apps/*'
   - 'packages/*'
 
-# pnpm 12：allowBuilds 显式声明允许执行构建脚本的依赖。
+# pnpm 12：allowBuilds 显式声明每个依赖是否允许执行构建脚本。
 # electron-winstaller 是 electron-builder 的传递依赖（非直接依赖），仅 Windows 安装包需要。
+# 后两个包带 postinstall 但不参与构建（lang-core 只生成可选调试资产，protobufjs 只装 CLI），
+# 显式关闭，避免 CI 因 ERR_PNPM_IGNORED_BUILDS 失败。
 allowBuilds:
   esbuild: true
   electron: true
   electron-winstaller: true
+  '@openuidev/lang-core': false
+  protobufjs: false
 
 # Pi Agent 由本项目直接集成，版本锁定在 1.7.0；其发布节奏快于默认的
 # minimumReleaseAge 窗口，放行该 scope 的已锁定版本。

@@ -22,7 +22,11 @@ export interface MultimodalFeaturePack {
   quality: Table7QualityMetrics;
 }
 
-export function parseOfflineFeaturePack(rawJson: string, modality: ModalityKind, asOf: string): MultimodalFeaturePack {
+export function parseOfflineFeaturePack(
+  rawJson: string,
+  modality: ModalityKind,
+  asOf: string,
+): MultimodalFeaturePack {
   const parsed = JSON.parse(rawJson) as {
     source_name?: string;
     features?: Record<string, number>;
@@ -44,7 +48,8 @@ export function parseOfflineFeaturePack(rawJson: string, modality: ModalityKind,
       cer: parsed.quality?.cer ?? null,
       sync_lag_ms: parsed.quality?.sync_lag_ms ?? 0,
       missing_rate: parsed.quality?.missing_rate ?? 0,
-      cross_modal_coverage: parsed.quality?.cross_modal_coverage ?? (Object.keys(features).length > 0 ? 1 : 0),
+      cross_modal_coverage:
+        parsed.quality?.cross_modal_coverage ?? (Object.keys(features).length > 0 ? 1 : 0),
     },
   };
 }

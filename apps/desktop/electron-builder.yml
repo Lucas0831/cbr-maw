@@ -1,9 +1,14 @@
 appId: com.cbrmaw.desktop
 productName: CBR-MAW
-# 本地打包不发布；不声明时 electron-builder 会去 .git/config 猜仓库并直接报错。
+# 打包流程统一走 GitHub Actions（.github/workflows/release.yml），
+# 由工作流用 gh 上传产物；这里不让 electron-builder 自己发布。
 publish: null
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+# npm 包名是 @cbr-maw/desktop，含 @ 与 /，不能直接当可执行体名。
+executableName: cbr-maw
 directories:
   output: ../../build/desktop
+  buildResources: ../../assets
 asar: true
 npmRebuild: false
 files:
@@ -18,7 +23,7 @@ extraResources:
     to: contracts
   - from: ../../data/campaigns
     to: data/campaigns
-  # 教程演示库：随包分发，教程启动时直接拷贝（现场灌需 4 分钟以上）
+  # 教程演示库：随包分发，教程启动时直接拷贝（现场灌需 2 分钟以上）
   - from: ../../data/demo
     to: data/demo
   - from: ../../data/knowledge
@@ -26,13 +31,25 @@ extraResources:
   - from: ../../apps/web/dist
     to: apps/web/dist
 win:
+  icon: ../../assets/icon.png
   target:
     - nsis
     - portable
 linux:
+  icon: ../../assets/icon.png
+  category: Office
+  synopsis: 跨境金融风险多模态多智能体协同预警工作台
+  syncDesktopName: true
   target:
     - AppImage
     - deb
+    - pacman
+deb:
+  packageName: cbr-maw
+pacman:
+  packageName: cbr-maw
 mac:
+  icon: ../../assets/icon.png
+  category: public.app-category.finance
   target:
     - dmg

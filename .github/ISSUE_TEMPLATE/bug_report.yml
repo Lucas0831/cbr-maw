@@ -1,0 +1,54 @@
+name: Bug 报告
+description: 报告一个可复现的问题
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        报之前先确认在 `main` 上能复现。缺 sidecar 二进制、没构建演示库、端口占用都已在 [排障](https://github.com/Thecnfor/cbr-maw/blob/main/docs/guides/troubleshooting.md) 里列出。
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 现象
+      description: 实际发生了什么，和预期差在哪。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. pnpm build:demo
+        2. pnpm dev
+        3. 进入「研判」，点击…
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 运行方式
+      options:
+        - Web（pnpm dev）
+        - 桌面端开发（pnpm dev:desktop）
+        - 桌面端安装包
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: 版本
+      description: 操作系统，以及 Node / pnpm / Rust / Go 版本
+      placeholder: Ubuntu 24.04 · Node 22.11 · pnpm 12.23.0 · Rust 1.8x · Go 1.27
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错与日志
+      description: 终端输出、浏览器控制台、Electron 主进程日志。请去掉密钥。
+      render: shell

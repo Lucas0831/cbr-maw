@@ -61,10 +61,11 @@ export const DialogHiddenTitle: React.FC<{ children: React.ReactNode }> = ({ chi
   <RDialog.Title className="sr-only">{children}</RDialog.Title>
 );
 
-export const DialogTitle: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className }) => (
-  <RDialog.Title
-    className={cn('text-subtitle font-semibold text-[var(--text-primary)]', className)}
-  >
+export const DialogTitle: React.FC<{ children: React.ReactNode; className?: string }> = ({
+  children,
+  className,
+}) => (
+  <RDialog.Title className={cn('text-subtitle font-semibold text-[var(--text-primary)]', className)}>
     {children}
   </RDialog.Title>
 );

@@ -352,7 +352,10 @@ export class PiHarness {
       params.contextCardSummary ? `当前研判：${params.contextCardSummary}` : '',
       citations.length
         ? `检索材料：\n${citations
-            .map((c, i) => `${i + 1}. [${c.kind === 'memory' ? '记忆' : '知识库'}] ${c.title}：${c.excerpt ?? ''}`)
+            .map(
+              (c, i) =>
+                `${i + 1}. [${c.kind === 'memory' ? '记忆' : '知识库'}] ${c.title}：${c.excerpt ?? ''}`,
+            )
             .join('\n')
             .slice(0, 6000)}`
         : '检索材料：无（请明确告知未检索到，不要编造）。',

@@ -1,11 +1,12 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = '/home/xrak/Desktop/Shared/recently/CBR-MAW';
-const SEED_OBS = '/mnt/shared/recently/CBR/data/seed/pit_real_obs.jsonl';
-const SEED_DOCS = '/mnt/shared/recently/CBR/data/seed/documents.jsonl';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SEED_OBS = process.env.CBR_SEED_OBS ?? '';
+const SEED_DOCS = process.env.CBR_SEED_DOCS ?? '';
 const OUT_DIR = path.join(ROOT, 'data/campaigns');
 
 const CAMPAIGNS = [
@@ -22,8 +23,8 @@ const CAMPAIGNS = [
       '日本央行意外鹰派加息叠加美国就业数据走弱，引发全球日元套息交易集中平仓。日经单日暴跌、VIX 飙升，离岸人民币与港股承受显著跨境流动性外溢压力。',
     suggested_prompts: [
       '日元套息平仓是如何通过波动率与汇率渠道传导至国内权益市场的？',
-      '监管主体与投资主体在本时点的核心分歧是什么？'
-    ]
+      '监管主体与投资主体在本时点的核心分歧是什么？',
+    ],
   },
   {
     id: 'fed-hike-2022',
@@ -38,8 +39,8 @@ const CAMPAIGNS = [
       '美联储开启自 2018 年以来首次加息周期，叠加俄乌冲突推升全球避险情绪与大宗商品通胀，中美利差收窄，跨境资金流动与离岸市场波动显著放大。',
     suggested_prompts: [
       '中美利差收窄对机构主体外债展期与融资成本的影响有多大？',
-      '对比 2020 年疫情冲击，本轮压力的主导维度有何不同？'
-    ]
+      '对比 2020 年疫情冲击，本轮压力的主导维度有何不同？',
+    ],
   },
   {
     id: 'covid-liquidity-2020',
@@ -54,8 +55,8 @@ const CAMPAIGNS = [
       '新冠疫情全球蔓延触发美股十天四次熔断，美元流动性极度紧缺，股债汇商同步承压，系统性压力指数突破历史高位分位。',
     suggested_prompts: [
       '当前 CFSI 六个维度中哪些已经越过 90% 历史高位阈值？',
-      '为什么监管、机构、投资者三主体在极端危机下仍存在偏好差异？'
-    ]
+      '为什么监管、机构、投资者三主体在极端危机下仍存在偏好差异？',
+    ],
   },
   {
     id: 'cny-break7-2019',
@@ -70,8 +71,8 @@ const CAMPAIGNS = [
       '外部关税摩擦升级背景下，在岸与离岸人民币汇率双双跌破 7.0 整数关口，引发跨境资金短线流出与汇市波动率快速抬升。',
     suggested_prompts: [
       '离岸与在岸汇差走阔对跨境融资主体的直接风险敞口在哪里？',
-      '知识库中有哪些历史稳汇率政策先例可供参考？'
-    ]
+      '知识库中有哪些历史稳汇率政策先例可供参考？',
+    ],
   },
   {
     id: 'trade-friction-2018',
@@ -86,9 +87,9 @@ const CAMPAIGNS = [
       '中美贸易关税清单密集公布，市场风险偏好骤降，A 股与港股同步回调，政策新闻文本情绪与金融市场时序出现显著共振。',
     suggested_prompts: [
       '政策新闻文本在本时点提供了哪些数值指标尚未完全反映的增量信号？',
-      '投资主体应如何根据 5 日预测窗口调整组合尾部风险预算？'
-    ]
-  }
+      '投资主体应如何根据 5 日预测窗口调整组合尾部风险预算？',
+    ],
+  },
 ];
 
 async function run() {
@@ -98,7 +99,10 @@ async function run() {
   const sparklines = Object.fromEntries(CAMPAIGNS.map((c) => [c.id, []]));
 
   if (fs.existsSync(SEED_OBS)) {
-    const rl = readline.createInterface({ input: fs.createReadStream(SEED_OBS, 'utf8'), crlfDelay: Infinity });
+    const rl = readline.createInterface({
+      input: fs.createReadStream(SEED_OBS, 'utf8'),
+      crlfDelay: Infinity,
+    });
     for await (const line of rl) {
       if (!line.trim()) continue;
       const row = JSON.parse(line);
@@ -115,7 +119,10 @@ async function run() {
   }
 
   if (fs.existsSync(SEED_DOCS)) {
-    const rl = readline.createInterface({ input: fs.createReadStream(SEED_DOCS, 'utf8'), crlfDelay: Infinity });
+    const rl = readline.createInterface({
+      input: fs.createReadStream(SEED_DOCS, 'utf8'),
+      crlfDelay: Infinity,
+    });
     for await (const line of rl) {
       if (!line.trim()) continue;
       const doc = JSON.parse(line);
@@ -149,14 +156,16 @@ async function run() {
       docs_count: docBuckets[c.id].length,
       sparkline: vixPts,
       obs_sha256: crypto.createHash('sha256').update(obsContent).digest('hex').slice(0, 16),
-      docs_sha256: crypto.createHash('sha256').update(docsContent).digest('hex').slice(0, 16)
+      docs_sha256: crypto.createHash('sha256').update(docsContent).digest('hex').slice(0, 16),
     });
   }
 
   fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8');
   console.log('Built 5 real historical crisis campaigns:');
   for (const m of manifest) {
-    console.log(` - ${m.id} (${m.date}): obs=${m.obs_count}, docs=${m.docs_count}, sparkline=${m.sparkline.length}`);
+    console.log(
+      ` - ${m.id} (${m.date}): obs=${m.obs_count}, docs=${m.docs_count}, sparkline=${m.sparkline.length}`,
+    );
   }
 }
 

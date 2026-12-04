@@ -115,7 +115,7 @@
   --radius: var(--radius-md);
 }
 
-:root[data-theme='light'] {
+:root[data-theme="light"] {
   color-scheme: light;
 
   --surface-sunken: #fafafa;
@@ -215,9 +215,10 @@
   --color-info-ink: var(--info-ink);
   --color-idle-ink: var(--idle-ink);
 
-  --font-sans: 'Geist Variable', 'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC',
-    'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
-  --font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans:
+    "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI",
+    "Noto Sans CJK SC", sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --text-meta: 12px;
   --text-meta--line-height: 1.5;
@@ -250,7 +251,9 @@
     background-color: var(--surface-sunken);
     color: var(--text-primary);
     font-family: var(--font-sans);
-    font-feature-settings: 'cv11' 1, 'ss01' 1;
+    font-feature-settings:
+      "cv11" 1,
+      "ss01" 1;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -308,7 +311,7 @@
 @layer components {
   .font-mono-code {
     font-family: var(--font-mono);
-    font-feature-settings: 'zero' 1;
+    font-feature-settings: "zero" 1;
   }
 
   .tabular-nums {
@@ -359,10 +362,15 @@
   select.field {
     appearance: none;
     padding-right: 2rem;
-    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    background-image:
+      linear-gradient(45deg, transparent 50%, currentColor 50%),
       linear-gradient(135deg, currentColor 50%, transparent 50%);
-    background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
-    background-size: 4px 4px, 4px 4px;
+    background-position:
+      calc(100% - 15px) 50%,
+      calc(100% - 10px) 50%;
+    background-size:
+      4px 4px,
+      4px 4px;
     background-repeat: no-repeat;
   }
 
@@ -439,7 +447,7 @@
     --text-tertiary: #b8b8b8;
   }
 
-  :root[data-theme='light'] {
+  :root[data-theme="light"] {
     --border-default: #9a9a9a;
     --border-strong: #6b6b6b;
     --text-secondary: #333333;

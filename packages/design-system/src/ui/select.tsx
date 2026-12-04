@@ -96,7 +96,13 @@ export const Select: React.FC<SelectProps> = ({
                 </span>
               ) : null}
               <RSelect.ItemIndicator className="absolute right-2 inline-flex items-center">
-                <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg
+                  viewBox="0 0 16 16"
+                  className="size-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
                   <path d="m3.5 8.5 3 3 6-6.5" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </RSelect.ItemIndicator>

@@ -6,8 +6,14 @@ import { cn } from '../index.js';
  * 多一层会让 sticky 表头失去参照，表头会随页面滚走。
  */
 
-export const Table: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className }) => (
-  <table data-slot="table" className={cn('w-full border-collapse text-left text-dense tabular-nums', className)}>
+export const Table: React.FC<{ children: React.ReactNode; className?: string }> = ({
+  children,
+  className,
+}) => (
+  <table
+    data-slot="table"
+    className={cn('w-full border-collapse text-left text-dense tabular-nums', className)}
+  >
     {children}
   </table>
 );
@@ -28,13 +34,17 @@ export const TableHeader: React.FC<{ children: React.ReactNode; sticky?: boolean
   </thead>
 );
 
-export const TableBody: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className }) => (
-  <tbody className={cn('divide-y divide-[var(--border-subtle)]', className)}>{children}</tbody>
-);
+export const TableBody: React.FC<{ children: React.ReactNode; className?: string }> = ({
+  children,
+  className,
+}) => <tbody className={cn('divide-y divide-[var(--border-subtle)]', className)}>{children}</tbody>;
 
-export const TableRow: React.FC<
-  React.HTMLAttributes<HTMLTableRowElement> & { interactive?: boolean }
-> = ({ children, className, interactive = false, ...rest }) => (
+export const TableRow: React.FC<React.HTMLAttributes<HTMLTableRowElement> & { interactive?: boolean }> = ({
+  children,
+  className,
+  interactive = false,
+  ...rest
+}) => (
   <tr
     data-slot="table-row"
     className={cn(

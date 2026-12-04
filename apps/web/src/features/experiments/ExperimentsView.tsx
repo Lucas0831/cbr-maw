@@ -95,28 +95,38 @@ export const ExperimentsView: React.FC = () => {
   };
 
   return (
-    <Tabs value={tab} onValueChange={(v) => setTab(v as ExperimentsTab)} className="flex h-full flex-col overflow-hidden">
+    <Tabs
+      value={tab}
+      onValueChange={(v) => setTab(v as ExperimentsTab)}
+      className="flex h-full flex-col overflow-hidden"
+    >
       <div className="shrink-0 px-6 pt-5">
         <PageHeader
           title="研究"
           description="以当前研判为基线做消融实验和历史回测。信息集、预算与时点保持一致；结果不显著也会保留。"
           actions={
             tab === 'ablation' ? (
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() => setSpace('investigation')}
-                className="shrink-0"
-              >
-                <FlaskConical className="size-3" strokeWidth={1.6} />
-                返回研判
-              </Button>
-              <Button variant="primary" size="md" onClick={() => void handleRun()} loading={running} className="shrink-0">
-                {!running && <Play className="size-3" strokeWidth={1.8} />}
-                {running ? `运行中（${dates.length}×3 轮）` : '运行对照实验'}
-              </Button>
-            </div>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="secondary"
+                  size="md"
+                  onClick={() => setSpace('investigation')}
+                  className="shrink-0"
+                >
+                  <FlaskConical className="size-3" strokeWidth={1.6} />
+                  返回研判
+                </Button>
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => void handleRun()}
+                  loading={running}
+                  className="shrink-0"
+                >
+                  {!running && <Play className="size-3" strokeWidth={1.8} />}
+                  {running ? `运行中（${dates.length}×3 轮）` : '运行对照实验'}
+                </Button>
+              </div>
             ) : null
           }
         />
@@ -127,7 +137,9 @@ export const ExperimentsView: React.FC = () => {
               <div className="flex min-w-0 items-center gap-2">
                 <span className="text-meta text-[var(--text-tertiary)]">当前研判基线</span>
                 <RiskBadge level={currentCard.risk_level} />
-                <span className="truncate text-dense text-[var(--text-secondary)]">{currentCard.headline}</span>
+                <span className="truncate text-dense text-[var(--text-secondary)]">
+                  {currentCard.headline}
+                </span>
               </div>
               <Button
                 variant="ghost"
@@ -188,23 +200,20 @@ export const ExperimentsView: React.FC = () => {
               </div>
 
               <Label className="flex cursor-default items-center gap-2 font-normal">
-                <Checkbox
-                  checked={weakEvidence}
-                  onChange={(e) => setWeakEvidence(e.target.checked)}
-                />
+                <Checkbox checked={weakEvidence} onChange={(e) => setWeakEvidence(e.target.checked)} />
                 弱证据消融
               </Label>
 
               <Label className="flex cursor-default items-center gap-2 font-normal">
-                <Checkbox
-                  checked={lockModels}
-                  onChange={(e) => setLockModels(e.target.checked)}
-                />
+                <Checkbox checked={lockModels} onChange={(e) => setLockModels(e.target.checked)} />
                 锁定同模型
               </Label>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <StatusDot tone={backend ? 'ok' : 'neutral'} label={backend ? `后端口径 ${backend}` : '尚未运行'} />
+                <StatusDot
+                  tone={backend ? 'ok' : 'neutral'}
+                  label={backend ? `后端口径 ${backend}` : '尚未运行'}
+                />
                 {reportId ? <span className="meta">{reportId}</span> : null}
               </div>
 
@@ -228,7 +237,8 @@ export const ExperimentsView: React.FC = () => {
           </Surface>
 
           <Alert tone="warn" icon={<AlertTriangle className="size-3.5" strokeWidth={1.6} />}>
-            FR-11 损失口径：已启用「主体离散行动映射损失 L_action」+ 独立治理/成本项（μ·C），并保留旧 CBR 信号损失对照列。
+            FR-11 损失口径：已启用「主体离散行动映射损失 L_action」+ 独立治理/成本项（μ·C），并保留旧 CBR
+            信号损失对照列。
           </Alert>
 
           <div className="surface-card overflow-hidden">
@@ -299,9 +309,7 @@ export const ExperimentsView: React.FC = () => {
                 ) : (
                   <TableRow>
                     <TableCell>
-                      <span className="font-medium text-[var(--text-primary)]">
-                        当前研判
-                      </span>
+                      <span className="font-medium text-[var(--text-primary)]">当前研判</span>
                       <span className="meta ml-1.5">{currentCard ? currentCard.mode : '尚未运行实验'}</span>
                     </TableCell>
                     <TableCell mono align="right">
@@ -349,10 +357,7 @@ export const ExperimentsView: React.FC = () => {
                     <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                       <Metric label="样本量" value={arm.samples} />
                       <Metric label="失败轮次" value={arm.runs_failed} />
-                      <Metric
-                        label="草稿拒绝率"
-                        value={`${(arm.draft_rejection_rate * 100).toFixed(1)}%`}
-                      />
+                      <Metric label="草稿拒绝率" value={`${(arm.draft_rejection_rate * 100).toFixed(1)}%`} />
                       <Metric label="p 值" value={arm.p_value ?? '—'} />
                     </div>
                   </Surface>

@@ -18,7 +18,10 @@ export function useCssVar(name: string, fallback: string): string {
     read();
     // 主题切换通过 <html data-theme> 变更，监听属性变化即可重新取值。
     const observer = new MutationObserver(read);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'class'],
+    });
     return () => observer.disconnect();
   }, [name, fallback]);
 
@@ -26,9 +29,7 @@ export function useCssVar(name: string, fallback: string): string {
 }
 
 /** 一次读取多个变量，避免多次订阅。 */
-export function useCssVars<K extends string>(
-  names: Record<K, string>,
-): Record<K, string> {
+export function useCssVars<K extends string>(names: Record<K, string>): Record<K, string> {
   const [values, setValues] = useState<Record<K, string>>(() => ({ ...names }));
 
   useEffect(() => {
@@ -43,7 +44,10 @@ export function useCssVars<K extends string>(
     };
     read();
     const observer = new MutationObserver(read);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'class'],
+    });
     return () => observer.disconnect();
     // names 是字面量对象，按引用比较足够稳定
   }, [JSON.stringify(names)]);

@@ -7,8 +7,8 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  riskMeta,
   RiskBadge,
+  riskMeta,
   Spinner,
   Tooltip,
 } from '@cbr-maw/design-system';
@@ -159,7 +159,10 @@ const Disclosure: React.FC<{
   >
     <summary className="flex cursor-default list-none items-center justify-between gap-2 px-2.5 py-2 [&::-webkit-details-marker]:hidden">
       <span className="flex items-center gap-1.5 text-dense font-medium text-[var(--text-primary)]">
-        <ChevronDown className="size-3.5 shrink-0 text-[var(--text-tertiary)] transition-transform group-open:rotate-180" strokeWidth={1.8} />
+        <ChevronDown
+          className="size-3.5 shrink-0 text-[var(--text-tertiary)] transition-transform group-open:rotate-180"
+          strokeWidth={1.8}
+        />
         {title}
       </span>
       {meta ? <span className="shrink-0 text-meta text-[var(--text-tertiary)]">{meta}</span> : null}
@@ -168,7 +171,11 @@ const Disclosure: React.FC<{
   </details>
 );
 
-const SectionTitle: React.FC<{ title: string; meta?: React.ReactNode; id?: string }> = ({ title, meta, id }) => (
+const SectionTitle: React.FC<{ title: string; meta?: React.ReactNode; id?: string }> = ({
+  title,
+  meta,
+  id,
+}) => (
   <div id={id} className="flex scroll-mt-2 items-center justify-between gap-2 px-0.5">
     <h3 className="text-dense font-semibold text-[var(--text-primary)]">{title}</h3>
     {meta ? <span className="text-meta text-[var(--text-tertiary)]">{meta}</span> : null}
@@ -225,7 +232,13 @@ export const DecisionDossier: React.FC<{
     );
   }
 
-  const pending: Array<{ key: string; label: string; tone: 'warn' | 'danger'; action: string; onClick: () => void }> = [];
+  const pending: Array<{
+    key: string;
+    label: string;
+    tone: 'warn' | 'danger';
+    action: string;
+    onClick: () => void;
+  }> = [];
   if (card.hitl_status === 'pending') {
     pending.push({
       key: 'hitl',
@@ -285,7 +298,9 @@ export const DecisionDossier: React.FC<{
       key: 'numeric',
       ok: card.verification.numeric_consistency_ok,
       label: '数值口径一致',
-      detail: card.verification.numeric_consistency_ok ? '工具重算与结论数值一致' : '结论数值与工具重算不一致',
+      detail: card.verification.numeric_consistency_ok
+        ? '工具重算与结论数值一致'
+        : '结论数值与工具重算不一致',
     },
     {
       key: 'permission',
@@ -309,7 +324,9 @@ export const DecisionDossier: React.FC<{
       key: 'budget',
       ok: !card.verification.budget_truncated,
       label: '预算未截断',
-      detail: card.verification.budget_truncated ? '本次运行触发预算截断，结论可能不完整' : '上下文与工具调用均在预算内',
+      detail: card.verification.budget_truncated
+        ? '本次运行触发预算截断，结论可能不完整'
+        : '上下文与工具调用均在预算内',
     },
   ];
   const failedChecks = checks.filter((c) => !c.ok);
@@ -322,7 +339,16 @@ export const DecisionDossier: React.FC<{
             <div className="flex flex-wrap items-center justify-between gap-2">
               <RiskBadge level={card.risk_level} />
               <div className="flex items-center gap-1.5">
-                <Badge tone={card.hitl_status === 'pending' ? 'warn' : card.hitl_status === 'rejected' ? 'danger' : 'neutral'} pill={false}>
+                <Badge
+                  tone={
+                    card.hitl_status === 'pending'
+                      ? 'warn'
+                      : card.hitl_status === 'rejected'
+                        ? 'danger'
+                        : 'neutral'
+                  }
+                  pill={false}
+                >
                   {card.hitl_status === 'pending'
                     ? '待裁决'
                     : card.hitl_status === 'approved'
@@ -404,7 +430,9 @@ export const DecisionDossier: React.FC<{
                 style={{ borderLeftColor: ROLE_INK[rc.role] ?? 'var(--border-default)' }}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-dense font-semibold text-[var(--text-primary)]">{rc.display_name}</span>
+                  <span className="text-dense font-semibold text-[var(--text-primary)]">
+                    {rc.display_name}
+                  </span>
                   <Badge tone="accent" pill={false} className="font-mono-code">
                     {rc.action_label_zh} · {rc.recommended_action}
                   </Badge>
@@ -424,7 +452,12 @@ export const DecisionDossier: React.FC<{
                         <span className="text-pretty text-[var(--text-secondary)]">{cl.text}</span>
                         <span className="shrink-0">
                           {cl.evidence_ids.slice(0, 2).map((id) => (
-                            <EvidenceChip key={id} id={id} evidence={card.evidence} onInspect={onInspectEvidence} />
+                            <EvidenceChip
+                              key={id}
+                              id={id}
+                              evidence={card.evidence}
+                              onInspect={onInspectEvidence}
+                            />
                           ))}
                         </span>
                       </li>
@@ -443,7 +476,10 @@ export const DecisionDossier: React.FC<{
                 meta={`${card.conflicts.filter((c) => c.resolved).length}/${card.conflicts.length} 已处置`}
               />
               {card.conflicts.map((c) => (
-                <div key={c.conflict_id} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-2.5">
+                <div
+                  key={c.conflict_id}
+                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-2.5"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <Badge tone={c.resolved ? 'ok' : 'warn'} pill={false}>
                       {CONFLICT_KIND[c.kind] ?? c.kind}
@@ -456,16 +492,24 @@ export const DecisionDossier: React.FC<{
                   <dl className="mt-1 space-y-0.5">
                     {Object.entries(c.positions).map(([role, position]) => (
                       <div key={role} className="flex gap-1.5 text-meta">
-                        <dt className="w-10 shrink-0 text-[var(--text-tertiary)]">{ROLE_LABEL[role] ?? role}</dt>
+                        <dt className="w-10 shrink-0 text-[var(--text-tertiary)]">
+                          {ROLE_LABEL[role] ?? role}
+                        </dt>
                         <dd className="text-pretty text-[var(--text-secondary)]">{position}</dd>
                       </div>
                     ))}
                   </dl>
                   <div className="mt-1.5 flex items-start gap-1.5 border-t border-[var(--border-subtle)] pt-1.5 text-meta text-[var(--text-tertiary)]">
                     {c.resolved ? (
-                      <CheckCircle2 className="mt-px size-3 shrink-0 text-[var(--ok-ink)]" strokeWidth={1.7} />
+                      <CheckCircle2
+                        className="mt-px size-3 shrink-0 text-[var(--ok-ink)]"
+                        strokeWidth={1.7}
+                      />
                     ) : (
-                      <AlertTriangle className="mt-px size-3 shrink-0 text-[var(--warn-ink)]" strokeWidth={1.7} />
+                      <AlertTriangle
+                        className="mt-px size-3 shrink-0 text-[var(--warn-ink)]"
+                        strokeWidth={1.7}
+                      />
                     )}
                     <span>
                       {RESOLVED_BY[c.resolved_by] ?? c.resolved_by}
@@ -500,7 +544,11 @@ export const DecisionDossier: React.FC<{
                       <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-[var(--surface-inset)]">
                         <div
                           className={`h-full rounded-full ${
-                            value >= 0.75 ? 'bg-[var(--ok-solid)]' : value >= 0.5 ? 'bg-[var(--warn-solid)]' : 'bg-[var(--danger-solid)]'
+                            value >= 0.75
+                              ? 'bg-[var(--ok-solid)]'
+                              : value >= 0.5
+                                ? 'bg-[var(--warn-solid)]'
+                                : 'bg-[var(--danger-solid)]'
                           }`}
                           style={{ width: `${Math.max(2, value * 100)}%` }}
                         />
@@ -534,7 +582,10 @@ export const DecisionDossier: React.FC<{
               {checks.map((check) => (
                 <li key={check.key} className="flex items-start gap-1.5">
                   {check.ok ? (
-                    <CheckCircle2 className="mt-px size-3.5 shrink-0 text-[var(--ok-ink)]" strokeWidth={1.7} />
+                    <CheckCircle2
+                      className="mt-px size-3.5 shrink-0 text-[var(--ok-ink)]"
+                      strokeWidth={1.7}
+                    />
                   ) : (
                     <XCircle className="mt-px size-3.5 shrink-0 text-[var(--danger-ink)]" strokeWidth={1.7} />
                   )}
@@ -597,10 +648,7 @@ export const DecisionDossier: React.FC<{
             </Disclosure>
           ) : null}
 
-          <Disclosure
-            title="损失与覆盖"
-            meta={card.coverage ? card.coverage.label : undefined}
-          >
+          <Disclosure title="损失与覆盖" meta={card.coverage ? card.coverage.label : undefined}>
             <dl className="grid grid-cols-2 gap-1.5">
               {(
                 [
@@ -622,14 +670,26 @@ export const DecisionDossier: React.FC<{
               <div className="mt-2 border-t border-[var(--border-subtle)] pt-2">
                 <div className="flex items-center justify-between gap-2 text-dense">
                   <span className="text-[var(--text-secondary)]">{card.coverage.label}</span>
-                  <Badge tone={card.coverage.tier === 'official' ? 'ok' : card.coverage.tier === 'reference' ? 'warn' : 'danger'} pill={false}>
+                  <Badge
+                    tone={
+                      card.coverage.tier === 'official'
+                        ? 'ok'
+                        : card.coverage.tier === 'reference'
+                          ? 'warn'
+                          : 'danger'
+                    }
+                    pill={false}
+                  >
                     {card.coverage.alert_eligible ? '可告警' : '不告警'}
                   </Badge>
                 </div>
                 {card.coverage.gaps.length > 0 ? (
                   <ul className="mt-1 space-y-0.5">
                     {card.coverage.gaps.map((g) => (
-                      <li key={g.dimension} className="flex items-center justify-between gap-2 text-meta text-[var(--text-tertiary)]">
+                      <li
+                        key={g.dimension}
+                        className="flex items-center justify-between gap-2 text-meta text-[var(--text-tertiary)]"
+                      >
                         <span>
                           {g.dimension} · {g.reason}
                         </span>
@@ -645,8 +705,14 @@ export const DecisionDossier: React.FC<{
             {card.limitations.length > 0 ? (
               <ul className="mt-2 space-y-0.5 border-t border-[var(--border-subtle)] pt-2">
                 {card.limitations.map((l, i) => (
-                  <li key={i} className="flex items-start gap-1 text-meta leading-relaxed text-[var(--text-tertiary)]">
-                    <AlertTriangle className="mt-px size-2.5 shrink-0 text-[var(--warn-ink)]" strokeWidth={1.8} />
+                  <li
+                    key={i}
+                    className="flex items-start gap-1 text-meta leading-relaxed text-[var(--text-tertiary)]"
+                  >
+                    <AlertTriangle
+                      className="mt-px size-2.5 shrink-0 text-[var(--warn-ink)]"
+                      strokeWidth={1.8}
+                    />
                     <span className="text-pretty">{l}</span>
                   </li>
                 ))}
@@ -655,7 +721,10 @@ export const DecisionDossier: React.FC<{
           </Disclosure>
 
           <section id="dossier-hitl" className="scroll-mt-2">
-            <SectionTitle title="人工裁决" meta={card.hitl_reasons.length > 0 ? `${card.hitl_reasons.length} 条理由` : undefined} />
+            <SectionTitle
+              title="人工裁决"
+              meta={card.hitl_reasons.length > 0 ? `${card.hitl_reasons.length} 条理由` : undefined}
+            />
             {card.hitl_status === 'pending' ? (
               <div className="mt-1.5 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-tint)] p-2.5">
                 <ul className="space-y-0.5">
@@ -683,7 +752,9 @@ export const DecisionDossier: React.FC<{
                     <Button
                       key={status}
                       size="sm"
-                      variant={status === 'rejected' ? 'danger' : status === 'approved' ? 'primary' : 'secondary'}
+                      variant={
+                        status === 'rejected' ? 'danger' : status === 'approved' ? 'primary' : 'secondary'
+                      }
                       disabled={hitlBusy}
                       onClick={() => onHitl(status)}
                     >
@@ -742,7 +813,10 @@ export const DecisionDossier: React.FC<{
                   .slice(-5)
                   .reverse()
                   .map((a) => (
-                    <li key={a.id} className="text-dense leading-relaxed text-pretty text-[var(--text-secondary)]">
+                    <li
+                      key={a.id}
+                      className="text-dense leading-relaxed text-pretty text-[var(--text-secondary)]"
+                    >
                       <span className="meta mr-1">{a.created_at.slice(5, 16).replace('T', ' ')}</span>
                       {a.text}
                     </li>
@@ -758,7 +832,13 @@ export const DecisionDossier: React.FC<{
                 导出
               </span>
               {(['md', 'json', 'jsonl'] as const).map((fmt) => (
-                <Button key={fmt} asChild variant="secondary" size="sm" className="h-6 px-2 font-mono-code text-meta">
+                <Button
+                  key={fmt}
+                  asChild
+                  variant="secondary"
+                  size="sm"
+                  className="h-6 px-2 font-mono-code text-meta"
+                >
                   <a href={briefUrl(card.run_id, fmt)} download={`${card.run_id}.${fmt}`}>
                     {fmt}
                   </a>

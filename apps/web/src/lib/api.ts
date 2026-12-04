@@ -82,7 +82,12 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 type SseHandler = (event: { event?: string; data: string }) => void;
 
-async function streamSse(path: string, payload: unknown, signal: AbortSignal | undefined, onEvent: SseHandler) {
+async function streamSse(
+  path: string,
+  payload: unknown,
+  signal: AbortSignal | undefined,
+  onEvent: SseHandler,
+) {
   const res = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -126,7 +131,11 @@ export async function verifyLlmKey(payload: {
   baseUrl?: string;
   model?: string;
 }): Promise<{ ok: boolean; latencyMs: number; model: string; error?: string }> {
-  return request('/api/init/verify-key', { method: 'POST', body: JSON.stringify(payload), timeoutMs: 40_000 });
+  return request('/api/init/verify-key', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    timeoutMs: 40_000,
+  });
 }
 
 export async function fetchCampaigns(): Promise<CampaignMeta[]> {
@@ -354,7 +363,12 @@ export async function updateSteward(patch: Partial<StewardConfig>): Promise<{ co
   return request('/api/steward', { method: 'PUT', body: JSON.stringify(patch) });
 }
 
-export async function runStewardNow(): Promise<{ ok: boolean; ran?: boolean; count?: number; reason?: string }> {
+export async function runStewardNow(): Promise<{
+  ok: boolean;
+  ran?: boolean;
+  count?: number;
+  reason?: string;
+}> {
   return request('/api/steward/run', { method: 'POST', timeoutMs: 180_000 });
 }
 
@@ -456,11 +470,19 @@ export async function fetchTutorialStatus(): Promise<TutorialStatus> {
   return request<TutorialStatus>('/api/tutorial/status');
 }
 
-export async function startTutorialSession(): Promise<{ ok: boolean; error?: string; series_count?: number }> {
+export async function startTutorialSession(): Promise<{
+  ok: boolean;
+  error?: string;
+  series_count?: number;
+}> {
   return request('/api/tutorial/start', { method: 'POST', body: '{}', timeoutMs: 60_000 });
 }
 
-export async function finishTutorialSession(): Promise<{ ok: boolean; demo_removed?: boolean; error?: string }> {
+export async function finishTutorialSession(): Promise<{
+  ok: boolean;
+  demo_removed?: boolean;
+  error?: string;
+}> {
   return request('/api/tutorial/finish', { method: 'POST' });
 }
 

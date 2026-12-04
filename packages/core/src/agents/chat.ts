@@ -26,10 +26,7 @@ export class ScholarChatAgent {
       : '';
 
     const system = `你是 CBR-MAW 跨境金融风险研究工作台的学者助手。请用清晰、严谨的中文回答金融学者的追问。严禁编造未在上下文中出现的数字。\n${ctxSummary}${memorySection}`;
-    const messages = [
-      ...(params.history ?? []),
-      { role: 'user' as const, content: params.question },
-    ];
+    const messages = [...(params.history ?? []), { role: 'user' as const, content: params.question }];
 
     const result = await this.router.streamChat({ system, messages, abortSignal: params.abortSignal });
     let fullText = '';
@@ -66,7 +63,10 @@ export class ScholarChatAgent {
           {
             id: 'root_card',
             component: 'Card',
-            props: { title: '关联研判快照（A2UI 实时核验）', subtitle: params.contextCard.as_of.slice(0, 10) },
+            props: {
+              title: '关联研判快照（A2UI 实时核验）',
+              subtitle: params.contextCard.as_of.slice(0, 10),
+            },
             children: ['chain_1', 'metrics_row'],
           },
           {

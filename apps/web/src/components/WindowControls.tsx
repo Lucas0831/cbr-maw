@@ -25,10 +25,7 @@ export const WindowControls: React.FC<{ className?: string }> = ({ className = '
   if (!bridge || bridge.platform === 'darwin') return null;
 
   return (
-    <div
-      data-window-control
-      className={`flex h-12 items-stretch [-webkit-app-region:no-drag] ${className}`}
-    >
+    <div data-window-control className={`flex h-12 items-stretch [-webkit-app-region:no-drag] ${className}`}>
       <button
         type="button"
         aria-label="最小化"

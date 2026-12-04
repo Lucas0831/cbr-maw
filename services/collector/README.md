@@ -116,19 +116,19 @@ go build -o bin/collector ./cmd/collector
 
 ## 数据新鲜度（`sources.health`）
 
-`docs/23 §4.5` 强制要求。新鲜度按**依赖序列最新可用观测日**判定，不是抓取时刻：
+`sources.health` 强制要求。新鲜度按**依赖序列最新可用观测日**判定，不是抓取时刻：
 
 | `freshness` | 判定（工作日近似交易日） |
 |---|---|
-| `fresh` | 最新可用日期距今 ≤ 30 个交易日（ADR-009 G2：可进实时叙事） |
+| `fresh` | 最新可用日期距今 ≤ 30 个交易日（可进实时叙事） |
 | `stale` | 31..60 个交易日（只能进历史回测/情景分析） |
-| `dead` | > 60 个交易日（docs/23 强制条款） |
+| `dead` | > 60 个交易日（强制降级） |
 | `unknown` | 没有任何观测数据 |
 
 - 数据来源：`<data_home>/intermediate/*.ndjson` 的 `obs_date`（不是 health 文件里的 `last_success_at`）。
 - `dependencies[]` 给出每个依赖序列的 `latest_available` / `observations` / `nan_rate` / `freshness`。
 - `nan_rate` = 缺失日期 ÷ **同频 panel 交易日总数**（全 panel 口径）。北向 2342/2902 → 19.3%，
-  vix 2892/2902 → 0.34%，与 `docs/18 §7.3` 一致。
+  vix 2892/2902 → 0.34%。
 - 来源整体 `freshness` 取全部依赖序列中最差的一档；文本来源（RSS/语料）无数值依赖时为 `unknown`。
 
 真实数据已锁定断言（`internal/service/freshness_test.go`）：northbound 最新 2024-08-16、

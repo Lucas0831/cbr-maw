@@ -12,7 +12,10 @@ export interface SemanticDimension {
 const SENTIMENT_LABELS: SentimentTier[] = ['非常负面', '轻微负面', '中性', '轻微积极', '非常积极'];
 const QUALITY_LABELS: QualityTier[] = ['极低', '较低', '中等', '较高', '极高'];
 
-function bucketize(val: number | null | undefined, isQuality: boolean): { label: SentimentTier | QualityTier; missing: boolean } {
+function bucketize(
+  val: number | null | undefined,
+  isQuality: boolean,
+): { label: SentimentTier | QualityTier; missing: boolean } {
   if (val === null || val === undefined || Number.isNaN(val)) {
     return { label: '缺失', missing: true };
   }

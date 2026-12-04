@@ -25,7 +25,8 @@ export function computeHlrWeightUpdate(params: {
     old_weight: params.oldWeight,
     new_weight: next,
     outcome_delta: Number(err.toFixed(4)),
-    reason: err < 0.25 ? '事后实际演化与预警方向一致，上调案例检索权重' : '事后实际演化存在偏差，下调案例检索权重',
+    reason:
+      err < 0.25 ? '事后实际演化与预警方向一致，上调案例检索权重' : '事后实际演化存在偏差，下调案例检索权重',
     updated_at: new Date().toISOString(),
   };
 }

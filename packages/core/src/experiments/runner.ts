@@ -81,8 +81,7 @@ function normalCdf(x: number): number {
   // Abramowitz–Stegun 7.1.26 误差函数近似。
   const t = 1 / (1 + 0.2316419 * Math.abs(x));
   const d = 0.3989423 * Math.exp((-x * x) / 2);
-  const prob =
-    d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  const prob = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
   return x > 0 ? 1 - prob : prob;
 }
 
@@ -155,7 +154,10 @@ export async function runAblationExperiment(opts: RunAblationOptions): Promise<E
       p_value: null,
       ci_95:
         lStats.n > 1
-          ? [Number((lStats.mean - 1.96 * Math.sqrt(lStats.variance / lStats.n)).toFixed(4)), Number((lStats.mean + 1.96 * Math.sqrt(lStats.variance / lStats.n)).toFixed(4))]
+          ? [
+              Number((lStats.mean - 1.96 * Math.sqrt(lStats.variance / lStats.n)).toFixed(4)),
+              Number((lStats.mean + 1.96 * Math.sqrt(lStats.variance / lStats.n)).toFixed(4)),
+            ]
           : null,
       runs_ok: runsOk,
       runs_failed: runsFailed,
@@ -175,8 +177,7 @@ export async function runAblationExperiment(opts: RunAblationOptions): Promise<E
 
   const totalRuns = results.reduce((s, r) => s + r.runs_ok + r.runs_failed, 0);
   const failedRuns = results.reduce((s, r) => s + r.runs_failed, 0);
-  const backend: ExperimentReport['backend'] =
-    !anyReal ? 'partial' : failedRuns > 0 ? 'partial' : 'real_llm';
+  const backend: ExperimentReport['backend'] = !anyReal ? 'partial' : failedRuns > 0 ? 'partial' : 'real_llm';
 
   return {
     experiment_id: `exp_${Date.now()}`,

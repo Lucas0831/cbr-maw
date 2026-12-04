@@ -1,20 +1,20 @@
-@import 'tailwindcss';
-@import 'tw-animate-css';
-@import 'streamdown/styles.css';
-@import '@fontsource-variable/geist';
-@import '@fontsource-variable/geist-mono';
-@import '@cbr-maw/design-system/tokens.css';
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "streamdown/styles.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@cbr-maw/design-system/tokens.css";
 
 /*
  * Tailwind v4 只自动扫描当前项目（apps/web）。设计系统与 A2UI 渲染器里的
  * 工具类必须显式登记，否则 animate-pulse / md:grid-cols-2 这类类名根本不会
  * 生成 CSS——组件会静默失效，且没有任何报错。
  */
-@source '../node_modules/streamdown/dist/*.js';
-@source '../node_modules/@openuidev/react-lang/dist/*.mjs';
-@source '../../../packages/design-system/src/**/*.{ts,tsx}';
-@source '../../../packages/a2ui-react/src/**/*.{ts,tsx}';
-@source '../../../packages/a2ui-catalog/src/**/*.{ts,tsx}';
+@source "../node_modules/streamdown/dist/*.js";
+@source "../node_modules/@openuidev/react-lang/dist/*.mjs";
+@source "../../../packages/design-system/src/**/*.{ts,tsx}";
+@source "../../../packages/a2ui-react/src/**/*.{ts,tsx}";
+@source "../../../packages/a2ui-catalog/src/**/*.{ts,tsx}";
 
 /*
  * 桌面端基础行为：窗口本身不可选择文本、不出现网页式手势与拖拽反馈；
@@ -38,7 +38,7 @@
   }
 
   main,
-  [role='dialog'],
+  [role="dialog"],
   input,
   textarea,
   pre,
@@ -49,10 +49,10 @@
   }
 
   button,
-  [role='button'],
-  [role='tab'],
-  [role='menuitem'],
-  [role='option'] {
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"] {
     cursor: default;
   }
 

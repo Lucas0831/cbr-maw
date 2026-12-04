@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { serve } from '@hono/node-server';
 import { resolveDataHome } from '@cbr-maw/core';
+import { serve } from '@hono/node-server';
 import { createCbrApp } from './app.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');

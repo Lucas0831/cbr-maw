@@ -23,7 +23,12 @@ const STAGE_META: Record<(typeof STAGES)[number], { title: string; sub: string }
 
 const LANES = [
   { id: 'regulator', label: '监管', ink: 'var(--role-regulator-ink)', tint: 'var(--role-regulator-tint)' },
-  { id: 'institution', label: '机构', ink: 'var(--role-institution-ink)', tint: 'var(--role-institution-tint)' },
+  {
+    id: 'institution',
+    label: '机构',
+    ink: 'var(--role-institution-ink)',
+    tint: 'var(--role-institution-tint)',
+  },
   { id: 'investor', label: '投资者', ink: 'var(--role-investor-ink)', tint: 'var(--role-investor-tint)' },
 ] as const;
 
@@ -96,7 +101,11 @@ const StageHead: React.FC<{ stage: string; count: number; active: boolean; compl
       <div className="flex items-center justify-between gap-1">
         <span className="font-mono-code text-meta font-medium text-[var(--text-primary)]">{stage}</span>
         {active ? (
-          <Loader2 className="size-3 animate-spin text-[var(--info-ink)]" strokeWidth={1.8} aria-label="进行中" />
+          <Loader2
+            className="size-3 animate-spin text-[var(--info-ink)]"
+            strokeWidth={1.8}
+            aria-label="进行中"
+          />
         ) : completed ? (
           <CheckCircle2 className="size-3 text-[var(--ok-ink)]" strokeWidth={1.8} aria-label="已完成" />
         ) : (
@@ -134,9 +143,7 @@ export const ProcessBoard: React.FC<{
     if (stage === 'R3') return [`识别 ${card.conflicts.length} 项跨主体分歧（档案摘要）`];
     if (stage === 'R4')
       return [
-        `已处置 ${
-          card.conflicts.filter((c) => c.resolved).length
-        } / ${card.conflicts.length} 项（档案摘要）`,
+        `已处置 ${card.conflicts.filter((c) => c.resolved).length} / ${card.conflicts.length} 项（档案摘要）`,
       ];
     return [`核验${card.verification.passed ? '通过' : '未通过'}（档案摘要）`];
   };
@@ -177,7 +184,10 @@ export const ProcessBoard: React.FC<{
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5">
           <span className="text-meta font-medium text-[var(--text-tertiary)]">外环</span>
           {prelude.slice(-4).map((ev, i) => (
-            <span key={i} className="rounded bg-[var(--surface-base)] px-1.5 py-0.5 text-meta text-[var(--text-secondary)]">
+            <span
+              key={i}
+              className="rounded bg-[var(--surface-base)] px-1.5 py-0.5 text-meta text-[var(--text-secondary)]"
+            >
               {ev.stage} · {ev.message}
             </span>
           ))}
@@ -248,7 +258,9 @@ export const ProcessBoard: React.FC<{
                     (() => {
                       const rc = roleCards.find((r) => r.role === lane.id);
                       if (!rc) {
-                        return <span className="text-meta text-[var(--text-tertiary)]">档案未包含该主体</span>;
+                        return (
+                          <span className="text-meta text-[var(--text-tertiary)]">档案未包含该主体</span>
+                        );
                       }
                       return (
                         <div className="space-y-1">
@@ -278,7 +290,10 @@ export const ProcessBoard: React.FC<{
                         const stageEvents = shared(stage);
                         const fallback = fallbackShared(stage);
                         return (
-                          <div key={stage} className="flex min-h-0 flex-col border-l border-[var(--border-subtle)] first:border-l-0">
+                          <div
+                            key={stage}
+                            className="flex min-h-0 flex-col border-l border-[var(--border-subtle)] first:border-l-0"
+                          >
                             <StageHead
                               stage={stage}
                               count={stageEvents.length}

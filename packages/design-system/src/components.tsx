@@ -13,8 +13,8 @@ export * from './ui/data.js';
 export * from './ui/feedback.js';
 export * from './ui/form.js';
 export * from './ui/navigation.js';
-export * from './ui/select.js';
 export * from './ui/overlay.js';
+export * from './ui/select.js';
 export * from './ui/toast.js';
 
 // ---------------------------------------------------------------------------

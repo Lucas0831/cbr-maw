@@ -1,8 +1,8 @@
 # contracts/ · 跨语言契约总纲（唯一真源）
 
 > 契约版本见 `VERSION`（语义化）。**任何方法、字段、错误码的变更必须先改这里，再改 schema，再改三语言实现。**
-> 契约清单与职责归属见 [docs/11-实施设计.md §10](../docs/11-实施设计.md)。
-> 旧版 Python 参考实现：`/mnt/shared/recently/commorcial/src/cbr/`（**只读语义参考，不迁代码**）。
+> 架构与进程划分见 [docs/architecture/final-design.md](../docs/architecture/final-design.md)，版本与发布流程见 [docs/guides/release.md](../docs/guides/release.md)。
+> 旧版 Python 参考实现在 `legacy/python` 分支（**只读语义参考，不迁代码**）。
 
 ## 1. 传输
 
@@ -128,7 +128,7 @@ sidecar.exe --workspace <path> --data-home <path> --resource-home <path> --log-l
 ```
 
 - 七个工具：`risk_measure`、`systemic_risk`、`capital_flow`、`funding_cost`、`scenario`、`forecast`、`knowledge_search`。
-- **权限与审计在 Dart，执行在 Rust**（见 docs/11 §5.5）：Dart 门卫先鉴权（`default_deny=true`），越权 → 只产 `permission_denied` 审计事件，**不发 RPC**。
+- **权限与审计在 TypeScript 编排层，执行在 Rust**：`packages/core/src/agents/gate/permission-gate.ts` 先按 `configs/roles.json` 的 `tool_permissions` 鉴权（`default_deny=true`），越权 → 只产 `permission_denied` 审计事件，**不发 RPC**。
 
 ## 5. PIT 时点纪律
 

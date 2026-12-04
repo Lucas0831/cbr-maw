@@ -57,7 +57,8 @@ export const BacktestPanel: React.FC = () => {
               历史危机回测
             </div>
             <p className="mt-1 max-w-[62ch] text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]">
-              对 5 份历史危机档案，在危机当日计算压力定级，再看 5/10/20 日后是否真的进入高压力。全程确定性计算、零 token，可随时重跑。
+              对 5 份历史危机档案，在危机当日计算压力定级，再看 5/10/20
+              日后是否真的进入高压力。全程确定性计算、零 token，可随时重跑。
             </p>
           </div>
           <Button
@@ -108,7 +109,9 @@ export const BacktestPanel: React.FC = () => {
               <Surface key={c.campaign_id} padding="sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="truncate text-dense font-medium text-[var(--text-primary)]">{c.title}</div>
+                    <div className="truncate text-dense font-medium text-[var(--text-primary)]">
+                      {c.title}
+                    </div>
                     <div className="meta mt-0.5">
                       {c.as_of.slice(0, 10)}
                       {c.baseline ? ` · CFSI ${c.baseline.cfsi.toFixed(1)}` : ''}

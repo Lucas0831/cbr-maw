@@ -101,7 +101,7 @@ printf '%s\n' \
 ### 2.3 `pit.ingest` — 中间文件入库
 
 - 输入：CSV（带表头）或 NDJSON（每行一个对象），字段 `series_id, obs_date, value, release_time?, source?, unit?`。
-- `release_time` 推导（`docs/05-数据抓取与时点设计.md` §6.1/6.2）：
+- `release_time` 推导（见 [终稿架构](../../docs/architecture/final-design.md) 与 `configs/sources.json` 的发布列约定）：
   - 有显式 `release_time` 列 → 逐行采用；
   - 否则按序列目录保守推导：境内日频 `obs_date 18:00 +08:00`；隔夜海外（VIX/SP500/US10Y/DXY）`obs_date+1 09:00`；月频 `obs_date+max(lag,10) 10:00`。
   - `declared` 可覆盖 `release_lag_days` / `publish_hour` / `publish_minute` / `tz_offset`。
@@ -177,7 +177,7 @@ NaN/Inf → `null`。实现见 `src/canon.rs`，黄金向量见 `contracts/golde
 
 - 相同 `(tool, version, as_of, params)` → 相同 `inputs_hash` / `evidence_id`。
 - 相同输入数据 → 相同 `hash`（证据载荷哈希）。
-- 权限与审计在 Dart 门卫层（见 `docs/11-实施设计.md` §5.5）；越权调用**不会**到达内核。
+- 权限与审计在 TypeScript 编排层（`packages/core/src/agents/gate/permission-gate.ts`）；越权调用**不会**到达内核。
 
 ### 知识库（`kb.index` / `kb.search` / `knowledge_search`）
 

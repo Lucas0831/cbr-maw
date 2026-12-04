@@ -53,7 +53,17 @@ export interface ButtonProps
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'secondary', size = 'md', asChild = false, loading = false, className, type = 'button', children, disabled, ...rest },
+  {
+    variant = 'secondary',
+    size = 'md',
+    asChild = false,
+    loading = false,
+    className,
+    type = 'button',
+    children,
+    disabled,
+    ...rest
+  },
   ref,
 ) {
   const Comp = asChild ? Slot.Root : 'button';
@@ -170,7 +180,13 @@ export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   pill?: boolean;
 }
 
-export const Badge: React.FC<BadgeProps> = ({ tone = 'neutral', pill = true, className, children, ...rest }) => (
+export const Badge: React.FC<BadgeProps> = ({
+  tone = 'neutral',
+  pill = true,
+  className,
+  children,
+  ...rest
+}) => (
   <span data-slot="badge" className={cn(badgeVariants({ tone, pill }), className)} {...rest}>
     {children}
   </span>
@@ -203,7 +219,14 @@ export interface AlertProps {
 }
 
 /** 行内提示。危险/警告只用于真的需要用户决策的地方，不做装饰。 */
-export const Alert: React.FC<AlertProps> = ({ tone = 'neutral', icon, title, children, action, className }) => (
+export const Alert: React.FC<AlertProps> = ({
+  tone = 'neutral',
+  icon,
+  title,
+  children,
+  action,
+  className,
+}) => (
   <div
     data-slot="alert"
     role={tone === 'danger' ? 'alert' : 'status'}

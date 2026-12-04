@@ -1,8 +1,8 @@
-import path from 'node:path';
 import fs from 'node:fs';
-import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } from 'electron';
-import type { MenuItemConstructorOptions, WebContents } from 'electron';
+import path from 'node:path';
 import { createCbrApp } from '@cbr-maw/server';
+import type { MenuItemConstructorOptions, WebContents } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } from 'electron';
 import { SafeStorageSecretStore } from './secure-store.js';
 
 /**
@@ -77,9 +77,7 @@ function createWindow() {
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
     trafficLightPosition: process.platform === 'darwin' ? { x: 14, y: 14 } : undefined,
     titleBarOverlay:
-      process.platform === 'win32'
-        ? { color: '#0a0a0a', symbolColor: '#fafafa', height: 48 }
-        : undefined,
+      process.platform === 'win32' ? { color: '#0a0a0a', symbolColor: '#fafafa', height: 48 } : undefined,
     backgroundColor: '#000000',
     show: false,
     webPreferences: {

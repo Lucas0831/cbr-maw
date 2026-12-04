@@ -96,7 +96,9 @@ export function computeDelta(prev: DecisionCard | null, curr: DecisionCard): Car
     .filter((a) => a.from !== a.to);
 
   const prevConflictIds = new Set(prev.conflicts.map((c) => c.conflict_id));
-  const conflictsAdded = curr.conflicts.filter((c) => !prevConflictIds.has(c.conflict_id) && !c.resolved).length;
+  const conflictsAdded = curr.conflicts.filter(
+    (c) => !prevConflictIds.has(c.conflict_id) && !c.resolved,
+  ).length;
   const conflictsResolved = curr.conflicts.filter(
     (c) => !prevConflictIds.has(c.conflict_id) && c.resolved,
   ).length;
@@ -143,7 +145,12 @@ export function computeDelta(prev: DecisionCard | null, curr: DecisionCard): Car
   const horizonMoved = [horizons.h5, horizons.h10, horizons.h20].some(
     (d) => d !== null && Math.abs(d) >= MATERIALITY.probability,
   );
-  const material = Boolean(riskLevel) || actions.length > 0 || conflictsAdded > 0 || horizonMoved || Boolean(confidenceDelta);
+  const material =
+    Boolean(riskLevel) ||
+    actions.length > 0 ||
+    conflictsAdded > 0 ||
+    horizonMoved ||
+    Boolean(confidenceDelta);
 
   let quietReason: string | undefined;
   if (!material) {
