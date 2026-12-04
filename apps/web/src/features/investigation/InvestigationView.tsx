@@ -16,6 +16,7 @@ import {
   submitHitl,
   uploadDroppedFile,
 } from '../../lib/api';
+import { makeEvidenceResolver } from '../../lib/evidenceResolver';
 import { useSetSpace } from '../../lib/nav';
 import type { Search } from '../../router';
 import { useAgentSessionStore } from '../../store/agentSession';
@@ -395,6 +396,7 @@ export const InvestigationView: React.FC = () => {
                       {t.surfaceId ? (
                         <A2uiSurfaceRenderer
                           surfaceId={t.surfaceId}
+                          resolveEvidence={makeEvidenceResolver(currentCard)}
                           onAction={async (actionId, idempotencyKey) => {
                             const res = await submitA2uiAction(actionId, idempotencyKey);
                             addChatTurn({
