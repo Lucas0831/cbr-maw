@@ -55,6 +55,11 @@ jobs:
         with:
           workspaces: services/kernel
 
+      # lance-encoding 的 build script 需要 protoc，三个平台都没有预装。
+      - uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: services/collector/go.mod
