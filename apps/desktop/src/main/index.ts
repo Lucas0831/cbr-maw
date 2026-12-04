@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createCbrApp } from '@cbr-maw/server';
 import type { MenuItemConstructorOptions, WebContents } from 'electron';
 import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } from 'electron';
+import { isOsintNavigationAllowed, OSINT_PARTITION, osintPermissionGranted } from './osint-sandbox.js';
 import { SafeStorageSecretStore } from './secure-store.js';
 
 /**
@@ -192,9 +193,30 @@ app.whenReady().then(() => {
   ipcMain.handle('cbr:window:close', () => mainWin?.close());
   ipcMain.handle('cbr:secrets:hasKey', async () => Boolean(await secrets.get('DEEPSEEK_API_KEY')));
 
+  // 安全域 B（OSINT 沙箱）：独立分区、零 preload、权限全拒、导航按源精确比对。
+  setupOsintSandbox();
+
   createWindow();
   installMenu();
 });
+
+/**
+ * 初始化安全域 B 的 Chromium OSINT 沙箱。
+ *
+ * 只在这里挂载会话级守卫；具体抓取逻辑（webRequest/CDP 捕获、登录窗）在后续阶段接入。
+ * 安全基线来自 `osint-sandbox.ts` 的纯数据配置，便于单测锁定、避免被误改。
+ */
+function setupOsintSandbox() {
+  const osintSession = session.fromPartition(OSINT_PARTITION);
+  osintSession.setPermissionRequestHandler((_wc, _permission, callback) =>
+    callback(osintPermissionGranted()),
+  );
+  osintSession.setPermissionCheckHandler(() => osintPermissionGranted());
+  // 阻断任何试图把 OSINT 分区的 Cookie/缓存挪进默认分区的通道。
+  osintSession.webRequest.onBeforeRequest((details, callback) => {
+    callback({ cancel: !isOsintNavigationAllowed(details.url) && details.resourceType === 'mainFrame' });
+  });
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

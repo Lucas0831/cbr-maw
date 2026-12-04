@@ -655,4 +655,5 @@ export interface RecallHit {
 - ✅ **跨会话沉淀 `consolidate`**：与 `reflection` 拆名，把候选结论去重、冲突检测（并列保留）后经收件箱闸门进入待审提案，PIT 严格模式下直接跳过未来证据；`/api/consolidate` 接线，绝不直接写正式知识库。
 - ✅ **JEV 控制点库（§8.1 剩余决策点）**：`llm/control-points.ts` 提供探索停止判定、HITL 升级（L1/L2 静态强制、JEV 只升不降）、OSINT 相关性评分、动态 UI 模板路由；每个都返回 `decided/confidence`，不可用或低置信度走保守确定性默认分支，纯函数可离线重放与消融。
 - ✅ **Brainstorm 半透膜沙箱（§9.2）**：`collab/brainstorm.ts` 实现「读共享（按 PIT 过滤未来证据）· 写沙箱（强制 `hypothesis`，绝不自动晋升）」，硬性最大轮数/token 预算，晋升必须绑定证据并经收件箱人审；`/api/brainstorm/*` 接线。
-- ⬜ 把控制点接入 ToolLoopAgent 运行时循环、多蜂群黑板并发调度、Chromium `persist:osint` 沙箱、GEPA 离线优化闭环、Brainstorm 前端群聊页。
+- ✅ **Chromium OSINT 沙箱安全基线（§12.3/§14）**：`apps/desktop/src/main/osint-sandbox.ts` 以纯数据固化 `persist:osint` 分区、零 preload、`sandbox/contextIsolation`、`nodeIntegration=false`、权限全拒、导航按源精确比对（拦截 `cbr-app/file/devtools`）；main 进程用 `session.fromPartition` 挂载会话级守卫，单测断言 `webPreferences` 与导航白名单。
+- ⬜ 把控制点接入 ToolLoopAgent 运行时循环、多蜂群黑板并发调度、OSINT 抓取执行（webRequest/CDP 捕获与登录窗）、GEPA 离线优化闭环、Brainstorm 前端群聊页。
