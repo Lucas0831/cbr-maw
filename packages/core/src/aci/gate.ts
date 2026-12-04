@@ -83,6 +83,14 @@ export class AciGate {
   }
 
   /**
+   * 角色可见的信息域集合，供 `knowledge.recall` 的域过滤使用。
+   * `single` 角色与未知角色返回空数组（= 不做域过滤，交由上层默认拒绝兜底）。
+   */
+  allowedDomains(ctx: AciContext): string[] {
+    if (ctx.roleId === 'single') return [];
+    return this.policy(ctx.roleId)?.info_permissions ?? [];
+  }
+  /**
    * PIT 校验：`max_source_as_of` 不得晚于会话 `as_of`。
    * 严格模式一律拒绝；非严格模式只允许 `available_at <= as_of`。
    */

@@ -19,6 +19,10 @@ export interface VerbDeps {
   gate: AciGate;
   /** 会话工作区绝对路径。 */
   workspaceDir: string;
+  /** 可选：本地待审收件箱（桌面端注入；服务端无 UI 时可缺省）。 */
+  inbox?: import('../collab/inbox.js').ProposalInbox;
+  /** 提案的额外溯源（agent_id / scope），缺省用会话派生值。 */
+  provenance?: { agent_id?: string; scope?: import('@cbr-maw/contracts').SessionScope };
 }
 
 /** 7 个常驻动词的名称（不含 `tool_search`，它由 harness 单独注册）。 */
@@ -53,7 +57,7 @@ export async function verbFind(
   try {
     const { recall } = await import('../knowledge/recall.js');
     const hits = await recall(
-      { kernel: deps.kernel },
+      { kernel: deps.kernel, allowedDomains: deps.gate.allowedDomains(ctx) },
       {
         query: input.query,
         scope: 'session',
@@ -379,12 +383,51 @@ export async function verbPropose(
       }),
     };
   }
+  if (!deps.inbox) {
+    return {
+      payload: aciErr({
+        kind: 'E_NOT_FOUND',
+        reason: '提案收件箱未接线',
+        hint: '请在桌面端运行（本地收件箱需 UI 审批）；当前可先把结论写入工作区（note）。',
+      }),
+    };
+  }
+  // 最大可用时点：由调用方从证据池计算；缺省退化为会话 as_of（保守）。
+  const maxSourceAsOf = (input.payload as { max_source_as_of?: string } | undefined)?.max_source_as_of;
+  const result = deps.inbox.submit({
+    target: input.target,
+    kind: input.kind,
+    payload: input.payload,
+    evidence_uris: input.evidence_uris,
+    scope: deps.provenance?.scope,
+    as_of: ctx.asOf,
+    pit_strict: ctx.pitStrict,
+    max_source_as_of: maxSourceAsOf ?? ctx.asOf,
+    provenance: {
+      session_id: ctx.sessionId,
+      role: ctx.roleId,
+      agent_id: deps.provenance?.agent_id ?? ctx.sessionId,
+      proposed_at: new Date().toISOString(),
+    },
+  });
+  if (!result.ok) {
+    return {
+      payload: aciErr({
+        kind: result.kind,
+        reason: result.reason,
+        hint: result.hint,
+      }),
+    };
+  }
   return {
-    payload: aciErr({
-      kind: 'E_NOT_FOUND',
-      reason: '提案收件箱尚未接线',
-      hint: 'Phase 2 上线本地待审收件箱；当前请把结论写入工作区（note）。',
-    }),
+    payload: {
+      ok: true,
+      handle: `bb://${result.proposal.id}`,
+      as_of: ctx.asOf,
+      summary: `提案已进入本地待审收件箱（${result.proposal.target} · ${result.proposal.status}）`,
+      preview: { proposal_id: result.proposal.id, status: result.proposal.status },
+      provenance: { source: 'proposal-inbox' },
+    },
   };
 }
 

@@ -1,4 +1,4 @@
-import type { AnalysisMode, DecisionCard } from '@cbr-maw/contracts';
+import type { AnalysisMode, DecisionCard, HarnessFingerprint } from '@cbr-maw/contracts';
 
 export interface ExperimentRunConfig {
   preset: 'P1' | 'P2' | 'P3';
@@ -46,6 +46,8 @@ export interface ExperimentReport {
   backend: 'deterministic_kernel' | 'real_llm' | 'partial';
   created_at: string;
   config: ExperimentRunConfig;
+  /** 本次实验锁定的可复现指纹（取首个成功决策卡）；无成功样本时为 null。 */
+  harness_fingerprint: HarnessFingerprint | null;
   results: ExperimentArmResult[];
   honesty_note: string;
 }
@@ -108,6 +110,7 @@ export async function runAblationExperiment(opts: RunAblationOptions): Promise<E
   const results: ExperimentArmResult[] = [];
   const perArmLosses = new Map<AnalysisMode, number[]>();
   let anyReal = false;
+  let lockedFingerprint: HarnessFingerprint | null = null;
 
   for (const arm of config.arms) {
     const losses: number[] = [];
@@ -125,6 +128,8 @@ export async function runAblationExperiment(opts: RunAblationOptions): Promise<E
         const card = await runArm(arm, date, config.weak_evidence);
         runsOk++;
         anyReal = true;
+        // 锁定首个决策卡的指纹：同一实验配置必须可跨时间复现。
+        if (!lockedFingerprint && card.harness_fingerprint) lockedFingerprint = card.harness_fingerprint;
         losses.push(card.loss.weighted_action_loss);
         penalties.push(card.loss.unresolved_conflict_penalty);
         costs.push(card.loss.coordination_cost);
@@ -185,6 +190,7 @@ export async function runAblationExperiment(opts: RunAblationOptions): Promise<E
     backend,
     created_at: new Date().toISOString(),
     config,
+    harness_fingerprint: lockedFingerprint,
     results,
     honesty_note: [
       `共 ${totalRuns} 轮，成功 ${totalRuns - failedRuns} 轮，失败 ${failedRuns} 轮。`,
@@ -222,6 +228,9 @@ export function exportExperimentReport(report: ExperimentReport, format: 'md' | 
     `# CBR-MAW 消融实验报告 (${report.preset})`,
     `- **实验编号**：\`${report.experiment_id}\``,
     `- **后端口径**：${report.backend}`,
+    report.harness_fingerprint
+      ? `- **harness_fingerprint**：\`prompt_registry=${report.harness_fingerprint.prompt_registry_hash.slice(0, 12)} · jev=${report.harness_fingerprint.jev_version ?? 'off'} · tools=${report.harness_fingerprint.tool_registry_version} · pit_strict=${report.harness_fingerprint.pit_strict}\``
+      : '- **harness_fingerprint**：无成功样本，未锁定指纹。',
     '',
     `| 实验臂 | L_action | 治理惩罚 | μ·C | 旧 CBR 信号损失 | 草稿拒绝率 | 证据门槛完成率 | 样本量 | p 值 |`,
     '|---|---|---|---|---|---|---|---|---|',

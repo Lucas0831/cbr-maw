@@ -164,6 +164,17 @@ export const LossBreakdownSchema = z.object({
 });
 export type LossBreakdown = z.infer<typeof LossBreakdownSchema>;
 
+/** 论文可复现指纹（harness-redesign §13.3）。提前定义，供 DecisionCardSchema 引用。 */
+export const HarnessFingerprintSchema = z.object({
+  prompt_registry_hash: z.string(),
+  model_slots: z.record(z.string(), z.object({ provider: z.string(), model: z.string() })),
+  jev_version: z.string().nullable(),
+  tool_registry_version: z.string(),
+  active_skills_hash: z.string(),
+  pit_strict: z.boolean(),
+});
+export type HarnessFingerprint = z.infer<typeof HarnessFingerprintSchema>;
+
 export const DecisionCardSchema = z.object({
   run_id: z.string(),
   as_of: z.string(),
@@ -260,6 +271,8 @@ export const DecisionCardSchema = z.object({
   hitl_required: z.boolean(),
   hitl_reasons: z.array(z.string()),
   hitl_status: z.enum(['none', 'pending', 'approved', 'rejected', 'overridden']).default('none'),
+  /** 论文可复现指纹（harness-redesign §13.3）：锁定同一实验配置跨时间可复现。 */
+  harness_fingerprint: HarnessFingerprintSchema.nullable().default(null),
   limitations: z.array(z.string()),
   total_tokens: z.number(),
   total_latency_ms: z.number(),
@@ -748,18 +761,8 @@ export const RecallHitSchema = z.object({
 export type RecallHit = z.infer<typeof RecallHitSchema>;
 
 // ---------------------------------------------------------------------------
-// 论文可复现指纹与 Prompt 清单
+// Prompt 清单
 // ---------------------------------------------------------------------------
-
-export const HarnessFingerprintSchema = z.object({
-  prompt_registry_hash: z.string(),
-  model_slots: z.record(z.string(), z.object({ provider: z.string(), model: z.string() })),
-  jev_version: z.string().nullable(),
-  tool_registry_version: z.string(),
-  active_skills_hash: z.string(),
-  pit_strict: z.boolean(),
-});
-export type HarnessFingerprint = z.infer<typeof HarnessFingerprintSchema>;
 
 export const PromptManifestSchema = z.object({
   id: z.string(),

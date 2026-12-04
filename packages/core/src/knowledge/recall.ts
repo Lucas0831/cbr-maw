@@ -12,7 +12,12 @@ import type { SidecarSupervisor } from '../sidecar/supervisor.js';
 
 export interface RecallDeps {
   kernel: SidecarSupervisor;
-  /** 角色可见的信息域；空数组表示不做域过滤（如 single 角色）。 */
+  /**
+   * 角色可见的信息域（`roles.json` 的 `info_permissions`）。
+   * - `undefined` / 空数组：不做域过滤（如 `single` 角色、UI 的 Cmd+K 全局搜索）。
+   * - 非空：只保留能判定落在可见域内的命中；无法判定域的记忆/知识命中保守保留
+   *   （它们来自本会话已授权的知识库，域过滤主要针对跨域泄漏的序列目录）。
+   */
   allowedDomains?: string[];
 }
 
@@ -24,6 +29,8 @@ interface MemoryHit {
   store?: string;
   score?: number;
   available_at?: string;
+  /** 可选的信息域标签，由内核在具备时回填。 */
+  domain?: string;
 }
 
 interface KbHit {
@@ -33,6 +40,8 @@ interface KbHit {
   source_id?: string;
   score?: number;
   published_at?: string;
+  /** 可选的信息域标签，由内核在具备时回填。 */
+  domain?: string;
 }
 
 /** PIT 复核：可用时点晚于 as_of 的条目一律剔除（严格模式下同时看 max_source_as_of）。 */
@@ -47,8 +56,31 @@ function wants(req: RecallRequest, source: RecallRequest['sources'][number]): bo
   return req.sources.length === 0 || req.sources.includes(source);
 }
 
+/**
+ * 信息域过滤（harness-redesign §11.3 硬约束：按 `info_permissions` 过滤来源）。
+ *
+ * - 序列：`series_id` 本身就是域路径（`market.cn_equity.csi300` → 域 `market.cn_equity`），
+ *   按段前缀匹配 allowed 域（`macro` 可匹配 `macro.cpi.cn`）。
+ * - 记忆/知识：若内核回填了 `domain` 则同样按前缀判定；未回填则保守保留，
+ *   避免把已授权的会话知识误杀。
+ */
+function domainAllowed(allowed: string[], domain: string): boolean {
+  return allowed.some((d) => domain === d || domain.startsWith(`${d}.`));
+}
+
+function seriesDomainAllowed(allowed: string[], seriesId: string): boolean {
+  return domainAllowed(allowed, seriesId);
+}
+
+function tagDomainAllowed(allowed: string[], domain: string | undefined): boolean {
+  // 无域标签时不拒绝：跨域泄漏的主要风险面是序列目录，记忆/知识来自已授权知识库。
+  if (!domain) return true;
+  return domainAllowed(allowed, domain);
+}
+
 export async function recall(deps: RecallDeps, req: RecallRequest): Promise<RecallHit[]> {
   const hits: RecallHit[] = [];
+  const allowed = (deps.allowedDomains ?? []).filter((d) => d.length > 0);
 
   if (wants(req, 'memory')) {
     try {
@@ -60,6 +92,7 @@ export async function recall(deps: RecallDeps, req: RecallRequest): Promise<Reca
       for (const hit of res?.hits ?? []) {
         const record = { available_at: hit.available_at };
         if (!pitOk(record, req)) continue;
+        if (allowed.length > 0 && !tagDomainAllowed(allowed, hit.domain)) continue;
         hits.push({
           uri: `mem://${String(hit.id ?? '')}`,
           kind: 'memory',
@@ -85,6 +118,7 @@ export async function recall(deps: RecallDeps, req: RecallRequest): Promise<Reca
       for (const hit of res?.hits ?? []) {
         const record = { available_at: hit.published_at };
         if (!pitOk(record, req)) continue;
+        if (allowed.length > 0 && !tagDomainAllowed(allowed, hit.domain)) continue;
         hits.push({
           uri: `kb://${String(hit.chunk_id ?? '')}`,
           kind: 'kb',
@@ -107,6 +141,7 @@ export async function recall(deps: RecallDeps, req: RecallRequest): Promise<Reca
       };
       for (const s of res?.suggestions ?? []) {
         if (!s.series_id) continue;
+        if (allowed.length > 0 && !seriesDomainAllowed(allowed, s.series_id)) continue;
         hits.push({
           uri: `series://${s.series_id}`,
           kind: 'series',

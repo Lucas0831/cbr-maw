@@ -8,6 +8,7 @@ import type {
   ConflictRecord,
   DecisionCard,
   EvidenceItem,
+  HarnessFingerprint,
   LossBreakdown,
   RiskLevel,
   RoleId,
@@ -16,6 +17,7 @@ import type {
   SemanticCheck,
   SubjectAction,
 } from '@cbr-maw/contracts';
+import type { DecisionPort } from '../llm/decision-port.js';
 import type { JevJudgeClient } from '../llm/jev.js';
 import type { SlotRouter } from '../llm/slot-router.js';
 import { loadRegistry, type PromptRegistry } from '../prompts/registry.js';
@@ -26,6 +28,7 @@ import {
   factorsFromCard,
 } from '../research/coverage.js';
 import type { SidecarSupervisor } from '../sidecar/supervisor.js';
+import { classifyConflicts } from './conflict-classifier.js';
 import { PermissionGate, type RolePolicy } from './gate/permission-gate.js';
 
 export interface OrchestratorDeps {
@@ -35,6 +38,10 @@ export interface OrchestratorDeps {
   rolesConfig: { roles: Record<string, RolePolicy>; orchestration: Record<string, number> };
   promptsDir: string;
   dataHome: string;
+  /** 可选：JEV 统一决策层，用于 R3 冲突精细化分类；缺省走确定性规则。 */
+  decisionPort?: DecisionPort;
+  /** 可选：可复现指纹（由服务端计算注入）；缺省则卡片不带指纹。 */
+  fingerprint?: HarnessFingerprint;
 }
 
 export interface RunInvestigationInput {
@@ -555,57 +562,26 @@ export class InvestigationOrchestrator {
 
     // 5. R3 分歧识别 & R4 冲突仲裁（仅在 collaborative 模式下跨主体协调）
     this.emit(onEvent, runId, 'R3', 'stage_start', '识别跨主体事实/方向/偏好分歧');
-    const conflicts: ConflictRecord[] = [];
+    const conflicts: ConflictRecord[] = await classifyConflicts(
+      { runId, mode, roleCards, allClaims },
+      this.deps.decisionPort,
+    );
     if (mode === 'collaborative') {
-      const levels = new Set(roleCards.map((c) => c.risk_level));
-      if (levels.size > 1) {
-        conflicts.push({
-          conflict_id: `conf_pref_${runId.slice(-4)}`,
-          kind: 'preference',
-          topic: '主体风险定级与损失偏好差异',
-          roles_involved: ROLE_ORDER,
-          positions: Object.fromEntries(
-            roleCards.map((c) => [c.role, `${c.risk_level} (${c.action_label_zh})`]),
-          ),
-          resolved: true,
-          resolved_by: 'preserved_preference',
-          resolution_note:
-            '三主体损失函数与预测窗口（5/10/20日）存在实质差异，按规范保留各自观点不强行统一。',
-        });
-      }
-
-      const conflictedClaims = allClaims.filter((c) => c.status === 'conflicted');
-      if (conflictedClaims.length > 0) {
-        for (const cc of conflictedClaims) {
-          conflicts.push({
-            conflict_id: `conf_fact_${cc.claim_id}`,
-            kind: 'fact',
-            topic: cc.subject,
-            roles_involved: [cc.role],
-            positions: { [cc.role]: cc.text },
-            resolved: true,
-            resolved_by: 'tool_recompute',
-            resolution_note: 'R4 工具重算与证据等级仲裁已完成覆盖修正，并触发主体离散行动重估。',
-          });
-          // FR-11: 事实冲突裁决触发主体离散行动修正
-          const targetCard = roleCards.find((rc) => rc.role === cc.role);
-          if (targetCard && !targetCard.action_revised) {
-            const prev = targetCard.recommended_action;
-            const nextAction: SubjectAction =
-              targetCard.role === 'regulator'
-                ? 'Watch'
-                : targetCard.role === 'institution'
-                  ? 'Hedge'
-                  : 'Hold';
-            if (prev !== nextAction) {
-              targetCard.action_revised = {
-                from: prev,
-                to: nextAction,
-                reason: `R4 仲裁修正事实主张 ${cc.subject} 后重估行动`,
-              };
-              targetCard.recommended_action = nextAction;
-              targetCard.action_label_zh = ACTION_ZH[nextAction];
-            }
+      // FR-11: 事实/方向冲突裁决触发主体离散行动修正（偏好差异并列保留，不修正）。
+      for (const cc of allClaims.filter((c) => c.status === 'conflicted')) {
+        const targetCard = roleCards.find((rc) => rc.role === cc.role);
+        if (targetCard && !targetCard.action_revised) {
+          const prev = targetCard.recommended_action;
+          const nextAction: SubjectAction =
+            targetCard.role === 'regulator' ? 'Watch' : targetCard.role === 'institution' ? 'Hedge' : 'Hold';
+          if (prev !== nextAction) {
+            targetCard.action_revised = {
+              from: prev,
+              to: nextAction,
+              reason: `R4 仲裁修正事实主张 ${cc.subject} 后重估行动`,
+            };
+            targetCard.recommended_action = nextAction;
+            targetCard.action_label_zh = ACTION_ZH[nextAction];
           }
         }
       }
@@ -755,6 +731,7 @@ export class InvestigationOrchestrator {
       hitl_required: hitlReasons.length > 0,
       hitl_reasons: hitlReasons,
       hitl_status: hitlReasons.length > 0 ? 'pending' : 'none',
+      harness_fingerprint: this.deps.fingerprint ?? null,
       limitations: limitations.slice(0, 8),
       total_tokens: totalTokens,
       total_latency_ms: totalLatency,

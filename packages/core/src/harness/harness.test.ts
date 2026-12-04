@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { computeHarnessFingerprint, hashDirectory } from './fingerprint.js';
 import { isPitAllowed, resolveResearchUnit } from './session.js';
-import type { AgentSession } from '@cbr-maw/contracts';
+import { DecisionCardSchema, type AgentSession } from '@cbr-maw/contracts';
 
 const baseSession: AgentSession = {
   id: 's1',
@@ -78,5 +78,63 @@ describe('harness fingerprint', () => {
       'tool_registry_version',
     ]);
     expect(fp.pit_strict).toBe(true);
+  });
+});
+
+describe('decision card fingerprint', () => {
+  it('parses a card carrying a harness fingerprint and defaults to null when absent', () => {
+    const fp = computeHarnessFingerprint({
+      promptsDir: fs.mkdtempSync(path.join(os.tmpdir(), 'cbr-fp3-')),
+      modelSlots: { long_context_causal: { provider: 'deepseek', model: 'm' } },
+      jevVersion: 'jev-1.14.0',
+      toolRegistryVersion: 'tools-v1',
+      pitStrict: true,
+    });
+    const base = {
+      run_id: 'run_1',
+      as_of: '2024-08-05',
+      mode: 'collaborative',
+      risk_level: 'medium',
+      confidence: 0.5,
+      quantitative_verified: true,
+      lead_time_days: 5,
+      headline: 'h',
+      cfsi_value: null,
+      cfsi_percentile: null,
+      horizon_probs: { h5: null, h10: null, h20: null },
+      transmission_chain: [],
+      role_cards: [],
+      evidence: [],
+      conflicts: [],
+      semantic_checks: [],
+      verification: {
+        passed: true,
+        citation_ok: true,
+        pit_leakage_count: 0,
+        numeric_consistency_ok: true,
+        permission_violations: 0,
+        unresolved_conflicts: 0,
+        budget_truncated: false,
+      },
+      loss: {
+        per_subject_action_loss: {},
+        weighted_action_loss: 0,
+        unresolved_conflict_penalty: 0,
+        jev_refuted_ratio: 0,
+        coordination_cost: 0,
+        cost_adjusted_objective: 0,
+        legacy_signal_loss: 0,
+      },
+      hitl_required: false,
+      hitl_reasons: [],
+      limitations: [],
+      total_tokens: 0,
+      total_latency_ms: 0,
+      created_at: '2024-08-05T00:00:00Z',
+    };
+    const withFp = DecisionCardSchema.parse({ ...base, harness_fingerprint: fp });
+    expect(withFp.harness_fingerprint?.jev_version).toBe('jev-1.14.0');
+    const withoutFp = DecisionCardSchema.parse(base);
+    expect(withoutFp.harness_fingerprint).toBeNull();
   });
 });

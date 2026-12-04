@@ -15,9 +15,11 @@ import {
   AnnotationStore,
   assessCoverage,
   buildCaseFile,
+  computeHarnessFingerprint,
   computeHlrWeightUpdate,
   computeLedgerStats,
   computeMediaToneSeries,
+  createDecisionPort,
   createGatewayModel,
   DataPipeline,
   DEFAULT_NOTIFY_CONFIG,
@@ -35,6 +37,7 @@ import {
   MonitorService,
   maskSecret,
   type NotifyConfig,
+  ProposalInbox,
   parseOfflineFeaturePack,
   readJsonState,
   recall,
@@ -148,6 +151,31 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   const rolesConfig = JSON.parse(fs.readFileSync(path.join(repoRoot, 'configs/roles.json'), 'utf8'));
   const promptsDir = path.join(repoRoot, 'configs/prompts');
   const promptRegistry = loadRegistry(promptsDir);
+
+  // JEV 统一决策层：把实验性 DecisionModel 隔离在 DecisionPort 内，业务层只依赖自有接口。
+  const decisionPort = createDecisionPort({
+    secrets,
+    baseUrl: process.env.JEV_BASE_URL,
+    model: process.env.JEV_MODEL,
+    cacheDir: path.join(dataHome, 'state', 'jev'),
+    tracePath: path.join(dataHome, 'traces', 'jev-decisions.jsonl'),
+  });
+
+  // 论文可复现指纹：提示词注册表 + 模型槽位 + JEV 版本 + 工具注册表版本。
+  const routerCfg = router.getConfig();
+  const harnessFingerprint = computeHarnessFingerprint({
+    promptsDir,
+    modelSlots: {
+      long_context_causal: { provider: routerCfg.provider, model: routerCfg.model },
+      strict_tool_call: { provider: routerCfg.provider, model: routerCfg.model },
+      multimodal_fast: { provider: routerCfg.provider, model: routerCfg.model },
+      reflection: { provider: routerCfg.provider, model: routerCfg.model },
+    },
+    jevVersion: decisionPort.model,
+    toolRegistryVersion: 'tools-v1',
+    pitStrict: true,
+  });
+
   const orchestrator = new InvestigationOrchestrator({
     kernel,
     router,
@@ -155,10 +183,13 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     rolesConfig,
     promptsDir,
     dataHome,
+    decisionPort,
+    fingerprint: harnessFingerprint,
   });
   const agentStore = new AgentStore(dataHome);
   const threads = new ThreadStore(dataHome);
   const aciGate = new AciGate({ roles: rolesConfig.roles });
+  const inbox = new ProposalInbox({ dataHome, port: decisionPort });
   const pipeline = new DataPipeline({ kernel, collector, dataHome, repoRoot });
   ensureDataLayout(dataHome);
 
@@ -793,16 +824,64 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       });
       return c.json(out.payload);
     }
+    if (body.verb === 'propose') {
+      const { verbPropose } = await import('@cbr-maw/core');
+      const out = await verbPropose({ kernel, gate: aciGate, workspaceDir: unit.workspaceDir, inbox }, ctx, {
+        target: String(body.input?.target ?? 'wiki') as 'blackboard' | 'wiki' | 'skill',
+        kind: String(body.input?.kind ?? 'note'),
+        payload: body.input?.payload ?? {},
+        evidence_uris: Array.isArray(body.input?.evidence_uris)
+          ? (body.input?.evidence_uris as string[])
+          : [],
+      });
+      return c.json(out.payload);
+    }
     return c.json(
       {
         ok: false,
         kind: 'E_INVALID_PARAMS',
         reason: `不支持的直调动词 ${body.verb}`,
-        hint: '当前仅开放 read。',
+        hint: '当前仅开放 read / propose。',
         retryable: false,
       },
       400,
     );
+  });
+
+  /** 本地待审收件箱：列表 / JEV 预分拣 / 批量审批 / 驳回 / 回滚。 */
+  app.get('/api/inbox', (c) => {
+    const status = c.req.query('status') as
+      | 'candidate'
+      | 'promoted'
+      | 'conflict_kept'
+      | 'rejected'
+      | undefined;
+    const target = c.req.query('target') as 'blackboard' | 'wiki' | 'skill' | undefined;
+    return c.json({ proposals: inbox.list({ status, target }) });
+  });
+
+  app.post('/api/inbox/:id/triage', async (c) => {
+    const proposal = await inbox.triage(c.req.param('id'));
+    if (!proposal) return c.json({ error: '提案不存在' }, 404);
+    return c.json(proposal);
+  });
+
+  app.post('/api/inbox/action', async (c) => {
+    const body = (await c.req.json()) as {
+      action?: 'approve' | 'reject' | 'rollback';
+      ids?: string[];
+      actor?: string;
+    };
+    const ids = Array.isArray(body.ids) ? body.ids : [];
+    if (ids.length === 0) return c.json({ error: '缺少 ids' }, 400);
+    const actor = body.actor ?? 'local-user';
+    const changed =
+      body.action === 'approve'
+        ? inbox.approve(ids, actor)
+        : body.action === 'rollback'
+          ? inbox.rollback(ids, actor)
+          : inbox.reject(ids, actor);
+    return c.json({ changed });
   });
 
   /** 记忆检索：与资料库共用同一份 kernel 记忆，单独接口便于工作台按会话时点查询。 */

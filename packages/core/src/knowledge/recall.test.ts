@@ -69,4 +69,39 @@ describe('knowledge recall', () => {
     const hits = await recall({ kernel }, { ...baseReq, sources: ['kb'] });
     expect(hits.every((h) => h.kind === 'kb')).toBe(true);
   });
+
+  it('filters series by info_permissions domain prefix', async () => {
+    const kernel = fakeKernel({
+      'memory.search': { hits: [] },
+      'kb.search': { hits: [] },
+      'series.suggest': {
+        suggestions: [
+          { series_id: 'market.cn_equity.csi300', name: '沪深300', score: 1 },
+          { series_id: 'market.fx.usdcny', name: '美元兑人民币', score: 0.9 },
+          { series_id: 'macro.cpi.cn', name: 'CPI', score: 0.8 },
+        ],
+      },
+    });
+    const hits = await recall(
+      { kernel, allowedDomains: ['market.cn_equity', 'macro'] },
+      { ...baseReq, sources: ['series'] },
+    );
+    // `market.fx` 不在可见域内应被剔除；`macro` 前缀匹配 `macro.cpi.cn`。
+    expect(hits.map((h) => h.uri)).toEqual(['series://market.cn_equity.csi300', 'series://macro.cpi.cn']);
+  });
+
+  it('drops tagged memory/kb hits outside the allowed domains', async () => {
+    const kernel = fakeKernel({
+      'memory.search': {
+        hits: [
+          { id: 'm1', text: 'x', available_at: '2019-01-01', domain: 'portfolio.exposure' },
+          { id: 'm2', text: 'y', available_at: '2019-01-01', domain: 'market.cn_bond' },
+        ],
+      },
+      'kb.search': { hits: [] },
+      'series.suggest': { suggestions: [] },
+    });
+    const hits = await recall({ kernel, allowedDomains: ['market.cn_bond'] }, baseReq);
+    expect(hits.map((h) => h.uri)).toEqual(['mem://m2']);
+  });
 });

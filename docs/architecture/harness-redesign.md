@@ -2,7 +2,7 @@
 
 - 日期：2026-12-05
 - 版本：v2.0（经架构评审修订；取代 v1 草案中的 Deep Agents、`napi-rs` 同进程与全量砍 Go 方案）
-- 状态：已冻结（Phase 0 起按本文实施）
+- 状态：已冻结（Phase 0 起按本文实施）；**实施进度见 §18**
 - 取代关系：本文补充 [final-design.md](final-design.md) 的进程划分、交互协议与前端空间设计，不改变 R0–R5 的业务语义、三主体口径与核心硬约束。
 
 ---
@@ -618,3 +618,32 @@ export interface RecallHit {
 - [Electron Process Model (`utilityProcess` / `MessagePortMain`)](https://www.electronjs.org/docs/latest/tutorial/process-model)
 - [Electron Security & Session Partitions](https://www.electronjs.org/docs/latest/tutorial/security)
 - [DeepSeek Function Calling](https://api-docs.deepseek.com/news/news0725/)
+
+---
+
+## 18. 实施进度（滚动更新）
+
+> 口径：✅ 已落地并有测试；🟡 部分落地；⬜ 未开始。
+
+### Phase 0（已完成）
+
+- ✅ 契约 `2.0.0`：研究单元、`SituationSnapshot/Focus`、`AciOk/AciErr`、`ViewContext`、`BlackboardEntry`、`RecallRequest/Hit`、`HarnessFingerprint`、`PromptManifest`。
+- ✅ Prompt Registry 数据化（`configs/prompts/registry.yaml` + 片段 + `prompts:lint/test`），移除内联 system prompt。
+- ✅ 网关 Function Calling 冒烟与可选 DSML 中间件（`llm/dsml-middleware.ts`）。
+- ✅ Rust 内核：`kb.search` / `tools.invoke` 缺 `as_of` 显式 `E_INVALID_PARAMS`；`series.suggest` 模糊匹配。
+- ✅ JEV 回退修正：不可用一律 `undecided`，绝不因「证据非空」判 `confirmed`。
+
+### Phase 1（ACI + 研究单元 + 决策/治理核心，部分完成）
+
+- ✅ ACI 7 常驻动词 + `tool_search` 按需加载 9 领域工具；统一 URI、句柄分页、可自纠错信封（`aci/*`）。
+- ✅ 研究单元骨架（`harness/session.ts`）、JSONL 线程 Checkpointer（按 thread 分片 + 半行自愈）、可复现指纹（`harness/fingerprint.ts`）。
+- ✅ 探索轨道 `ai@7 ToolLoopAgent` 闭环（`harness/explore-agent.ts`）。
+- ✅ **统一召回 `knowledge.recall` 的 `info_permissions` 域过滤**（本次补齐，此前声明未使用）：序列按 `series_id` 域前缀、记忆/知识按回填 `domain` 过滤；`AciGate.allowedDomains` 供 `find` 复用。
+- ✅ **本地待审收件箱 `ProposalInbox`**（本次新增，`collab/inbox.ts`）：提交即做 PIT 硬校验（`max_source_as_of > as_of` 拒绝）、JEV 预分拣（`approve_candidate/conflict_keep/reject/need_human`，低置信度→`need_human` 绝不自动晋升）、批量采纳/驳回/回滚 + JSONL 审计；ACI `propose` 已接线，服务端 `/api/inbox*` 提供管理入口。
+- ✅ **JEV 决策层接入 R3 冲突分类**（本次新增，`agents/conflict-classifier.ts`）：确定性规则优先，注入 `DecisionPort` 时由 JEV 精细化 `fact/directional/preference`，不可用回退确定性分类。
+- ✅ **每张 `DecisionCard` 写入 `harness_fingerprint`**，消融报告锁定首个成功样本的指纹（本次补齐 §13.3）。
+- ⬜ `utilityProcess` 迁出与 `MessagePort` 直连、前端会话态按 `session_id` 全量隔离、`useViewContext` 与统一 `Cmd+K` 命令表、OpenUI×A2UI `ref()` 数值拦截、论文 R0–R5 LangGraph `StateGraph`。
+
+### Phase 2 / 3（未开始）
+
+- ⬜ JEV 接管全部 9 个控制点（当前仅 R3 与收件箱预分拣）、多蜂群黑板、Brainstorm 群聊页、Chromium `persist:osint` 沙箱、`consolidate` 流水线、GEPA 离线优化闭环。
