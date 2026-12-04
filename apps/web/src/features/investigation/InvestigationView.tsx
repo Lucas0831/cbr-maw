@@ -21,7 +21,7 @@ import { useSetSpace } from '../../lib/nav';
 import type { Search } from '../../router';
 import { useAgentSessionStore } from '../../store/agentSession';
 import { useCaseStore } from '../../store/case';
-import { useRegisterPageContext } from '../../store/pageContext';
+import { useRegisterPageContext, useRegisterViewContext } from '../../store/pageContext';
 import { useRunStore } from '../../store/run';
 import { DecisionDossier } from './DecisionDossier';
 import { EvidenceDrawer } from './EvidenceDrawer';
@@ -95,6 +95,12 @@ export const InvestigationView: React.FC = () => {
         ]
       : [{ label: '时点', value: new Date(asOf).toLocaleDateString('zh-CN') }],
   );
+
+  // 结构化视图上下文：屏幕上正在展示的研判与选中证据，供 Copilot 精准引用。
+  useRegisterViewContext({
+    resources: currentCard ? [`run://${currentCard.run_id}`] : [],
+    selection: inspectedEvidence ? { kind: 'evidence', uri: `ev://${inspectedEvidence.evidence_id}` } : null,
+  });
 
   const { data: annData } = useQuery({
     queryKey: ['annotations', runId],

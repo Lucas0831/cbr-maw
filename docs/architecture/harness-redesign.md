@@ -645,7 +645,8 @@ export interface RecallHit {
 - ✅ **前端会话态隔离（Phase 1A）**：`case` / `run` 两个 store 改为「活动切片 + 按会话键快照」，切换会话换入对应切片（研判卡、时点、对话、流式事件互不串台），`agentSession` 切换时同步 `bindSession`，并按会话从后端拉取研究时钟灌回 `as_of`；切片持久化到 localStorage，刷新后按会话恢复。
 - ✅ **动态 UI 数值引用拦截（Phase 1B 协议层）**：A2UI 结构化数值字段（`MetricCard.value`）只接受 `ref("ev_xxx")`；`checkNumericRef` 区分 `streaming_pending`（流式未闭合，渲染骨架态）/ `literal_violation`（字面数字或未核验文本，降级灰标）；渲染器经 `makeEvidenceResolver` 从当前决策卡证据池解析确定性工具数值，非工具证据解析为 null 并降级「未核验」。
 - ✅ **统一命令表（Phase 1B）**：`lib/commands.ts` 把 Cmd+K 的导航与动作收敛为带风险等级（`L0`/`L1`/`L2`）的纯数据表，`requiresApproval` 供 Copilot 判定写操作/外部动作必须先走 `ask_human`；命令面板改为消费该表，不再硬编码。
-- ⬜ `utilityProcess` 迁出与 `MessagePort` 直连、`useViewContext` 全空间登记、论文 R0–R5 LangGraph `StateGraph`。
+- ✅ **结构化 `ViewContext` 登记（Phase 1B）**：`pageContext` 在原有 facts 之上新增 `resources / selection / visible_range`，`composeViewContext` 组装契约化 `ViewContext`（动作取自统一命令表）；研判页已登记 `run://` 资源与选中证据，供 Copilot 精准引用。
+- ⬜ `utilityProcess` 迁出与 `MessagePort` 直连、论文 R0–R5 LangGraph `StateGraph`、全空间 ViewContext 覆盖与 lint 门禁。
 
 ### Phase 2 / 3（未开始）
 

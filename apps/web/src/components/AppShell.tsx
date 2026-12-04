@@ -161,7 +161,6 @@ export const AppShell: React.FC = () => {
       cancelled = true;
     };
     // asOf 刻意不进依赖：只在会话切换时拉取一次，避免与时点自身写入形成回环。
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 仅随会话切换触发
   }, [activeSessionId]);
 
   // 没有登记上下文的页面（研究、诊断、设置）至少让侧舱知道「现在在哪」；
