@@ -819,7 +819,7 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     };
     if (body.verb === 'read') {
       const { verbRead } = await import('@cbr-maw/core');
-      const out = await verbRead({ kernel, gate: aciGate, workspaceDir: unit.workspaceDir }, ctx, {
+      const out = await verbRead({ kernel, gate: aciGate, workspaceDir: unit.workspaceDir, inbox }, ctx, {
         uri: String(body.input?.uri ?? ''),
         offset: Number(body.input?.offset ?? 0),
         limit: Number(body.input?.limit ?? 40),

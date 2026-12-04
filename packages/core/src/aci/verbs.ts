@@ -199,13 +199,60 @@ export async function verbRead(
     };
   }
 
-  // ev / kb / mem / wiki / bb / web / run：由 harness 的存储适配层按需接入；
+  if (parsed.scheme === 'bb') {
+    // 黑板条目：仅已晋升（promoted）的提案对正式读取可见；候选/驳回显式报错。
+    if (!deps.inbox) {
+      return {
+        payload: aciErr({
+          kind: 'E_NOT_FOUND',
+          reason: '黑板读取需要本地收件箱（桌面端运行时）',
+          hint: '当前宿主未启用提案收件箱；请使用 find 检索已入库材料。',
+        }),
+      };
+    }
+    const proposal = deps.inbox.get(parsed.path);
+    if (!proposal) {
+      return {
+        payload: aciErr({
+          kind: 'E_NOT_FOUND',
+          reason: `黑板条目 ${parsed.path} 不存在`,
+          hint: '用 find targets=["blackboard"] 检索已晋升条目。',
+        }),
+      };
+    }
+    if (proposal.status !== 'promoted') {
+      return {
+        payload: aciErr({
+          kind: 'E_PERMISSION_DENIED',
+          reason: `黑板条目 ${parsed.path} 状态为 ${proposal.status}，尚未晋升`,
+          hint: '候选提案需经本地收件箱人工批准后方可正式读取。',
+        }),
+      };
+    }
+    return {
+      payload: {
+        ok: true,
+        handle: input.uri,
+        as_of: ctx.asOf,
+        summary: `黑板条目 ${parsed.path}（${proposal.target}/${proposal.kind}）`,
+        preview: {
+          content: proposal.payload,
+          evidence_uris: proposal.evidence_uris,
+          max_source_as_of: proposal.max_source_as_of,
+          provenance: proposal.provenance,
+        },
+        provenance: { source: 'blackboard', derived_from: proposal.max_source_as_of },
+      },
+    };
+  }
+
+  // ev / kb / mem / wiki / web / run：由 harness 的存储适配层按需接入；
   // 在尚未接线时显式报错，而不是返回空壳数据。
   return {
     payload: aciErr({
       kind: 'E_NOT_FOUND',
       reason: `${parsed.scheme}:// 资源读取尚未接线`,
-      hint: '当前可用：series://（目录元信息）、ws://（会话工作区）、view://current。',
+      hint: '当前可用：series://（目录元信息）、ws://（会话工作区）、bb://（已晋升黑板）、view://current。',
     }),
   };
 }

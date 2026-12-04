@@ -639,7 +639,7 @@ export interface RecallHit {
 - ✅ 研究单元骨架（`harness/session.ts`）、JSONL 线程 Checkpointer（按 thread 分片 + 半行自愈）、可复现指纹（`harness/fingerprint.ts`）。
 - ✅ 探索轨道 `ai@7 ToolLoopAgent` 闭环（`harness/explore-agent.ts`）。
 - ✅ **统一召回 `knowledge.recall` 的 `info_permissions` 域过滤**（本次补齐，此前声明未使用）：序列按 `series_id` 域前缀、记忆/知识按回填 `domain` 过滤；`AciGate.allowedDomains` 供 `find` 复用。
-- ✅ **本地待审收件箱 `ProposalInbox`**（本次新增，`collab/inbox.ts`）：提交即做 PIT 硬校验（`max_source_as_of > as_of` 拒绝）、JEV 预分拣（`approve_candidate/conflict_keep/reject/need_human`，低置信度→`need_human` 绝不自动晋升）、批量采纳/驳回/回滚 + JSONL 审计；ACI `propose` 已接线，服务端 `/api/inbox*` 提供管理入口。
+- ✅ **本地待审收件箱 `ProposalInbox`**（本次新增，`collab/inbox.ts`）：提交即做 PIT 硬校验（`max_source_as_of > as_of` 拒绝）、JEV 预分拣（`approve_candidate/conflict_keep/reject/need_human`，低置信度→`need_human` 绝不自动晋升）、批量采纳/驳回/回滚 + JSONL 审计；ACI `propose` 已接线，服务端 `/api/inbox*` 提供管理入口；`read bb://<id>` 仅对已晋升条目可见，候选态显式 `E_PERMISSION_DENIED`。
 - ✅ **JEV 决策层接入 R3 冲突分类**（本次新增，`agents/conflict-classifier.ts`）：确定性规则优先，注入 `DecisionPort` 时由 JEV 精细化 `fact/directional/preference`，不可用回退确定性分类。
 - ✅ **R2 语义核验统一走 DecisionPort**：`verifyClaims` 一次 `decide` 批量核验全部主张（降低串行延迟），缓存/trace/离线重放由决策层统一负责；不可用或低置信度统一 `undecided`，未配置决策层时回退 `JevJudgeClient`。
 - ✅ **每张 `DecisionCard` 写入 `harness_fingerprint`**，消融报告锁定首个成功样本的指纹（本次补齐 §13.3）。

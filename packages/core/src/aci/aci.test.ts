@@ -6,6 +6,8 @@ import { AciGate } from './gate.js';
 import type { AciContext } from './gate.js';
 import { aciErr, aciOk, decodeCursor, encodeCursor, estimateTokens, MAX_ENVELOPE_TOKENS } from './envelope.js';
 import { formatUri, isSafeWorkspacePath, parseUri, workspaceUri } from './uri.js';
+import { ProposalInbox } from '../collab/inbox.js';
+import { verbRead } from './verbs.js';
 
 const roles = {
   regulator: {
@@ -106,5 +108,41 @@ describe('aci gate', () => {
     expect(gate.requiresHumanForEgress({ ...ctx, tainted: true }, { proposeTarget: 'wiki' })).toContain(
       '人工确认',
     );
+  });
+});
+
+describe('aci read bb://', () => {
+  const gate = new AciGate({ roles });
+
+  it('only exposes promoted blackboard entries; candidates are denied', async () => {
+    const inbox = new ProposalInbox({ dataHome: fs.mkdtempSync(path.join(os.tmpdir(), 'cbr-aci-bb-')) });
+    const submitted = inbox.submit({
+      target: 'wiki',
+      kind: 'entity',
+      payload: { content: '某主体敞口上升' },
+      evidence_uris: ['ev://ev_1'],
+      as_of: '2024-08-05',
+      pit_strict: false,
+      max_source_as_of: '2024-08-01',
+      provenance: { session_id: 's', role: 'regulator', agent_id: 'a', proposed_at: '2024-08-05' },
+    });
+    if (!submitted.ok) throw new Error('submit failed');
+    const id = submitted.proposal.id;
+
+    const deps = { kernel: {} as never, gate, workspaceDir: '/tmp/ws', inbox };
+
+    // 候选态：正式读取被拒。
+    const denied = (await verbRead(deps, ctx, { uri: `bb://${id}` })).payload as { ok: boolean; kind?: string };
+    expect(denied.ok).toBe(false);
+    expect(denied.kind).toBe('E_PERMISSION_DENIED');
+
+    // 晋升后：可正式读取，并带 provenance。
+    inbox.approve([id], 'human');
+    const ok = (await verbRead(deps, ctx, { uri: `bb://${id}` })).payload as {
+      ok: boolean;
+      provenance?: { source?: string };
+    };
+    expect(ok.ok).toBe(true);
+    expect(ok.provenance?.source).toBe('blackboard');
   });
 });
