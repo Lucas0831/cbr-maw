@@ -169,27 +169,79 @@ export async function runInvestigationStream(params: {
   );
 }
 
-export async function streamScholarChat(params: {
-  question: string;
-  contextCard?: DecisionCard | null;
-  history: Array<{ role: 'user' | 'assistant'; content: string }>;
-  signal?: AbortSignal;
-  onDelta: (d: string) => void;
-  onA2ui: (m: A2uiMessage) => void;
-  onError: (msg: string) => void;
-}) {
-  await streamSse(
-    '/api/chat/stream',
-    { question: params.question, contextCard: params.contextCard, history: params.history },
-    params.signal,
-    ({ event, data }) => {
-      const parsed = parseData<Record<string, unknown>>(data);
-      if (!parsed) return;
-      if (event === 'text_delta') params.onDelta(String(parsed.delta ?? ''));
-      else if (event === 'a2ui') params.onA2ui(parsed as unknown as A2uiMessage);
-      else if (event === 'error') params.onError(String(parsed.message ?? '对话失败'));
-    },
+// ---------------------------------------------------------------------------
+// 研究单元 / 态势快照 / 统一召回 / ACI
+// ---------------------------------------------------------------------------
+
+export interface ResearchUnit {
+  sessionId: string;
+  asOf: string;
+  pitStrict: boolean;
+  recallScope: 'session' | 'domain' | 'global';
+  workspaceDir: string;
+  threadId: string;
+  memoryNamespace: string;
+  scope: { kind: 'domain' | 'asset' | 'region' | 'topic'; subjects: string[]; tags: string[] };
+  situationSnapshotRef: string | null;
+  focus: unknown;
+}
+
+export async function fetchResearchUnit(sessionId: string): Promise<ResearchUnit> {
+  const data = await request<{ unit: ResearchUnit }>(`/api/agent/sessions/${sessionId}/research-unit`);
+  return data.unit;
+}
+
+export async function updateResearchUnit(
+  sessionId: string,
+  patch: {
+    as_of?: string;
+    pit_strict?: boolean;
+    recall_scope?: 'session' | 'domain' | 'global';
+    scope?: Partial<ResearchUnit['scope']>;
+    situation_snapshot_ref?: string | null;
+  },
+): Promise<{ session: AgentSession; unit: ResearchUnit }> {
+  return request<{ session: AgentSession; unit: ResearchUnit }>(
+    `/api/agent/sessions/${sessionId}/research-unit`,
+    { method: 'PATCH', body: JSON.stringify(patch) },
   );
+}
+
+export async function fetchSituationSnapshot(
+  asOf?: string,
+): Promise<{ snapshot: Record<string, unknown> | null; error?: string }> {
+  const qs = asOf ? `?as_of=${encodeURIComponent(asOf)}` : '';
+  return request(`/api/situation/snapshot${qs}`);
+}
+
+export async function fetchSituationFocus(payload: {
+  session_id: string;
+  subjects?: string[];
+  indicators?: string[];
+  horizons?: number[];
+  baseline?: string | null;
+}): Promise<{ focus: Record<string, unknown> }> {
+  return request('/api/situation/focus', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function recallKnowledge(payload: {
+  query: string;
+  scope?: 'session' | 'domain' | 'global';
+  as_of?: string;
+  pit_strict?: boolean;
+  sources?: string[];
+  mode?: 'hybrid' | 'semantic' | 'keyword';
+  limit?: number;
+}): Promise<{ hits: Array<Record<string, unknown>> }> {
+  return request('/api/knowledge/recall', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function invokeAci(payload: {
+  verb: 'read';
+  session_id: string;
+  input: Record<string, unknown>;
+}): Promise<Record<string, unknown>> {
+  return request('/api/aci/invoke', { method: 'POST', body: JSON.stringify(payload) });
 }
 
 // ---------------------------------------------------------------------------

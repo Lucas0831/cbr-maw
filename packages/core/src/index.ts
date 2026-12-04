@@ -1,5 +1,4 @@
 export * from './aci/index.js';
-export * from './agents/chat.js';
 export * from './agents/gate/permission-gate.js';
 export * from './agents/orchestrator.js';
 export * from './collab/annotations.js';
@@ -12,6 +11,7 @@ export * from './harness/session.js';
 export * from './harness/thread-store.js';
 export * from './ingest/file-drop.js';
 export * from './ingest/pipeline.js';
+export * from './knowledge/recall.js';
 export * from './llm/decision-port.js';
 export * from './llm/dsml-middleware.js';
 export * from './llm/gateway.js';

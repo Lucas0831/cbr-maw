@@ -51,30 +51,35 @@ export async function verbFind(
 ): Promise<VerbResult> {
   const limit = Math.min(Math.max(input.limit ?? 10, 1), 50);
   try {
-    const res = (await deps.kernel.request('knowledge.recall', {
-      query: input.query,
-      scope: 'session',
-      as_of: ctx.asOf,
-      pit_strict: ctx.pitStrict,
-      sources: (input.targets ?? []).length > 0 ? input.targets : ['memory', 'kb', 'series'],
-      mode: 'hybrid',
-      limit,
-      ...(input.cursor ? { cursor: input.cursor } : {}),
-    })) as { hits?: Array<Record<string, unknown>>; cursor?: string | null };
-    const hits = Array.isArray(res?.hits) ? res.hits : [];
+    const { recall } = await import('../knowledge/recall.js');
+    const hits = await recall(
+      { kernel: deps.kernel },
+      {
+        query: input.query,
+        scope: 'session',
+        as_of: ctx.asOf,
+        pit_strict: ctx.pitStrict,
+        sources:
+          (input.targets ?? []).length > 0
+            ? (input.targets as Array<'memory' | 'kb' | 'series' | 'wiki' | 'blackboard'>)
+            : ['memory', 'kb', 'series'],
+        mode: 'hybrid',
+        limit,
+      },
+    );
     return {
       payload: {
         ok: true,
         as_of: ctx.asOf,
         hits: hits.map((h) => ({
-          uri: String(h.uri ?? ''),
-          kind: String(h.kind ?? ''),
-          title: String(h.title ?? '').slice(0, 120),
-          excerpt: String(h.excerpt ?? '').slice(0, 240),
-          score: typeof h.score === 'number' ? h.score : null,
-          available_at: typeof h.available_at === 'string' ? h.available_at : undefined,
+          uri: h.uri,
+          kind: h.kind,
+          title: h.title.slice(0, 120),
+          excerpt: h.excerpt.slice(0, 240),
+          score: h.score,
+          available_at: h.available_at,
         })),
-        cursor: res?.cursor ?? null,
+        cursor: null,
       },
     };
   } catch (err) {

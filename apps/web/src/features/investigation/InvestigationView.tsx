@@ -11,13 +11,14 @@ import {
   fetchInvestigation,
   fetchRunEvents,
   runInvestigationStream,
-  streamScholarChat,
+  streamAgentChat,
   submitA2uiAction,
   submitHitl,
   uploadDroppedFile,
 } from '../../lib/api';
 import { useSetSpace } from '../../lib/nav';
 import type { Search } from '../../router';
+import { useAgentSessionStore } from '../../store/agentSession';
 import { useCaseStore } from '../../store/case';
 import { useRegisterPageContext } from '../../store/pageContext';
 import { useRunStore } from '../../store/run';
@@ -46,6 +47,9 @@ export const InvestigationView: React.FC = () => {
     inspectedEvidence,
     setInspectedEvidence,
   } = useCaseStore();
+
+  const activeSessionId = useAgentSessionStore((s) => s.activeSessionId);
+  const setActiveSessionId = useAgentSessionStore((s) => s.setActiveSessionId);
 
   const {
     isRunning,
@@ -214,17 +218,22 @@ export const InvestigationView: React.FC = () => {
     const controller = new AbortController();
     chatAbort.current = controller;
     try {
-      await streamScholarChat({
+      await streamAgentChat({
+        sessionId: activeSessionId ?? undefined,
         question: q,
         contextCard: currentCard,
+        asOf,
         history: chatTurns.map((t) => ({ role: t.role, content: t.content })),
         signal: controller.signal,
+        onSession: (session) => setActiveSessionId(session.id),
+        onTool: () => undefined,
         onDelta: (d) => appendToLastAssistant(d),
         onA2ui: (msg) => {
           if (msg.type === 'createSurface') latestSurfaceId = msg.surfaceId;
           applyA2ui(msg);
           if (latestSurfaceId) appendToLastAssistant('', latestSurfaceId);
         },
+        onDone: () => undefined,
         onError: (msg) => appendToLastAssistant(`\n[错误] ${msg}`),
       });
     } catch (err) {

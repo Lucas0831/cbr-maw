@@ -127,6 +127,38 @@ export class AgentStore {
     return next;
   }
 
+  /** 更新研究单元字段（scope / as_of / pit_strict / recall_scope / focus 等）。 */
+  updateResearchUnit(
+    id: string,
+    patch: {
+      as_of?: string;
+      pit_strict?: boolean;
+      recall_scope?: AgentSession['recall_scope'];
+      scope?: Partial<AgentSession['scope']>;
+      situation_snapshot_ref?: string | null;
+    },
+  ): AgentSession | null {
+    const list = this.readIndex();
+    const idx = list.findIndex((s) => s.id === id);
+    if (idx < 0) return null;
+    const prev = list[idx];
+    const next = AgentSessionSchema.parse({
+      ...prev,
+      ...(patch.as_of !== undefined ? { as_of: patch.as_of } : {}),
+      ...(patch.pit_strict !== undefined ? { pit_strict: patch.pit_strict } : {}),
+      ...(patch.recall_scope !== undefined ? { recall_scope: patch.recall_scope } : {}),
+      ...(patch.scope !== undefined ? { scope: { ...prev.scope, ...patch.scope } } : {}),
+      ...(patch.situation_snapshot_ref !== undefined
+        ? { situation_snapshot_ref: patch.situation_snapshot_ref }
+        : {}),
+      updated_at: nowIso(),
+    });
+    const copy = [...list];
+    copy[idx] = next;
+    this.writeIndex(copy);
+    return next;
+  }
+
   remove(id: string): boolean {
     if (!this.validId(id)) return false;
     const list = this.readIndex();

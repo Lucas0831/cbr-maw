@@ -122,7 +122,8 @@ export function paginate<T>(
  * 阈值按整条信封估算，确保返回不会把上下文顶爆。
  */
 export function fitEnvelope(input: OkInput, artifacts: ArtifactStore, fullText: string): AciOk {
-  const candidate = aciOk(input);
+  // 用「完整内容作为 preview」估算真实体量；超过预算才落盘并折叠。
+  const candidate = aciOk({ ...input, preview: input.preview ?? fullText });
   if (estimateTokens(JSON.stringify(candidate)) <= MAX_ENVELOPE_TOKENS) return candidate;
   const handle = artifacts.write(fullText, 'txt');
   const truncatedPreview = typeof input.preview === 'string' ? input.preview.slice(0, 600) : input.preview;
