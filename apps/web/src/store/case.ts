@@ -5,7 +5,7 @@ import { create } from 'zustand';
  * 当前研判上下文：正在看哪次研判、哪个档案、哪张卡。
  * 服务端数据（历史列表、数据卡、标注）不在这里，走 React Query。
  *
- * 会话隔离（harness-redesign §5.2）：`analysisMode / asOf / currentCard /
+ * 会话隔离：`analysisMode / asOf / currentCard /
  * inspectedEvidence` 随会话走。这里用「活动切片 + 按会话键的快照」实现：
  * - 对外的 `asOf / setAsOf ...` 仍是活动会话的扁平字段，既有调用点零改动；
  * - 每次 set 同时写回 `byKey[activeKey]`，切换会话时 `bindSession` 换入对应切片；

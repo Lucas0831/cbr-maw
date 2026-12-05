@@ -286,7 +286,7 @@ const SessionRow: React.FC<SessionRowProps> = ({
                   opacity: { duration: 0.15 },
                 }
           }
-          className="pointer-events-none absolute bottom-0 left-0 top-0 z-10 my-auto h-3.5 w-0.5 rounded-full bg-[var(--accent-primary)]"
+          className="pointer-events-none absolute bottom-0 left-0 top-0 z-[var(--z-sticky)] my-auto h-3.5 w-0.5 rounded-full bg-[var(--accent-primary)]"
         />
       ) : null}
       <button

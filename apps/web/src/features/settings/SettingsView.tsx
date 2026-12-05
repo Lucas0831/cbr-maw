@@ -80,7 +80,7 @@ const Row: React.FC<{ label: string; hint?: React.ReactNode; children: React.Rea
   </div>
 );
 
-const SectionHeader: React.FC<{ title: string; description: string; action?: React.ReactNode }> = ({
+const SectionHeader: React.FC<{ title: string; description?: string; action?: React.ReactNode }> = ({
   title,
   description,
   action,
@@ -88,9 +88,11 @@ const SectionHeader: React.FC<{ title: string; description: string; action?: Rea
   <header className="mb-3 flex items-start justify-between gap-3">
     <div className="min-w-0">
       <h2 className="text-subtitle font-semibold tracking-[-0.01em] text-[var(--text-primary)]">{title}</h2>
-      <p className="mt-0.5 max-w-[62ch] text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]">
-        {description}
-      </p>
+      {description ? (
+        <p className="mt-0.5 max-w-[62ch] text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]">
+          {description}
+        </p>
+      ) : null}
     </div>
     {action ? <div className="shrink-0">{action}</div> : null}
   </header>
@@ -138,7 +140,6 @@ export const SettingsView: React.FC = () => {
       <aside className="flex w-[204px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-base)]">
         <div className="shrink-0 px-4 pb-3 pt-5">
           <h1 className="text-title font-semibold tracking-[-0.01em] text-[var(--text-primary)]">设置</h1>
-          <p className="mt-1 text-meta text-[var(--text-tertiary)]">偏好、模型与数据策略</p>
         </div>
         <nav aria-label="设置分区" className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {SECTIONS.map((s) => {
@@ -182,9 +183,9 @@ export const SettingsView: React.FC = () => {
         <div className="max-w-[680px]">
           {section === 'preferences' ? (
             <>
-              <SectionHeader title="偏好" description="只影响当前桌面端的显示方式，不改变任何数据口径。" />
+              <SectionHeader title="偏好" />
               <Surface>
-                <Row label="外观主题" hint="深色适合盯盘长时段，浅色适合投屏与打印">
+                <Row label="外观主题">
                   <Button variant="secondary" size="sm" onClick={toggleTheme}>
                     {theme === 'dark' ? '深色' : '浅色'}
                     <span className="text-meta text-[var(--text-tertiary)]">切换</span>
@@ -203,7 +204,7 @@ export const SettingsView: React.FC = () => {
                     ]}
                   />
                 </Row>
-                <Row label="新手引导" hint="首次启动为完整引导，之后可随时重看">
+                <Row label="新手引导">
                   <Button variant="secondary" size="sm" onClick={() => setOnboardingOpen(true)}>
                     <Compass className="size-3" strokeWidth={1.6} />
                     重新打开
@@ -217,7 +218,7 @@ export const SettingsView: React.FC = () => {
             <>
               <SectionHeader
                 title="模型与密钥"
-                description="密钥经系统钥匙串加密后只存在本地；校验只做一次最小请求。"
+                description="密钥加密后只存在本地。"
                 action={
                   <StatusDot
                     tone={status?.llm_configured ? 'ok' : 'warn'}
@@ -227,8 +228,8 @@ export const SettingsView: React.FC = () => {
               />
               <Surface>
                 <div className="flex flex-wrap items-center gap-2 text-dense text-[var(--text-secondary)]">
-                  <Badge tone="neutral">{status?.llm_provider ?? 'provider 未知'}</Badge>
-                  <Badge tone="neutral">{status?.llm_model ?? 'model 未知'}</Badge>
+                  <Badge tone="neutral">{status?.llm_provider ?? '未配置'}</Badge>
+                  <Badge tone="neutral">{status?.llm_model ?? '未配置'}</Badge>
                   {status?.llm_masked_key ? (
                     <span className="meta font-mono-code">{status.llm_masked_key}</span>
                   ) : null}
@@ -289,7 +290,7 @@ export const SettingsView: React.FC = () => {
             <>
               <SectionHeader
                 title="数据与采集"
-                description="巡检节奏、差异阈值与告警通道。资料库的探测与入库策略由 Data Steward 执行。"
+                description="巡检节奏、差异阈值与告警通道。"
                 action={
                   <Button variant="secondary" size="sm" onClick={() => setSpace('library')}>
                     打开资料库
@@ -304,7 +305,7 @@ export const SettingsView: React.FC = () => {
             <>
               <SectionHeader
                 title="演练场"
-                description="历史危机是教学关卡，只在这里出现。练完即可清理演练数据，不会进入正式研判。"
+                description="历史危机演练，不影响正式研判。"
                 action={
                   <Button variant="secondary" size="sm" onClick={startChapter}>
                     <Sparkles className="size-3" strokeWidth={1.8} />
@@ -342,9 +343,6 @@ export const SettingsView: React.FC = () => {
                   ))
                 )}
               </div>
-              <p className="mt-3 text-meta text-[var(--text-tertiary)]">
-                关卡数据只用于教学；正式工作区不会出现历史危机选择器。
-              </p>
             </>
           ) : null}
 
@@ -352,7 +350,7 @@ export const SettingsView: React.FC = () => {
             <>
               <SectionHeader
                 title="高级"
-                description="本地引擎与数据目录。需要逐项排查时，打开诊断页。"
+                description="本地引擎与数据目录。"
                 action={
                   <Button variant="primary" size="sm" onClick={() => setSpace('doctor')}>
                     <Stethoscope className="size-3" strokeWidth={1.8} />

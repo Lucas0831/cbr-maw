@@ -96,7 +96,7 @@ export const SelectionActions: React.FC<{
           {copied ? '已复制' : '复制'}
         </Button>
       </Tooltip>
-      <Tooltip content="把这段文字放进输入框，作为下一轮引用">
+      <Tooltip content="引用到输入框">
         <Button
           variant="ghost"
           size="sm"

@@ -26,7 +26,7 @@ const ROLE_LABEL: Record<BrainstormRole, string> = {
 };
 
 /**
- * Brainstorm 群聊页（harness-redesign §9.2 / D4b）。
+ * Brainstorm 群聊页。
  *
  * 半透膜模型「读共享 · 写沙箱」：发言一律落 `hypothesis` 级沙箱，绝不自动写入
  * 正式黑板 / L2 Wiki；只有人工点击「提为提案」且发言绑定了证据，才进收件箱人审。
@@ -95,7 +95,7 @@ export const BrainstormView: React.FC = () => {
         evidence_uris: uris,
       });
       if (!res.ok) {
-        setError(res.reason ?? '发言被沙箱拒绝');
+        setError(res.reason ?? '发言未通过');
         return;
       }
       if (res.message) {
@@ -126,10 +126,10 @@ export const BrainstormView: React.FC = () => {
       try {
         const res = await promoteBrainstormMessage(thread.id, { message_id: messageId });
         if (!res.ok) {
-          setError(res.reason ?? '晋升被拒绝');
+          setError(res.reason ?? '提为提案失败');
           return;
         }
-        setNotice(`已提为提案 ${res.proposal_id ?? ''}，等待本地收件箱人工审批`);
+        setNotice('已提为提案，等待人工审批');
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -143,8 +143,7 @@ export const BrainstormView: React.FC = () => {
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-4">
       <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)] p-4">
         <div className="flex items-baseline justify-between gap-3">
-          <h1 className="text-subtitle font-semibold tracking-[-0.01em]">群聊 · 头脑风暴沙箱</h1>
-          <span className="text-meta text-[var(--text-tertiary)]">读共享 · 写沙箱 · 发言恒为 hypothesis</span>
+          <h1 className="text-subtitle font-semibold tracking-[-0.01em]">群聊</h1>
         </div>
         <div className="mt-3 flex gap-2">
           <input
@@ -165,14 +164,14 @@ export const BrainstormView: React.FC = () => {
         </div>
         {thread ? (
           <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-meta text-[var(--text-tertiary)]">
-            <span>线程 {thread.id}</span>
+            <span>编号 {thread.id}</span>
             <span>
               轮次 {thread.turns}/{thread.max_turns}
             </span>
             <span>
               token {formatTokenCount(thread.tokens_used)}/{formatTokenCount(thread.max_tokens)}
             </span>
-            <span>状态 {thread.status === 'open' ? '进行中' : '已收敛关闭'}</span>
+            <span>状态 {thread.status === 'open' ? '进行中' : '已结束'}</span>
           </div>
         ) : null}
       </section>
@@ -200,7 +199,6 @@ export const BrainstormView: React.FC = () => {
                 </div>
                 <p className="mt-2 whitespace-pre-wrap text-body text-[var(--text-primary)]">{m.content}</p>
                 <div className="mt-2 flex items-center gap-2">
-                  <span className="text-meta text-[var(--text-tertiary)]">沙箱 · 不自动晋升</span>
                   <button
                     type="button"
                     onClick={() => promote(m.id)}
@@ -235,7 +233,7 @@ export const BrainstormView: React.FC = () => {
           <input
             value={evidence}
             onChange={(e) => setEvidence(e.target.value)}
-            placeholder="证据 URI（空格分隔，晋升前必须绑定）"
+            placeholder="证据链接，空格分隔"
             aria-label="证据 URI"
             className="h-8 min-w-0 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 text-dense text-[var(--text-primary)] outline-none"
           />
@@ -244,7 +242,7 @@ export const BrainstormView: React.FC = () => {
           <textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="写一条沙箱发言…"
+            placeholder="写一条发言…"
             aria-label="发言内容"
             rows={3}
             className={cn(

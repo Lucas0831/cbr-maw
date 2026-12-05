@@ -3,7 +3,7 @@ import { useCaseStore } from './case';
 import { useRunStore } from './run';
 
 /**
- * 会话隔离验收（harness-redesign §5.2 / Phase 1A）：
+ * 会话隔离验收：
  * 两个不同会话切换时，研判卡、时点、对话与流式事件互不串台。
  */
 

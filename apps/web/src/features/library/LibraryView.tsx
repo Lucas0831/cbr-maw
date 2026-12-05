@@ -201,7 +201,6 @@ export const LibraryView: React.FC = () => {
       <div className="shrink-0 px-6 pt-5">
         <PageHeader
           title="资料库"
-          description="公开数据源台账、上传解析与历史案例记忆"
           actions={
             tab === 'sources' ? (
               <Button
@@ -366,10 +365,6 @@ export const LibraryView: React.FC = () => {
             }}
           />
           {uploadMsg ? <p className="text-dense text-[var(--ok-ink)]">{uploadMsg}</p> : null}
-          <p className="max-w-[70ch] text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]">
-            表格会先预览列映射再入库；文本与 PDF
-            会切分索引到知识记忆库，可在研判追问中引用。入库后的序列立即进入 CFSI 与各工具的计算范围。
-          </p>
         </TabsPanel>
 
         <TabsPanel value="memory" className="space-y-2.5">

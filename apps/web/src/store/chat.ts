@@ -301,9 +301,7 @@ export const useChatStore = create<ChatState>((set, get) => {
             ...touch(),
             retry: progress,
             phase: progress ? 'retry' : 'thinking',
-            statusText: progress
-              ? `网关波动，第 ${progress.attempt}/${progress.max_attempts} 次重试`
-              : '思考中',
+            statusText: progress ? `重试中，第 ${progress.attempt}/${progress.max_attempts} 次` : '思考中',
           })),
         onA2ui: (message) => useA2uiStore.getState().applyMessage(message),
         onDone: () => void reconcile(id),

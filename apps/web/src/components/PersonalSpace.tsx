@@ -156,7 +156,7 @@ export const PersonalSpace: React.FC<PersonalSpaceProps> = ({
       aria-label={`个人空间，今日 ${formatTokenCount(todayTokens)} tokens，${statusText}`}
       aria-expanded={open}
       aria-haspopup="dialog"
-      title={collapsed ? `个人空间 · 今日 ${formatTokenCount(todayTokens)} tokens` : undefined}
+      title={collapsed ? `个人空间，今日 ${formatTokenCount(todayTokens)} tokens` : undefined}
       className={cn(
         // 收起时左内边距 6px，让 28px 头像在 40px 可用宽度内居中；
         // 展开时 10px 与导航图标对齐。padding 与右侧标签用同一时长过渡，
@@ -227,7 +227,7 @@ export const PersonalSpace: React.FC<PersonalSpaceProps> = ({
 
                   <div data-profile-item className="mt-3 border-t border-[var(--border-subtle)] pt-3">
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-meta text-[var(--text-tertiary)]">今日 Token</span>
+                      <span className="text-meta text-[var(--text-tertiary)]">今日用量（Token）</span>
                       <span className="font-mono-code text-subtitle tabular-nums text-[var(--text-primary)]">
                         {usage ? formatTokenCount(todayTokens) : '—'}
                       </span>
@@ -263,15 +263,15 @@ export const PersonalSpace: React.FC<PersonalSpaceProps> = ({
                     <Row label="最近研判">{relativeTime(usage?.lastRunAt ?? null)}</Row>
                     <Row label="累计用量">
                       {usage
-                        ? `${formatTokenCount(total?.tokens ?? 0)} · ${total?.runs ?? 0} 次 · ${total?.sessions ?? 0} 会话`
+                        ? `${formatTokenCount(total?.tokens ?? 0)}，${total?.runs ?? 0} 次研判，${total?.sessions ?? 0} 个会话`
                         : '—'}
                     </Row>
                     <Row label="知识库">
                       {observations > 0 || series > 0
-                        ? `${observations.toLocaleString('zh-CN')} 观测 · ${series} 序列`
+                        ? `${observations.toLocaleString('zh-CN')} 条观测，${series} 条序列`
                         : '—'}
                     </Row>
-                    <Row label="运行时">
+                    <Row label="服务状态">
                       <span className="inline-flex items-center gap-1.5">
                         <span className={cn('size-1.5 rounded-full', TONE_DOT[statusTone])} aria-hidden />
                         {statusText}

@@ -98,7 +98,7 @@ export const ToolActivity: React.FC<{
                       })
                     }
                     className="h-auto w-full justify-start gap-1.5 rounded px-1 py-1 text-left hover:bg-[var(--surface-elevated)]"
-                    title="点击查看完整入参与结果"
+                    title="查看详情"
                   >
                     <StatusDot
                       tone={toneFor(trace.status)}
@@ -158,7 +158,7 @@ export const RetryNotice: React.FC<{ progress: ChatRetryProgress | null; classNa
     >
       <Spinner className="size-3 shrink-0" />
       <span className="shrink-0 font-medium">
-        网关波动 · {wait}自动重试（{progress.attempt}/{progress.max_attempts}）
+        连接中断 · {wait}自动重试（{progress.attempt}/{progress.max_attempts}）
       </span>
       <span className="min-w-0 truncate text-[var(--text-tertiary)]">{progress.reason}</span>
     </div>

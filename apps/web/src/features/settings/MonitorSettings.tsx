@@ -110,13 +110,12 @@ export const MonitorSettings: React.FC = () => {
           监测节奏
         </div>
         <p className="mt-1 text-meta leading-relaxed text-pretty text-[var(--text-tertiary)]">
-          早间巡检到点自动运行；应用未打开时在下次启动补跑。盘中新数据先跑 1
-          秒确定性闸门，跨档才升级为完整协同。
+          早间巡检到点自动运行；应用未打开时下次启动补跑。盘中新数据先做 1 秒快速筛查，跨档才升级为完整研判。
         </p>
         <Divider className="my-2" />
         {monitorCfg ? (
           <>
-            <Row label="早间巡检" hint="默认 08:00，需在开盘前拿到隔夜外盘与跨境资金变化">
+            <Row label="早间巡检" hint="默认 08:00，开盘前完成">
               <div className="flex items-center gap-2">
                 <Field
                   type="time"
@@ -132,14 +131,14 @@ export const MonitorSettings: React.FC = () => {
                 />
               </div>
             </Row>
-            <Row label="盘中数据驱动" hint="有新观测时先跑确定性信号，跨档才升级">
+            <Row label="盘中数据驱动" hint="有新观测时先运行快速筛查，跨档才升级">
               <Switch
                 label="盘中数据驱动开关"
                 checked={monitorCfg.intradayEnabled}
                 onCheckedChange={(v) => void saveMonitor({ intradayEnabled: v })}
               />
             </Row>
-            <Row label="冷却时间" hint="两次完整协同的最小间隔，避免盘中反复烧 token">
+            <Row label="冷却时间" hint="两次完整研判的最小间隔，避免反复消耗 token">
               <div className="flex items-center gap-1.5">
                 <Field
                   type="number"
@@ -154,13 +153,13 @@ export const MonitorSettings: React.FC = () => {
                 <span className="text-meta text-[var(--text-tertiary)]">分钟</span>
               </div>
             </Row>
-            <Row label="每日完整协同上限" hint="达到上限后降级为仅确定性信号，并在时间线留痕">
+            <Row label="每日完整研判上限" hint="达到上限后只保留快速筛查，并在时间线留痕">
               <div className="flex items-center gap-1.5">
                 <Field
                   type="number"
                   min={1}
                   max={48}
-                  aria-label="每日完整协同上限（次）"
+                  aria-label="每日完整研判上限（次）"
                   value={monitorCfg.maxFullRunsPerDay}
                   onChange={(e) =>
                     setMonitorCfg({ ...monitorCfg, maxFullRunsPerDay: Number(e.target.value) })
@@ -171,7 +170,7 @@ export const MonitorSettings: React.FC = () => {
                 <span className="text-meta text-[var(--text-tertiary)]">次</span>
               </div>
             </Row>
-            <Row label="每日 token 预算" hint="0 表示不限制；超限后降级为确定性信号">
+            <Row label="每日 token 预算" hint="0 表示不限制；超限后只保留快速筛查">
               <div className="flex items-center gap-1.5">
                 <Field
                   type="number"
@@ -188,7 +187,7 @@ export const MonitorSettings: React.FC = () => {
             </Row>
             <div className="mt-1 flex items-center gap-1.5 text-meta text-[var(--text-tertiary)]">
               <Gauge className="size-3" strokeWidth={1.6} />
-              今日已用 {monitor?.state?.fullRunsToday ?? 0} 次完整协同 ·{' '}
+              今日已用 {monitor?.state?.fullRunsToday ?? 0} 次完整研判 ·{' '}
               {formatTokenCount(monitor?.state?.tokensToday ?? 0)} tokens
             </div>
           </>
@@ -206,7 +205,7 @@ export const MonitorSettings: React.FC = () => {
           告警触达
         </div>
         <p className="mt-1 text-meta leading-relaxed text-pretty text-[var(--text-tertiary)]">
-          只发送实质变化：等级跨档、主体行动变更、新增未决冲突、概率跨 5pp。无变化时保持静默。
+          只发送实质变化：等级跨档、主体行动变更、新增未决冲突、概率跨 5pp。
         </p>
         <Divider className="my-2" />
         {notifyCfg ? (
@@ -297,9 +296,6 @@ export const MonitorSettings: React.FC = () => {
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-dense font-medium text-[var(--text-primary)]">新手引导</div>
-            <div className="mt-0.5 text-meta leading-relaxed text-pretty text-[var(--text-tertiary)]">
-              全仿真教程仅首次可用；之后重看为轻量指引，直接在真实数据上标注。
-            </div>
           </div>
           <Button size="sm" variant="secondary" className="shrink-0" onClick={() => setWelcomeOpen(true)}>
             <RotateCcw className="size-3" strokeWidth={1.6} />

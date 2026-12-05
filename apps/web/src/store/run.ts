@@ -5,7 +5,7 @@ import { create } from 'zustand';
  * 流式运行状态。SSE 每个 token 都会回调，若逐个 setState 会复制整个数组，
  * 长对话下是 O(n²)。这里用 rAF 合并：一帧内只落一次状态。
  *
- * 会话隔离（harness-redesign §5.2）：`chatTurns / runEvents / isRunning` 随会话走。
+ * 会话隔离：`chatTurns / runEvents / isRunning` 随会话走。
  * 采用「活动切片 + 按会话键快照」：对外仍是扁平字段，切换会话时换入对应切片，
  * 避免一个会话的流式回答串到另一个会话。为控制内存，切片只保留最近 N 个会话。
  */

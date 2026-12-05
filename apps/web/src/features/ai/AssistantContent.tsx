@@ -74,7 +74,7 @@ const OpenUiPart: React.FC<{
     if (streaming) {
       return (
         <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2 text-meta text-[var(--text-tertiary)]">
-          正在生成结构化内容…
+          生成中…
         </div>
       );
     }

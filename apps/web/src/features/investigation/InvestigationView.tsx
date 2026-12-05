@@ -28,7 +28,7 @@ import { EvidenceDrawer } from './EvidenceDrawer';
 import { ProcessBoard } from './ProcessBoard';
 
 const MODE_OPTIONS = [
-  { value: 'collaborative', label: '三主体协同 (R0–R5)' },
+  { value: 'collaborative', label: '三主体协同' },
   { value: 'independent', label: '三主体独立对照' },
   { value: 'single', label: '单智能体基准' },
 ] as const;
@@ -77,8 +77,11 @@ export const InvestigationView: React.FC = () => {
   const [hitlMsg, setHitlMsg] = useState<string | null>(null);
   const runAbort = useRef<AbortController | null>(null);
   const chatAbort = useRef<AbortController | null>(null);
+  const lastThreadId = useRef<string | null>(null);
+  const [resumeThreadId, setResumeThreadId] = useState<string | null>(null);
 
   const runId = currentCard?.run_id;
+  const resumeStage = runEvents[runEvents.length - 1]?.stage ?? null;
 
   useRegisterPageContext(
     'investigation',
@@ -130,6 +133,12 @@ export const InvestigationView: React.FC = () => {
     if (historicalEvents && !isRunning) setRunEvents(historicalEvents);
   }, [historicalEvents, isRunning, setRunEvents]);
 
+  // 切换研究单元后，旧的失败断点不应被误续跑。
+  React.useEffect(() => {
+    setResumeThreadId(null);
+    lastThreadId.current = null;
+  }, [activeSessionId]);
+
   React.useEffect(() => {
     if (!currentCard?.run_id) return;
     if (search.run === currentCard.run_id) return;
@@ -141,24 +150,39 @@ export const InvestigationView: React.FC = () => {
     });
   }, [currentCard?.run_id, search.run, navigate]);
 
-  const handleRunInvestigation = async () => {
+  const handleRunInvestigation = async (opts?: { resume?: boolean }) => {
     const controller = new AbortController();
     runAbort.current = controller;
     setIsRunning(true);
     setRunError(null);
-    clearRunEvents();
+    // 续跑复用失败那次的 threadId，让 LangGraph 从最近检查点继续；
+    // 新开会话/重跑一律换新 thread，避免误接旧断点。
+    const threadId =
+      opts?.resume && lastThreadId.current
+        ? lastThreadId.current
+        : `thread-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    lastThreadId.current = threadId;
+    if (!opts?.resume) clearRunEvents();
     try {
       await runInvestigationStream({
         asOf,
         mode: analysisMode,
         signal: controller.signal,
+        threadId,
         onEvent: (ev) => pushRunEvent(ev),
-        onCard: (card) => setCurrentCard(card),
-        onError: (msg) => setRunError(msg),
+        onCard: (card) => {
+          setCurrentCard(card);
+          setResumeThreadId(null);
+        },
+        onError: (msg) => {
+          setRunError(msg);
+          setResumeThreadId(threadId);
+        },
       });
     } catch (err) {
       if (!controller.signal.aborted) {
         setRunError(err instanceof Error ? err.message : String(err));
+        setResumeThreadId(threadId);
       }
     } finally {
       runAbort.current = null;
@@ -171,7 +195,7 @@ export const InvestigationView: React.FC = () => {
     runAbort.current?.abort();
     runAbort.current = null;
     setIsRunning(false);
-    setRunError('已取消本次研判（已产生的事件与证据保留）。');
+    setRunError('已取消。已产生的事件和证据保留。');
   };
 
   const handleAddAnnotation = async (text: string): Promise<boolean> => {
@@ -205,7 +229,7 @@ export const InvestigationView: React.FC = () => {
         setHitlMsg(res.error);
       } else {
         setCurrentCard(res);
-        setHitlMsg('裁决已写入审计链');
+        setHitlMsg('裁决已记录');
       }
     } catch (err) {
       setHitlMsg(err instanceof Error ? err.message : String(err));
@@ -284,9 +308,7 @@ export const InvestigationView: React.FC = () => {
         <div className="pointer-events-none absolute inset-0 z-[var(--z-overlay)] flex items-center justify-center border-2 border-dashed border-[var(--info-solid)] bg-[var(--surface-sunken)]/90">
           <div className="flex flex-col items-center gap-2 text-center">
             <FileUp className="size-7 text-[var(--info-ink)]" strokeWidth={1.5} />
-            <span className="text-dense font-medium text-[var(--info-ink)]">
-              松开即可交由 Agent 清洗并入库
-            </span>
+            <span className="text-dense font-medium text-[var(--info-ink)]">松开即导入</span>
             <span className="text-meta text-[var(--text-tertiary)]">CSV / Excel / PDF / 文本</span>
           </div>
         </div>
@@ -334,7 +356,7 @@ export const InvestigationView: React.FC = () => {
             loading={isRunning}
           >
             {!isRunning && <Play className="size-3" strokeWidth={1.8} />}
-            {isRunning ? '协同推演中' : '开始协同研判'}
+            {isRunning ? '研判中' : '开始协同研判'}
           </Button>
         </div>
       </div>
@@ -346,17 +368,33 @@ export const InvestigationView: React.FC = () => {
           icon={<ShieldAlert className="size-4" strokeWidth={1.6} />}
           title={runError}
           action={
-            <Button variant="secondary" size="sm" onClick={() => setSpace('settings')}>
-              前往设置
-            </Button>
+            resumeThreadId ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void handleRunInvestigation({ resume: true })}
+              >
+                从 {resumeStage ?? '断点'} 续跑
+              </Button>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={() => setSpace('settings')}>
+                前往设置
+              </Button>
+            )
           }
         />
       ) : null}
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto xl:grid-cols-[minmax(0,1fr)_440px] xl:overflow-hidden">
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto xl:grid-cols-[minmax(0,1fr)_460px] xl:overflow-hidden">
         <div className="flex min-h-0 flex-col xl:h-full">
           <div className="h-[420px] shrink-0 p-3 xl:h-auto xl:min-h-0 xl:flex-1 xl:overflow-hidden">
-            <ProcessBoard events={runEvents} card={currentCard} isRunning={isRunning} />
+            <ProcessBoard
+              events={runEvents}
+              card={currentCard}
+              isRunning={isRunning}
+              resumeStage={resumeThreadId ? resumeStage : null}
+              onResume={resumeThreadId ? () => void handleRunInvestigation({ resume: true }) : undefined}
+            />
           </div>
 
           {/* 底部对话：追问与 A2UI 卡片 */}
@@ -364,9 +402,6 @@ export const InvestigationView: React.FC = () => {
             <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5">
               <div className="flex items-center gap-2">
                 <span className="text-meta font-medium text-[var(--text-secondary)]">对话</span>
-                <span className="text-meta text-[var(--text-tertiary)]">
-                  追问结论与证据，回答会渲染成可交互卡片
-                </span>
               </div>
               {chatTurns.length === 0 ? (
                 <div className="flex max-w-[55%] flex-wrap justify-end gap-1">
@@ -388,7 +423,7 @@ export const InvestigationView: React.FC = () => {
             <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
               {chatTurns.length === 0 ? (
                 <p className="text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]">
-                  运行研判后，追问与可交互卡片会出现在这里。数字与结论都可以点开证据编号核对来源。
+                  运行研判后可在这里追问。
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -406,14 +441,12 @@ export const InvestigationView: React.FC = () => {
                         <A2uiSurfaceRenderer
                           surfaceId={t.surfaceId}
                           resolveEvidence={makeEvidenceResolver(currentCard)}
-                          onAction={async (actionId, idempotencyKey) => {
-                            const res = await submitA2uiAction(actionId, idempotencyKey);
+                          onAction={async (_actionId, idempotencyKey) => {
+                            const res = await submitA2uiAction(_actionId, idempotencyKey);
                             addChatTurn({
                               id: `a_act_${Date.now()}`,
                               role: 'assistant',
-                              content: res?.deduplicated
-                                ? `动作 ${actionId} 此前已执行（幂等键命中，未重复执行）。`
-                                : `动作 ${actionId} 已执行。`,
+                              content: res?.deduplicated ? '这一步之前已经做过，没有重复执行。' : '已执行。',
                             });
                           }}
                         />
@@ -436,7 +469,7 @@ export const InvestigationView: React.FC = () => {
                     }
                   }}
                   aria-label="追问研判结论"
-                  placeholder="追问结论与证据，或把 Excel / CSV / PDF 拖进窗口…"
+                  placeholder="追问，或拖入文件…"
                   className="w-full border-0 bg-transparent px-0 py-1.5 focus-visible:outline-none"
                 />
                 <Tooltip content="发送（Enter）" side="top">

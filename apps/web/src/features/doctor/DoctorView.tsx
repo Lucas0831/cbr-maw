@@ -206,10 +206,10 @@ export const DoctorView: React.FC = () => {
         group: '运行时',
         state: init.isError && diag.isError ? 'error' : 'ok',
         summary: init.isError
-          ? '前端无法访问本地 API，工作台数据与 Agent 都会失效。'
-          : '服务已响应，前端经 Vite 代理访问 3847 端口。',
+          ? '前端无法访问本地 API，工作台数据与助手都会失效。'
+          : '服务已响应，端口 3847。',
         details: [
-          ['代理目标', 'http://127.0.0.1:3847'],
+          ['服务地址', 'http://127.0.0.1:3847'],
           ['最近响应', fmtTime(checkedAt)],
           ['内核', status?.kernel_ready ? 'ready' : 'down'],
           ['采集器', status?.collector_ready ? 'ready' : 'down'],
@@ -222,7 +222,7 @@ export const DoctorView: React.FC = () => {
         group: '运行时',
         state: status?.kernel_ready ? 'ok' : 'error',
         summary: status?.kernel_ready
-          ? 'DuckDB 与确定性工具已就绪，CFSI、维度分散度与资本联动都可计算。'
+          ? 'DuckDB 已就绪，CFSI、维度分散度与资本联动都可计算。'
           : '内核未响应。研判、态势与检索都会降级或失败。',
         details: [
           ['kernel_ready', String(status?.kernel_ready ?? false)],
@@ -240,7 +240,7 @@ export const DoctorView: React.FC = () => {
         group: '运行时',
         state: status?.collector_ready ? 'ok' : 'warn',
         summary: status?.collector_ready
-          ? '采集器在线，可探测来源、拉取公开数据并写入收件箱。'
+          ? '采集器在线，可探测来源、拉取公开数据并写入待审队列。'
           : '采集器未启动。已有的本地数据仍可研判，但不会更新。',
         details: [
           ['collector_ready', String(status?.collector_ready ?? false)],
@@ -258,7 +258,7 @@ export const DoctorView: React.FC = () => {
         state: status?.llm_configured ? 'ok' : 'warn',
         summary: status?.llm_configured
           ? '密钥已在本地加密保存，研判与对话可以使用模型。'
-          : '未配置模型密钥。确定性内核仍可运行，但无法生成叙述与协同结论。',
+          : '未配置模型密钥。量化内核仍可运行，但无法生成叙述与协同结论。',
         details: [
           ['provider', String(status?.llm_provider ?? '—')],
           ['model', String(status?.llm_model ?? '—')],
@@ -333,7 +333,7 @@ export const DoctorView: React.FC = () => {
         summary: !steward.data
           ? '尚未读取到 Data Steward 状态。'
           : !steward.data.config.enabled
-            ? '常驻体检已暂停（kill switch）。来源健康只会在打开资料库时刷新。'
+            ? '常驻体检已暂停。来源健康只会在打开资料库时刷新。'
             : steward.data.state.last_run_at
               ? `每 ${steward.data.config.intervalMinutes} 分钟体检一次，最近一次 ${fmtTime(steward.data.state.last_run_at)}；${
                   steward.data.config.autoCollect
@@ -377,12 +377,12 @@ export const DoctorView: React.FC = () => {
       },
       {
         id: 'harness',
-        title: 'Agent 运行时',
-        group: 'Agent 能力',
+        title: '研判引擎',
+        group: '研判引擎',
         state: runtime.data?.ready ? 'ok' : 'warn',
         summary: runtime.data?.ready
-          ? `Pi Agent 外壳在线（${runtime.data.model}）；记忆/知识检索由本地预检索提供，工具轨迹与引用均真实上报。`
-          : `Pi 外壳未就绪，当前使用内置编排器${runtime.data?.error ? `：${runtime.data.error}` : '。'}`,
+          ? `研判引擎在线（${runtime.data.model}）。`
+          : `研判引擎未就绪，改用内置编排${runtime.data?.error ? `：${runtime.data.error}` : '。'}`,
         details: [
           ['运行时', runtime.data?.harness === 'pi' ? 'Pi Agent' : '内置编排器'],
           ['模型', runtime.data?.model ?? '—'],
@@ -391,26 +391,26 @@ export const DoctorView: React.FC = () => {
           ['异常', runtime.data?.error ?? '无'],
         ],
         icon: <Bot className="size-4" strokeWidth={1.6} />,
-        action: { label: '打开 AI 工作台', onClick: () => setSpace('ai') },
+        action: { label: '打开工作台', onClick: () => setSpace('ai') },
       },
       {
         id: 'mcp',
-        title: 'MCP 与工具注册',
-        group: 'Agent 能力',
+        title: '外部工具',
+        group: '研判引擎',
         state: 'pending',
-        summary: 'MCP 服务端与外部工具白名单随 Harness 一并接入，暂未注册任何外部工具。',
+        summary: '暂未接入外部工具。',
         details: [
-          ['已注册 MCP', '0'],
-          ['工具白名单', '未启用'],
+          ['已接入', '0'],
+          ['白名单', '未启用'],
         ],
         icon: <Network className="size-4" strokeWidth={1.6} />,
       },
       {
         id: 'sandbox',
         title: '进程与权限边界',
-        group: 'Agent 能力',
+        group: '研判引擎',
         state: 'ok',
-        summary: '渲染进程没有 Node 权限；文件、密钥与磁盘写入都必须经主进程 IPC。',
+        summary: '界面进程没有 Node 权限；文件、密钥与磁盘写入都由主进程执行。',
         details: [
           ['renderer node', 'disabled'],
           ['contextIsolation', 'enabled'],
@@ -445,7 +445,7 @@ export const DoctorView: React.FC = () => {
   const overall: CheckState = counts.error > 0 ? 'error' : counts.warn > 0 ? 'warn' : 'ok';
   const overallTone: 'ok' | 'warn' | 'danger' =
     overall === 'error' ? 'danger' : overall === 'warn' ? 'warn' : 'ok';
-  const groups = ['运行时', '模型', '数据', 'Agent 能力'];
+  const groups = ['运行时', '模型', '数据', '研判引擎'];
   const loading = init.isLoading || diag.isLoading;
 
   return (
@@ -453,11 +453,6 @@ export const DoctorView: React.FC = () => {
       <div className="shrink-0 px-6 pt-5">
         <PageHeader
           title="诊断"
-          description={
-            <>
-              逐项检查内核、采集、模型、数据和 Agent 运行时。每项都给出当前值或具体错误，不用猜哪里出了问题。
-            </>
-          }
           badges={
             <StatusDot
               tone={overallTone}
@@ -521,8 +516,8 @@ export const DoctorView: React.FC = () => {
 
             <footer className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3 text-meta text-[var(--text-tertiary)]">
               <CheckCircle2 className="size-3" strokeWidth={1.8} />
-              诊断只读，不会修改任何配置。
-              <Tooltip content="重新读取 /api/diagnostics 与 /api/init/status">
+              诊断只读。
+              <Tooltip content="重新读取状态">
                 <IconButton label="查看接口" onClick={() => void recheck()}>
                   <RefreshCw className="size-3.5" strokeWidth={1.6} />
                 </IconButton>

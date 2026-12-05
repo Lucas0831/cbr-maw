@@ -81,6 +81,8 @@
   --dur-fast: 140ms;
   --dur-base: 180ms;
   --dur-slow: 260ms;
+  /* 会话切换：先按记忆位置就位，再整体显影，避免内容闪跳。 */
+  --dur-reveal: 320ms;
 
   --z-sticky: 10;
   --z-overlay: 40;
@@ -409,14 +411,6 @@
       linear-gradient(to right, var(--border-subtle) 1px, transparent 1px),
       linear-gradient(to bottom, var(--border-subtle) 1px, transparent 1px);
     background-size: 32px 32px;
-  }
-
-  .tactile-press {
-    transition: transform var(--dur-fast) var(--ease-out);
-  }
-
-  .tactile-press:active {
-    transform: scale(0.985);
   }
 }
 

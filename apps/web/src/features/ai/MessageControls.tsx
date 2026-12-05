@@ -72,14 +72,14 @@ export const MessageActions: React.FC<{
         </IconButton>
       </Tooltip>
       {message.role === 'assistant' ? (
-        <Tooltip content="引用到输入框" side="bottom">
-          <IconButton label="引用到输入框" className="size-6" onClick={() => onQuote(message.content)}>
+        <Tooltip content="引用" side="bottom">
+          <IconButton label="引用" className="size-6" onClick={() => onQuote(message.content)}>
             <Quote className="size-3" strokeWidth={1.8} />
           </IconButton>
         </Tooltip>
       ) : null}
       {message.role === 'user' && onEdit ? (
-        <Tooltip content="编辑并从这里重新提问" side="bottom">
+        <Tooltip content="编辑" side="bottom">
           <IconButton label="编辑这条消息" className="size-6" onClick={() => onEdit(message)}>
             <PencilLine className="size-3" strokeWidth={1.8} />
           </IconButton>

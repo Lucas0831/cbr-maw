@@ -18,17 +18,20 @@ const GAP = 8;
 const PIPELINE = ['R0', 'R1', 'R2', 'R3', 'R4', 'R5'] as const;
 
 const STAGE_LABEL: Record<string, string> = {
-  MI: '锁定时点',
-  MEMORY: '召回记忆',
-  R0: '并行取证',
-  R1: '证据汇总',
+  MI: '确定时点',
+  MEMORY: '调取记忆',
+  R0: '独立分析',
+  R1: '证据共享',
   R2: '交叉核验',
   R3: '分歧识别',
-  R4: '冲突处置',
-  R5: '决策核验',
-  HITL: '待人工裁决',
+  R4: '协调处置',
+  R5: '交付核验',
+  HITL: '等你裁决',
   ERROR: '本轮异常',
 };
+
+/** 阶段码只做技术对照，主标签用中文。 */
+const PIPELINE_LABEL = ['分析', '共享', '核验', '分歧', '处置', '核验'] as const;
 
 const STAGE_CHIP: Record<string, string> = {
   MI: '准备',
@@ -142,7 +145,7 @@ export const AgentPill: React.FC<AgentPillProps> = ({ onOpenRun, onNewRun, onOpe
     [runEvents],
   );
 
-  const lastMessage = runEvents.length > 0 ? runEvents[runEvents.length - 1].message : '尚无运行事件';
+  const lastMessage = runEvents.length > 0 ? runEvents[runEvents.length - 1].message : '还没有开始研判';
 
   // 流结束时事件仍可能在 rAF 批里，延后一拍再判断是否真的完成。
   useEffect(() => {
@@ -180,9 +183,7 @@ export const AgentPill: React.FC<AgentPillProps> = ({ onOpenRun, onNewRun, onOpe
     state === 'idle'
       ? '当前没有运行中的研判'
       : currentStage
-        ? `${STAGE_LABEL[currentStage] ?? currentStage}${
-            (PIPELINE as readonly string[]).includes(currentStage) ? ` · ${currentStage}` : ''
-          }`
+        ? (STAGE_LABEL[currentStage] ?? currentStage)
         : '准备中';
   const stageChip = currentStage ? (STAGE_CHIP[currentStage] ?? currentStage) : null;
   const activeIndex = currentStage ? PIPELINE.indexOf(currentStage as (typeof PIPELINE)[number]) : -1;
@@ -256,7 +257,7 @@ export const AgentPill: React.FC<AgentPillProps> = ({ onOpenRun, onNewRun, onOpe
       ref={buttonRef}
       type="button"
       onClick={() => (open ? dismiss() : openPanel())}
-      aria-label={`研判 Agent：${stateWord}`}
+      aria-label={`研判助手：${stateWord}`}
       aria-expanded={open}
       aria-haspopup="dialog"
       className={cn(
@@ -286,12 +287,12 @@ export const AgentPill: React.FC<AgentPillProps> = ({ onOpenRun, onNewRun, onOpe
         <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
           <span className="whitespace-nowrap text-dense font-medium">{stateWord}</span>
           {stageChip ? (
-            <span className="whitespace-nowrap rounded-sm bg-[var(--surface-inset)] px-1 font-mono-code text-[10px] leading-4 text-[var(--text-secondary)]">
+            <span className="whitespace-nowrap rounded-sm bg-[var(--surface-inset)] px-1 font-mono-code text-meta leading-4 text-[var(--text-secondary)]">
               {stageChip}
             </span>
           ) : null}
           {state === 'running' ? (
-            <span className="whitespace-nowrap font-mono-code text-[10px] leading-4 tabular-nums text-[var(--text-tertiary)]">
+            <span className="whitespace-nowrap font-mono-code text-meta leading-4 tabular-nums text-[var(--text-tertiary)]">
               {elapsed}
             </span>
           ) : null}
@@ -310,8 +311,8 @@ export const AgentPill: React.FC<AgentPillProps> = ({ onOpenRun, onNewRun, onOpe
           state === 'running'
             ? '查看本轮研判'
             : state === 'interrupted'
-              ? '本轮中断 · 查看原因'
-              : '研判 Agent · 待命'
+              ? '本轮中断，点开看原因'
+              : '研判助手，当前待命'
         }
         side="bottom"
       >
@@ -329,7 +330,7 @@ export const AgentPill: React.FC<AgentPillProps> = ({ onOpenRun, onNewRun, onOpe
               />
               <div
                 role="dialog"
-                aria-label="研判 Agent 状态"
+                aria-label="研判助手状态"
                 className="agent-panel absolute overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-overlay)] shadow-[var(--shadow-e2)]"
                 style={{ left: pos.left, top: pos.top, width: PANEL_WIDTH }}
               >
@@ -375,9 +376,9 @@ export const AgentPill: React.FC<AgentPillProps> = ({ onOpenRun, onNewRun, onOpe
                           );
                         })}
                       </div>
-                      <div className="mt-1 flex justify-between font-mono-code text-[10px] leading-none text-[var(--text-tertiary)]">
-                        {PIPELINE.map((code) => (
-                          <span key={code}>{code}</span>
+                      <div className="mt-1 flex justify-between font-mono-code text-meta leading-none text-[var(--text-tertiary)]">
+                        {PIPELINE.map((code, index) => (
+                          <span key={code}>{PIPELINE_LABEL[index]}</span>
                         ))}
                       </div>
 
@@ -433,7 +434,7 @@ export const AgentPill: React.FC<AgentPillProps> = ({ onOpenRun, onNewRun, onOpe
                         disabled={state === 'running'}
                         onClick={runAction(onNewRun)}
                       >
-                        新开一轮
+                        重新研判
                       </Button>
                     </>
                   )}

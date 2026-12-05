@@ -24,6 +24,10 @@ export const RENDERED_COMPONENTS: readonly CatalogComponentType[] = [
   'TransmissionChain',
   'ConfirmActionCard',
   'MarkdownProse',
+  'ProbabilityLadder',
+  'ActorCard',
+  'ConflictMatrix',
+  'MetricWithCI',
 ];
 
 export interface A2uiComponentNode {
@@ -293,6 +297,201 @@ export const A2uiSurfaceRenderer: React.FC<{
             {str(p.resolution_note)}
           </Alert>
         );
+      case 'ProbabilityLadder': {
+        const horizons = Array.isArray(p.horizons)
+          ? (p.horizons as Array<{ label: string; value: string | null; note?: string }>)
+          : [];
+        return (
+          <Surface key={node.id} padding="sm">
+            <div className="mb-2 flex items-baseline justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
+              <span className="text-body font-semibold text-[var(--text-primary)]">
+                {p.title ? str(p.title) : '分期限预警概率'}
+              </span>
+              {p.as_of ? <span className="meta shrink-0">as_of {str(p.as_of)}</span> : null}
+            </div>
+            <div className="flex flex-col gap-2">
+              {horizons.map((h, idx) => {
+                let text = '未接入';
+                let unverified = false;
+                let pct = 0;
+                if (h.value !== null) {
+                  const check = checkNumericRef(h.value, false);
+                  if (check.status === 'ok') {
+                    const resolved = resolveEvidence?.(check.evidenceId);
+                    if (resolved) {
+                      pct = resolved.value <= 1 ? resolved.value * 100 : resolved.value;
+                      pct = Math.max(0, Math.min(100, pct));
+                      text = `${pct.toFixed(1)}%`;
+                    } else {
+                      text = '未核验';
+                      unverified = true;
+                    }
+                  } else {
+                    text = '未核验';
+                    unverified = true;
+                  }
+                }
+                const missing = h.value === null;
+                return (
+                  <div key={`${h.label}-${idx}`} className="flex items-center gap-2.5">
+                    <span className="w-14 shrink-0 text-dense text-[var(--text-secondary)]">
+                      {str(h.label)}
+                    </span>
+                    <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--surface-inset)]">
+                      <div
+                        className={`h-full rounded-full ${
+                          missing
+                            ? 'bg-[var(--border-default)]'
+                            : pct >= 50
+                              ? 'bg-[var(--danger-solid)]'
+                              : pct >= 25
+                                ? 'bg-[var(--warn-solid)]'
+                                : 'bg-[var(--info-solid)]'
+                        }`}
+                        style={{ width: `${missing ? 0 : Math.max(2, pct)}%` }}
+                      />
+                    </div>
+                    <span
+                      className={`w-16 shrink-0 text-right font-mono-code text-dense ${
+                        missing || unverified ? 'text-[var(--text-tertiary)]' : 'text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {text}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </Surface>
+        );
+      }
+      case 'ActorCard': {
+        const meta = p.level ? riskMeta(str(p.level)) : null;
+        return (
+          <Surface key={node.id} padding="sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-dense font-semibold text-[var(--text-primary)]">{str(p.role_label)}</span>
+              {meta ? <Badge tone={meta.tone}>{meta.label}</Badge> : null}
+            </div>
+            <div className="mt-1.5 text-dense text-[var(--text-primary)]">
+              建议动作：<span className="font-medium">{str(p.action)}</span>
+            </div>
+            {p.reason ? (
+              <p className="mt-1 text-dense leading-relaxed text-pretty text-[var(--text-secondary)]">
+                {str(p.reason)}
+              </p>
+            ) : null}
+            {p.loss_basis ? <div className="meta mt-1.5">口径：{str(p.loss_basis)}</div> : null}
+            {p.stale ? (
+              <div className="meta mt-1 text-[var(--warn-ink)]">快照时点早于研判时点，结论可能过时</div>
+            ) : null}
+          </Surface>
+        );
+      }
+      case 'ConflictMatrix': {
+        const conflicts = Array.isArray(p.conflicts)
+          ? (p.conflicts as Array<{
+              kind: string;
+              topic: string;
+              roles_involved: string[];
+              positions: Record<string, string>;
+              resolved: boolean;
+              resolution_note: string;
+            }>)
+          : [];
+        const kindLabel: Record<string, string> = {
+          fact: '事实分歧',
+          directional: '方向分歧',
+          preference: '偏好分歧',
+          modality_conflict: '模态冲突',
+        };
+        return (
+          <Surface key={node.id} padding="sm">
+            <div className="mb-2 text-body font-semibold text-[var(--text-primary)]">
+              {p.title ? str(p.title) : '核验与分歧'}
+            </div>
+            <div className="flex flex-col gap-2">
+              {conflicts.length === 0 ? (
+                <span className="text-dense text-[var(--text-tertiary)]">未检出分歧</span>
+              ) : (
+                conflicts.map((c, idx) => (
+                  <div
+                    key={`${c.topic}-${idx}`}
+                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Badge tone={c.kind === 'preference' ? 'neutral' : 'warn'} pill={false}>
+                        {kindLabel[c.kind] ?? c.kind}
+                      </Badge>
+                      <span className="min-w-0 flex-1 truncate text-dense font-medium text-[var(--text-primary)]">
+                        {str(c.topic)}
+                      </span>
+                      <Badge tone={c.resolved ? 'ok' : 'danger'} pill={false}>
+                        {c.resolved ? '已解决' : '未解决'}
+                      </Badge>
+                    </div>
+                    <div className="mt-1 flex flex-col gap-0.5">
+                      {Object.entries(c.positions ?? {}).map(([role, pos]) => (
+                        <div key={role} className="text-meta text-[var(--text-secondary)]">
+                          <span className="text-[var(--text-tertiary)]">{role}：</span>
+                          {str(pos)}
+                        </div>
+                      ))}
+                    </div>
+                    {c.resolution_note ? <div className="meta mt-1">{str(c.resolution_note)}</div> : null}
+                  </div>
+                ))
+              )}
+            </div>
+          </Surface>
+        );
+      }
+      case 'MetricWithCI': {
+        const fields = REF_NUMERIC_FIELDS.MetricWithCI ?? ['value'];
+        const resolved = fields.map((f) => resolveNumericField(p[f], resolveEvidence));
+        const [valueText] = resolved;
+        const ciLow = resolved[1];
+        const ciHigh = resolved[2];
+        const pText = resolved[3];
+        const hasCI = ciLow && ciHigh && !ciLow.unverified && !ciHigh.unverified;
+        return (
+          <Surface key={node.id} padding="sm">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-dense font-medium text-[var(--text-secondary)]">{str(p.label)}</span>
+              {typeof p.n === 'number' ? <span className="meta shrink-0">n={p.n}</span> : null}
+            </div>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span
+                className={`text-subtitle font-semibold ${
+                  valueText.unverified ? 'text-[var(--text-tertiary)]' : 'text-[var(--text-primary)]'
+                }`}
+              >
+                {valueText.unverified ? `${valueText.text} · 未核验` : valueText.text}
+                {p.unit && !valueText.unverified ? (
+                  <span className="ml-0.5 text-dense font-normal text-[var(--text-tertiary)]">
+                    {str(p.unit)}
+                  </span>
+                ) : null}
+              </span>
+              {hasCI ? (
+                <span className="text-meta text-[var(--text-tertiary)]">
+                  [{ciLow.text}, {ciHigh.text}]
+                </span>
+              ) : (
+                <span className="meta">区间未接入</span>
+              )}
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              {pText && !pText.unverified ? <span className="meta">配对 p={pText.text}</span> : null}
+              {typeof p.significant === 'boolean' ? (
+                <Badge tone={p.significant ? 'ok' : 'neutral'} pill={false}>
+                  {p.significant ? '显著' : '未观察到显著差异'}
+                </Badge>
+              ) : null}
+            </div>
+          </Surface>
+        );
+      }
       default:
         return null;
     }

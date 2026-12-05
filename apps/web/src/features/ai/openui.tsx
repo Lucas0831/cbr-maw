@@ -256,7 +256,7 @@ const Steps = defineComponent({
     <ol className="space-y-2">
       {props.items.map((item, i) => (
         <li key={i} className="flex gap-2">
-          <span className="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-[var(--border-default)] font-mono-code text-[10px] text-[var(--text-tertiary)]">
+          <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-[var(--border-default)] font-mono-code text-meta leading-none text-[var(--text-tertiary)]">
             {i + 1}
           </span>
           <div className="min-w-0">

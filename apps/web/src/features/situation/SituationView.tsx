@@ -3,7 +3,6 @@ import {
   Badge,
   Button,
   EmptyState,
-  Metric,
   PageHeader,
   RiskBadge,
   riskMeta,
@@ -24,6 +23,7 @@ import {
   GitBranch,
   RefreshCw,
   ShieldAlert,
+  Users,
 } from 'lucide-react';
 import React from 'react';
 import { EChartBox } from '../../components/EChartBox';
@@ -148,6 +148,9 @@ export const SituationView: React.FC = () => {
   const coverage = data?.coverage ?? null;
   const latest = data?.latest ?? null;
   const investigations = data?.investigations ?? [];
+  const horizons = data?.horizons ?? null;
+  const todos = data?.todos ?? [];
+  const actorSnapshot = data?.actor_snapshot ?? null;
   const rows = (data?.history?.rows ?? []) as Array<Record<string, unknown>>;
 
   const dims = React.useMemo(() => {
@@ -237,7 +240,6 @@ export const SituationView: React.FC = () => {
                   : coverage.tier === 'reference'
                     ? '参考级'
                     : '数据不足'}
-                <span className="text-[var(--text-tertiary)]">·</span>
                 {coverage.dimsCovered}/{coverage.dimsTotal} 维
               </Badge>
             ) : null
@@ -256,31 +258,109 @@ export const SituationView: React.FC = () => {
           }
         />
 
-        <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-          <Metric
-            label="CFSI 综合压力"
-            value={typeof cfsi?.cfsi === 'number' ? cfsi.cfsi.toFixed(1) : '—'}
-            subtext="0–100，训练期经验压力分位"
-          />
-          <Metric
-            label="压力定级"
-            value={cfsi?.level ? riskMeta(cfsi.level).short : '—'}
-            subtext={cfsi?.level ? riskMeta(cfsi.level).label : '等待数据'}
-          />
-          <Metric
-            label="数据覆盖"
-            value={coverage ? `${coverage.dimsCovered}/${coverage.dimsTotal}` : '—'}
-            subtext={coverage?.label ?? '等待计算'}
-          />
-          <Metric
-            label="最近研判"
-            value={latest ? fmtAgo(latest.created_at) : '尚无'}
-            subtext={
-              latest
-                ? `置信度 ${latest.confidence.toFixed(2)} · ${MODE_LABEL[latest.mode] ?? latest.mode}`
-                : '从态势发起一次研判'
-            }
-          />
+        {/* 今日态势条：压力位置 / 预警窗口 / 需要你处理 */}
+        <section className="grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,1fr)]">
+          <Surface padding="sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-dense font-semibold text-[var(--text-primary)]">压力分位</span>
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="font-mono-code text-display font-semibold tabular-nums text-[var(--text-primary)]">
+                {typeof cfsi?.cfsi === 'number' ? cfsi.cfsi.toFixed(1) : '—'}
+              </span>
+              <span className="text-dense text-[var(--text-tertiary)]">分位</span>
+              {cfsi?.level ? <RiskBadge level={cfsi.level as never} /> : null}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-[var(--text-tertiary)]">
+              <span>覆盖 {coverage ? `${coverage.dimsCovered}/${coverage.dimsTotal} 维` : '—'}</span>
+              <span>τ {typeof cfsi?.tau === 'number' ? cfsi.tau.toFixed(1) : '—'}</span>
+              <span>最近研判 {latest ? fmtAgo(latest.created_at) : '尚无'}</span>
+            </div>
+          </Surface>
+
+          <Surface padding="sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-dense font-semibold text-[var(--text-primary)]">预警窗口</span>
+              <span className="meta">进入高压概率</span>
+            </div>
+            <div className="mt-2 flex flex-col gap-1.5">
+              {[
+                { label: '5 日', value: horizons?.h5 ?? null },
+                { label: '10 日', value: horizons?.h10 ?? null },
+                { label: '20 日', value: horizons?.h20 ?? null },
+              ].map((h) => {
+                const missing = h.value === null || typeof h.value !== 'number';
+                const pct = missing ? 0 : Math.max(0, Math.min(100, h.value! * 100));
+                return (
+                  <div key={h.label} className="flex items-center gap-2.5">
+                    <span className="w-10 shrink-0 text-meta text-[var(--text-secondary)]">{h.label}</span>
+                    <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--surface-inset)]">
+                      <div
+                        className={`h-full rounded-full ${
+                          missing
+                            ? 'bg-[var(--border-default)]'
+                            : pct >= 50
+                              ? 'bg-[var(--danger-solid)]'
+                              : pct >= 25
+                                ? 'bg-[var(--warn-solid)]'
+                                : 'bg-[var(--info-solid)]'
+                        }`}
+                        style={{ width: `${missing ? 0 : Math.max(2, pct)}%` }}
+                      />
+                    </div>
+                    <span
+                      className={`w-14 shrink-0 text-right font-mono-code text-dense tabular-nums ${
+                        missing ? 'text-[var(--text-tertiary)]' : 'text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {missing ? '未接入' : `${pct.toFixed(1)}%`}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </Surface>
+
+          <Surface padding="sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-dense font-semibold text-[var(--text-primary)]">需要你处理</span>
+              <span className="meta">{todos.length} 项</span>
+            </div>
+            {todos.length === 0 ? (
+              <p className="mt-2 text-dense text-[var(--text-tertiary)]">暂无待办。</p>
+            ) : (
+              <ul className="mt-1.5 flex flex-col gap-1">
+                {todos.slice(0, 4).map((todo, idx) => (
+                  <li key={`${todo.kind}-${idx}`}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (todo.kind === 'data') setSpace('library');
+                        else if (todo.run_id) openRun(todo.run_id);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md border border-transparent px-1.5 py-1 text-left transition-colors duration-[var(--dur-fast)] hover:border-[var(--border-default)] hover:bg-[var(--surface-inset)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      <AlertTriangle
+                        className={`size-3 shrink-0 ${
+                          todo.kind === 'data' ? 'text-[var(--warn-ink)]' : 'text-[var(--danger-ink)]'
+                        }`}
+                        strokeWidth={1.7}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-dense text-[var(--text-primary)]">
+                          {todo.title}
+                        </span>
+                        <span className="block truncate text-meta text-[var(--text-tertiary)]">
+                          {todo.detail}
+                        </span>
+                      </span>
+                      <ArrowRight className="size-3 shrink-0 text-[var(--text-tertiary)]" strokeWidth={1.6} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Surface>
         </section>
 
         {coverage && coverage.tier !== 'official' ? (
@@ -295,24 +375,20 @@ export const SituationView: React.FC = () => {
             }
           >
             缺失维度：{missing.length > 0 ? missing.map((m) => DIM_LABEL[m] ?? m).join('、') : '未标注'}
-            。补齐后自动恢复正式口径。
+            。补齐数据后恢复正式口径。
           </Alert>
         ) : null}
 
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
           <Surface>
-            <SectionHead
-              icon={<Activity className="size-3.5" strokeWidth={1.6} />}
-              title="六维压力结构"
-              meta="雷达为当前时点，右侧为维度驱动"
-            />
+            <SectionHead icon={<Activity className="size-3.5" strokeWidth={1.6} />} title="六维压力结构" />
             {isLoading ? (
               <Skeleton className="h-[280px] w-full" />
             ) : rankedDims.length === 0 ? (
               <EmptyState
                 icon={<Database className="size-6" strokeWidth={1.5} />}
                 title="当前时点没有可用维度"
-                description="CFSI 不会用 0 或均值填充缺失维度。请先在资料库补齐数据，再回到态势页。"
+                description="先在资料库补齐数据。"
                 action={
                   <Button variant="primary" size="sm" onClick={() => setSpace('library')}>
                     去资料库
@@ -364,7 +440,7 @@ export const SituationView: React.FC = () => {
                     </span>
                   </span>
                   <span className="font-mono-code">
-                    τ {typeof cfsi?.tau === 'number' ? cfsi.tau.toFixed(1) : '—'} · 分位{' '}
+                    τ {typeof cfsi?.tau === 'number' ? cfsi.tau.toFixed(1) : '—'}，分位{' '}
                     {typeof cfsi?.cfsi === 'number' ? `${cfsi.cfsi.toFixed(1)}%` : '—'}
                   </span>
                 </div>
@@ -425,15 +501,6 @@ export const SituationView: React.FC = () => {
                       </div>
                       <div className="mt-1 flex items-center justify-between gap-2 text-meta text-[var(--text-tertiary)]">
                         <span>权重 {typeof dim.weight === 'number' ? dim.weight.toFixed(3) : '—'}</span>
-                        <span>
-                          {typeof dim.delta === 'number'
-                            ? dim.delta > 0
-                              ? '较上一观测恶化'
-                              : dim.delta < 0
-                                ? '较上一观测缓和'
-                                : '较上一观测持平'
-                            : '无上一观测'}
-                        </span>
                       </div>
                     </div>
                   );
@@ -487,7 +554,7 @@ export const SituationView: React.FC = () => {
                       className="h-auto px-0 py-0 text-meta text-[var(--text-tertiary)] hover:bg-transparent hover:text-[var(--text-secondary)]"
                     >
                       <AlertTriangle className="size-3" strokeWidth={1.6} />
-                      口径局限 {cfsi.limitations.length} 条 · {showLimits ? '收起' : '展开'}
+                      口径局限 {cfsi.limitations.length} 条（{showLimits ? '收起' : '展开'}）
                     </Button>
                     {showLimits ? (
                       <ul className="mt-1.5 space-y-1">
@@ -508,6 +575,75 @@ export const SituationView: React.FC = () => {
           </Surface>
         </div>
 
+        {/* 三主体影响：数据取最近研判的 role_cards，必须标 run_id + as_of 与陈旧徽章 */}
+        <Surface>
+          <SectionHead
+            icon={<Users className="size-3.5" strokeWidth={1.6} />}
+            title="三主体影响"
+            meta={
+              actorSnapshot
+                ? `${actorSnapshot.as_of.slice(0, 10)} 研判 · ${actorSnapshot.run_id.slice(0, 12)}`
+                : '尚无论断'
+            }
+            action={
+              actorSnapshot ? (
+                <Button variant="ghost" size="sm" onClick={() => openRun(actorSnapshot.run_id)}>
+                  查看决策卡
+                  <ArrowUpRight className="size-3" strokeWidth={1.6} />
+                </Button>
+              ) : undefined
+            }
+          />
+          {!actorSnapshot || actorSnapshot.cards.length === 0 ? (
+            <EmptyState
+              icon={<Users className="size-6" strokeWidth={1.5} />}
+              title="尚未研判三主体影响"
+              action={
+                <Button variant="primary" size="sm" onClick={() => setSpace('investigation')}>
+                  发起研判
+                </Button>
+              }
+            />
+          ) : (
+            <>
+              {actorSnapshot.stale ? (
+                <Alert
+                  tone="warn"
+                  className="mb-2"
+                  icon={<AlertTriangle className="size-3.5" strokeWidth={1.6} />}
+                  title="结论可能陈旧"
+                >
+                  结论来自 {actorSnapshot.as_of.slice(0, 10)} 的研判，与当前时点不一致。
+                </Alert>
+              ) : null}
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                {actorSnapshot.cards.map((card) => (
+                  <button
+                    key={card.role}
+                    type="button"
+                    onClick={() => openRun(actorSnapshot.run_id)}
+                    className="flex flex-col gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2 text-left transition-colors duration-[var(--dur-fast)] hover:border-[var(--border-default)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-dense font-semibold text-[var(--text-primary)]">
+                        {card.display_name}
+                      </span>
+                      <RiskBadge level={card.risk_level as never} />
+                    </div>
+                    <div className="text-dense text-[var(--text-primary)]">
+                      建议动作：<span className="font-medium">{card.action_label_zh}</span>
+                    </div>
+                    <p className="line-clamp-2 text-meta leading-relaxed text-pretty text-[var(--text-secondary)]">
+                      {card.action_rationale}
+                    </p>
+                    <span className="meta">期限 {card.horizon_days} 日</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </Surface>
+
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
           <Surface>
             <SectionHead
@@ -527,7 +663,6 @@ export const SituationView: React.FC = () => {
               <EmptyState
                 icon={<GitBranch className="size-6" strokeWidth={1.5} />}
                 title="尚未生成传导链"
-                description="传导链来自研判结论，不在前端硬编码。运行一次协同研判后，这里会显示真实节点与方向。"
                 action={
                   <Button variant="primary" size="sm" onClick={() => setSpace('investigation')}>
                     发起研判
@@ -557,7 +692,7 @@ export const SituationView: React.FC = () => {
                     <div className="text-meta text-[var(--text-tertiary)]">主导驱动</div>
                     {drivers.length === 0 ? (
                       <p className="mt-1 text-dense leading-relaxed text-[var(--text-tertiary)]">
-                        本次 kernel 未返回驱动分解，如实留空。
+                        暂无可用的驱动分解。
                       </p>
                     ) : (
                       <ul className="mt-1 space-y-1">
@@ -631,7 +766,6 @@ export const SituationView: React.FC = () => {
               <EmptyState
                 icon={<Clock className="size-6" strokeWidth={1.5} />}
                 title="还没有研判记录"
-                description="每次研判都会写入本地审计链，并出现在这里。"
                 action={
                   <Button variant="primary" size="sm" onClick={() => setSpace('investigation')}>
                     开始第一次研判
@@ -667,11 +801,9 @@ export const SituationView: React.FC = () => {
         </div>
 
         <footer className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[var(--border-subtle)] pt-2.5 text-meta text-[var(--text-tertiary)]">
-          <Tooltip content="CFSI 为训练期经验 CDF 映射的压力分位，不是绝对风险度量" side="top">
-            <span className="font-mono-code">cfsi-v1 · stress_pca_q90</span>
+          <Tooltip content="训练期经验 CDF 映射的压力分位，不是绝对风险度量" side="top">
+            <span className="font-mono-code">cfsi-v1</span>
           </Tooltip>
-          <span>缺失维度不填 0</span>
-          <span>缺维时 τ 按可用维度重新估计</span>
           {latest ? <span className="ml-auto">最近结论 {latest.run_id.slice(0, 16)}</span> : null}
         </footer>
       </div>

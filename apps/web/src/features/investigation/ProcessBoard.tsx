@@ -1,5 +1,5 @@
 import type { DecisionCard, RunEvent } from '@cbr-maw/contracts';
-import { Badge, EmptyState, formatTokenCount, StatusDot } from '@cbr-maw/design-system';
+import { Badge, Button, EmptyState, formatTokenCount, StatusDot } from '@cbr-maw/design-system';
 import { AlertTriangle, CheckCircle2, GitBranch, Loader2, Users } from 'lucide-react';
 import React from 'react';
 
@@ -14,11 +14,11 @@ import React from 'react';
 const STAGES = ['R1', 'R2', 'R3', 'R4', 'R5'] as const;
 
 const STAGE_META: Record<(typeof STAGES)[number], { title: string; sub: string }> = {
-  R1: { title: '证据汇总', sub: '统一证据池' },
-  R2: { title: '交叉核验', sub: '语义双轨' },
+  R1: { title: '证据共享', sub: '统一证据池' },
+  R2: { title: '交叉核验', sub: '语义 + 工具' },
   R3: { title: '分歧识别', sub: '事实 / 方向 / 偏好' },
-  R4: { title: '冲突处置', sub: '重算 / 裁决' },
-  R5: { title: '决策核验', sub: '引用与定量' },
+  R4: { title: '协调处置', sub: '重算 / 裁决' },
+  R5: { title: '交付核验', sub: '引用与定量' },
 };
 
 const LANES = [
@@ -122,7 +122,10 @@ export const ProcessBoard: React.FC<{
   events: RunEvent[];
   card: DecisionCard | null;
   isRunning: boolean;
-}> = ({ events, card, isRunning }) => {
+  /** 失败后可从最近检查点续跑的阶段名。 */
+  resumeStage?: string | null;
+  onResume?: () => void;
+}> = ({ events, card, isRunning, resumeStage, onResume }) => {
   const lastEvent = events[events.length - 1];
   const activeStage = isRunning ? lastEvent?.stage : undefined;
   const completedStages = new Set(
@@ -138,14 +141,12 @@ export const ProcessBoard: React.FC<{
 
   const fallbackShared = (stage: (typeof STAGES)[number]): string[] => {
     if (!card) return [];
-    if (stage === 'R1') return [`汇总 ${card.evidence.length} 条证据（档案摘要）`];
-    if (stage === 'R2') return [`${card.semantic_checks.length} 条主张完成双轨核验（档案摘要）`];
-    if (stage === 'R3') return [`识别 ${card.conflicts.length} 项跨主体分歧（档案摘要）`];
+    if (stage === 'R1') return [`汇总 ${card.evidence.length} 条证据`];
+    if (stage === 'R2') return [`${card.semantic_checks.length} 条主张完成核验`];
+    if (stage === 'R3') return [`识别 ${card.conflicts.length} 项跨主体分歧`];
     if (stage === 'R4')
-      return [
-        `已处置 ${card.conflicts.filter((c) => c.resolved).length} / ${card.conflicts.length} 项（档案摘要）`,
-      ];
-    return [`核验${card.verification.passed ? '通过' : '未通过'}（档案摘要）`];
+      return [`已处置 ${card.conflicts.filter((c) => c.resolved).length} / ${card.conflicts.length} 项`];
+    return [`核验${card.verification.passed ? '通过' : '未通过'}`];
   };
 
   return (
@@ -153,7 +154,7 @@ export const ProcessBoard: React.FC<{
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex items-center gap-2">
           <GitBranch className="size-3.5 text-[var(--text-tertiary)]" strokeWidth={1.6} />
-          <span className="text-dense font-medium text-[var(--text-primary)]">R0–R5 过程板</span>
+          <span className="text-dense font-medium text-[var(--text-primary)]">研判过程</span>
           {hasLiveEvents ? (
             <Badge tone="neutral" pill={false}>
               {events.length} 条事件
@@ -171,6 +172,11 @@ export const ProcessBoard: React.FC<{
           ) : null}
         </div>
         <div className="flex items-center gap-3 text-meta text-[var(--text-tertiary)]">
+          {onResume && !isRunning ? (
+            <Button variant="secondary" size="sm" onClick={onResume}>
+              从 {resumeStage ?? '断点'} 续跑
+            </Button>
+          ) : null}
           {LANES.map((lane) => (
             <span key={lane.id} className="inline-flex items-center gap-1">
               <span aria-hidden className="size-1.5 rounded-full" style={{ background: lane.ink }} />
@@ -182,13 +188,13 @@ export const ProcessBoard: React.FC<{
 
       {prelude.length > 0 ? (
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5">
-          <span className="text-meta font-medium text-[var(--text-tertiary)]">外环</span>
+          <span className="text-meta font-medium text-[var(--text-tertiary)]">准备</span>
           {prelude.slice(-4).map((ev, i) => (
             <span
               key={i}
               className="rounded bg-[var(--surface-base)] px-1.5 py-0.5 text-meta text-[var(--text-secondary)]"
             >
-              {ev.stage} · {ev.message}
+              {ev.message}
             </span>
           ))}
         </div>
@@ -199,7 +205,7 @@ export const ProcessBoard: React.FC<{
           <EmptyState
             icon={<Users className="size-6" strokeWidth={1.5} />}
             title="还没有过程事件"
-            description="点击上方「开始协同研判」。三主体会按 R0–R5 并行取证、交叉核验、处置分歧，过程实时显示在这里。"
+            description="点击上方「开始协同研判」。"
           />
         </div>
       ) : (
@@ -225,7 +231,7 @@ export const ProcessBoard: React.FC<{
             <div className="border-b border-l border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-meta font-medium text-[var(--text-primary)]">协同决策带</span>
-                <span className="text-meta text-[var(--text-tertiary)]">R1 → R5</span>
+                <span className="text-meta text-[var(--text-tertiary)]">五步</span>
               </div>
             </div>
 
@@ -250,7 +256,7 @@ export const ProcessBoard: React.FC<{
                       ))}
                       {laneEvents(lane.id).length === 0 ? (
                         <span className="text-meta text-[var(--text-tertiary)]">
-                          {isRunning ? '等待该主体…' : '无 R0 事件'}
+                          {isRunning ? '等待中…' : '暂无事件'}
                         </span>
                       ) : null}
                     </div>
@@ -276,7 +282,7 @@ export const ProcessBoard: React.FC<{
                             {rc.action_rationale}
                           </p>
                           <div className="text-meta text-[var(--text-tertiary)]">
-                            {rc.claims.length} 条主张 · 证据门槛完成
+                            {rc.claims.length} 条主张
                           </div>
                         </div>
                       );
@@ -339,7 +345,7 @@ export const ProcessBoard: React.FC<{
         <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2">
           <div className="mb-1.5 flex items-center gap-1.5 text-meta font-medium text-[var(--text-secondary)]">
             <Users className="size-3" strokeWidth={1.6} />
-            跨泳道交互 · {card.conflicts.filter((c) => c.resolved).length}/{card.conflicts.length} 已处置
+            分歧处置 {card.conflicts.filter((c) => c.resolved).length}/{card.conflicts.length}
           </div>
           <div className="flex gap-1.5 overflow-x-auto pb-0.5">
             {card.conflicts.slice(0, 4).map((c) => (
@@ -363,7 +369,7 @@ export const ProcessBoard: React.FC<{
                     <AlertTriangle className="size-2.5 text-[var(--warn-ink)]" strokeWidth={2} />
                   )}
                   {RESOLVED_BY[c.resolved_by] ?? c.resolved_by}
-                  {c.resolution_note ? ` · ${c.resolution_note}` : ''}
+                  {c.resolution_note ? `，${c.resolution_note}` : ''}
                 </div>
               </div>
             ))}

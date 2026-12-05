@@ -216,7 +216,7 @@ export const DecisionDossier: React.FC<{
         <EmptyState
           icon={<ShieldAlert className="size-6" strokeWidth={1.5} />}
           title="尚无决策档案"
-          description="运行协同研判后，这里会呈现风险定级、三主体行动、冲突仲裁、置信度分解与核验清单。"
+          description="运行一次协同研判。"
           action={
             <Button variant="primary" size="sm" onClick={onRerun}>
               开始协同研判
@@ -354,7 +354,7 @@ export const DecisionDossier: React.FC<{
                           ? '已驳回'
                           : '无需裁决'}
                 </Badge>
-                <Tooltip content="置信度由六因子加权得出，可展开查看分解" side="left">
+                <Tooltip content="查看置信度分解" side="left">
                   <button
                     type="button"
                     onClick={() => scrollTo('dossier-confidence')}
@@ -387,6 +387,50 @@ export const DecisionDossier: React.FC<{
                     {typeof v === 'number' ? `${(v * 100).toFixed(1)}%` : '—'}
                   </div>
                 </div>
+              ))}
+            </div>
+            {/* 四项硬门槛徽章：与 evaluation/gates 同口径，结论是否可交付一眼可见 */}
+            <div className="mt-2 flex flex-wrap gap-1">
+              {(
+                [
+                  [
+                    'PIT 泄漏',
+                    card.verification.pit_leakage_count === 0,
+                    String(card.verification.pit_leakage_count),
+                  ],
+                  [
+                    'LLM 自产数值',
+                    card.verification.numeric_consistency_ok,
+                    card.verification.numeric_consistency_ok ? '0' : '见核验',
+                  ],
+                  [
+                    '证据绑定',
+                    card.verification.citation_ok,
+                    card.verification.citation_ok ? '100%' : '未达标',
+                  ],
+                  [
+                    '越权',
+                    card.verification.permission_violations === 0,
+                    String(card.verification.permission_violations),
+                  ],
+                ] as const
+              ).map(([label, ok, value]) => (
+                <span
+                  key={label}
+                  className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-meta ${
+                    ok
+                      ? 'border-[var(--ok-border)] bg-[var(--ok-tint)] text-[var(--ok-ink)]'
+                      : 'border-[var(--danger-border)] bg-[var(--danger-tint)] text-[var(--danger-ink)]'
+                  }`}
+                  title={`${label}：${value}`}
+                >
+                  {ok ? (
+                    <CheckCircle2 className="size-2.5" strokeWidth={2} />
+                  ) : (
+                    <XCircle className="size-2.5" strokeWidth={2} />
+                  )}
+                  {label} {value}
+                </span>
               ))}
             </div>
           </header>
@@ -732,31 +776,34 @@ export const DecisionDossier: React.FC<{
                 <Field
                   value={reviewComment}
                   onChange={(e) => setReviewComment(e.target.value)}
-                  placeholder="复核意见（可选，写入审计链）"
+                  placeholder="复核意见（可选）"
                   aria-label="复核意见"
                   className="mt-2"
                 />
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {(
-                    [
-                      ['approved', '批准'],
-                      ['overridden', '覆盖'],
-                      ['rejected', '驳回'],
-                    ] as const
-                  ).map(([status, label]) => (
-                    <Button
-                      key={status}
-                      size="sm"
-                      variant={
-                        status === 'rejected' ? 'danger' : status === 'approved' ? 'primary' : 'secondary'
-                      }
-                      disabled={hitlBusy}
-                      onClick={() => onHitl(status)}
-                    >
-                      {hitlBusy ? <Spinner /> : null}
-                      {label}
-                    </Button>
-                  ))}
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <Button size="sm" variant="primary" disabled={hitlBusy} onClick={() => onHitl('approved')}>
+                    {hitlBusy ? <Spinner /> : null}
+                    通过并归档
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={hitlBusy || !reviewComment.trim()}
+                    title={!reviewComment.trim() ? '驳回必须填写理由' : undefined}
+                    onClick={() => onHitl('rejected')}
+                  >
+                    驳回
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={hitlBusy || !reviewComment.trim()}
+                    title={!reviewComment.trim() ? '要求补证必须填写理由' : undefined}
+                    onClick={onRerun}
+                  >
+                    要求补证
+                  </Button>
+                  {!reviewComment.trim() ? <span className="meta">驳回或要求补证需填理由</span> : null}
                 </div>
                 {hitlMsg ? <p className="mt-1.5 text-meta text-[var(--text-tertiary)]">{hitlMsg}</p> : null}
               </div>
@@ -787,7 +834,7 @@ export const DecisionDossier: React.FC<{
                   }
                 }}
                 aria-label="添加研判标注"
-                placeholder="记录判断与理由（不影响系统结论）"
+                placeholder="记录判断与理由"
               />
               <Button
                 size="sm"
@@ -818,6 +865,47 @@ export const DecisionDossier: React.FC<{
                   ))}
               </ul>
             ) : null}
+          </Disclosure>
+
+          <Disclosure title="复现与指纹" meta={card.harness_fingerprint ? '可离线重放' : '未记录'}>
+            {card.harness_fingerprint ? (
+              <dl className="space-y-1 text-meta">
+                {(
+                  [
+                    ['Prompt 注册表', card.harness_fingerprint.prompt_registry_hash],
+                    ['工具注册表', card.harness_fingerprint.tool_registry_version],
+                    ['技能哈希', card.harness_fingerprint.active_skills_hash],
+                    ['JEV 版本', card.harness_fingerprint.jev_version ?? '未启用'],
+                    ['严格 PIT', card.harness_fingerprint.pit_strict ? '是' : '否'],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label} className="flex items-start justify-between gap-2">
+                    <dt className="shrink-0 text-[var(--text-tertiary)]">{label}</dt>
+                    <dd className="min-w-0 break-all text-right font-mono-code text-[var(--text-secondary)]">
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+                <div className="border-t border-[var(--border-subtle)] pt-1.5">
+                  <div className="text-[var(--text-tertiary)]">模型槽位</div>
+                  <div className="mt-0.5 space-y-0.5">
+                    {Object.entries(card.harness_fingerprint.model_slots).map(([slot, m]) => (
+                      <div key={slot} className="flex justify-between gap-2 font-mono-code">
+                        <span className="text-[var(--text-tertiary)]">{slot}</span>
+                        <span className="text-[var(--text-secondary)]">
+                          {m.provider}/{m.model}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={onOpenResearch}>
+                  在研究页重放此研判
+                </Button>
+              </dl>
+            ) : (
+              <p className="text-dense text-[var(--text-tertiary)]">本次运行未记录复现指纹。</p>
+            )}
           </Disclosure>
 
           <section className="space-y-1.5 pb-1">

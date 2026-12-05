@@ -272,15 +272,15 @@ export const AiDock: React.FC = () => {
           aria-label="调整工作台宽度"
           aria-orientation="vertical"
           {...panel.handleProps}
-          className={`absolute top-0 left-0 z-20 h-full w-3 cursor-col-resize touch-none border-y-0 border-r-0 border-l-2 transition-[border-color] duration-[var(--dur-fast)] ease-[var(--ease-out)] focus-visible:outline-none ${
+          className={`absolute top-0 left-0 z-[var(--z-sticky)] h-full w-3 cursor-col-resize touch-none border-y-0 border-r-0 border-l-2 transition-[border-color] duration-[var(--dur-fast)] ease-[var(--ease-out)] focus-visible:outline-none ${
             panel.dragging
               ? 'border-[var(--accent-primary)]'
               : 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
           }`}
         />
         <div
-          className={`relative flex h-full flex-col transition-[opacity,transform] duration-[var(--dur-slow)] ease-[var(--ease-out)] ${
-            open ? 'translate-x-0 opacity-100' : 'translate-x-3 opacity-0'
+          className={`relative flex h-full flex-col transition-opacity duration-[var(--dur-slow)] ease-[var(--ease-out)] ${
+            open ? 'opacity-100' : 'opacity-0'
           }`}
           style={{ width: panel.width }}
         >
@@ -365,7 +365,7 @@ export const AiDock: React.FC = () => {
               onSwitchVersion={(id) => sessionId && void switchVersion(sessionId, id)}
             />
 
-            <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-base)]/55 px-2 pb-2 pt-1.5 backdrop-blur-xl">
+            <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-base)] px-2 pb-2 pt-1.5">
               {latestEvent ? (
                 <div
                   ref={eventRef}
@@ -377,9 +377,7 @@ export const AiDock: React.FC = () => {
                   />
                   <button
                     type="button"
-                    onClick={() =>
-                      void handleSend(`监测里「${latestEvent.title}」这条，对当前判断意味着什么？`)
-                    }
+                    onClick={() => void handleSend(`「${latestEvent.title}」对当前判断意味着什么？`)}
                     className="min-w-0 flex-1 text-left"
                   >
                     <span className="block truncate text-meta text-[var(--text-secondary)]">
@@ -403,7 +401,7 @@ export const AiDock: React.FC = () => {
               {editingUser ? (
                 <div className="mb-1.5 flex items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--surface-inset)] px-2 py-1 text-meta text-[var(--text-tertiary)]">
                   <PencilLine className="size-3 shrink-0" strokeWidth={1.8} />
-                  <span className="min-w-0 flex-1 truncate">正在编辑历史消息，发送后从这里分叉</span>
+                  <span className="min-w-0 flex-1 truncate">编辑后重新提问</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -422,7 +420,7 @@ export const AiDock: React.FC = () => {
                 running={running}
                 onSend={(text) => void handleSend(text)}
                 onStop={() => sessionId && void stop(sessionId)}
-                placeholder={editingUser ? '修改后发送，将从这里重新提问…' : '问当前页面…'}
+                placeholder={editingUser ? '修改后重新提问…' : '问当前页面…'}
                 above={
                   (slice?.messages.length ?? 0) === 0 ? (
                     <SuggestionChips

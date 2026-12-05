@@ -1,5 +1,5 @@
 /**
- * 统一命令表（harness-redesign §10.2）。
+ * 统一命令表。
  *
  * Cmd+K 命令面板与 Copilot 共用同一张表：每个命令带风险等级——
  * - `L0`：只读 / 导航 / 高亮，Copilot 可直接执行；
@@ -48,7 +48,7 @@ export function buildCommandTable(ctx: CommandContext): AppCommand[] {
       risk: 'L1',
       keywords: ['investigation', '研判'],
     },
-    { id: 'ui.open_ai', label: '打开 AI 工作台', group: '动作', risk: 'L0', keywords: ['ai', 'chat'] },
+    { id: 'ui.open_ai', label: '打开工作台', group: '动作', risk: 'L0', keywords: ['ai', 'chat'] },
     { id: 'ui.go_now', label: '回到现在', group: '动作', risk: 'L0', keywords: ['now', '实时', 'as_of'] },
     {
       id: 'ui.run_doctor',
@@ -56,6 +56,43 @@ export function buildCommandTable(ctx: CommandContext): AppCommand[] {
       group: '动作',
       risk: 'L0',
       keywords: ['doctor', '诊断', 'health'],
+    },
+    // 复核三动作：人直接点击即人工审批出口（写 review store + JSONL 审计）。
+    // 注册为 L1 只为让 Copilot 知道它们存在；Copilot 触发一律走 ask_human。
+    {
+      id: 'ui.review_approve',
+      label: '通过并归档研判',
+      group: '动作',
+      risk: 'L1',
+      keywords: ['approve', 'review', '复核', '归档'],
+    },
+    {
+      id: 'ui.review_reject',
+      label: '驳回研判',
+      group: '动作',
+      risk: 'L1',
+      keywords: ['reject', 'review', '驳回'],
+    },
+    {
+      id: 'ui.request_evidence',
+      label: '要求补证',
+      group: '动作',
+      risk: 'L1',
+      keywords: ['evidence', '补证', 'recompute'],
+    },
+    {
+      id: 'ui.replay_run',
+      label: '回放研判',
+      group: '动作',
+      risk: 'L0',
+      keywords: ['replay', '回放', 'run'],
+    },
+    {
+      id: 'ui.export_brief',
+      label: '导出审查简报',
+      group: '动作',
+      risk: 'L1',
+      keywords: ['export', 'brief', '导出', '简报'],
     },
     // L2：会触发外部抓取/不可逆动作，需人工审批。
     {

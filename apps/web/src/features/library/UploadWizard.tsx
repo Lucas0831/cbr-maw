@@ -96,7 +96,7 @@ export const UploadWizard: React.FC<{
           <FileUp className="size-6 text-[var(--text-tertiary)]" strokeWidth={1.5} />
           <span className="text-body font-medium text-[var(--text-primary)]">选择要入库的数据文件</span>
           <span className="text-dense text-[var(--text-tertiary)]">
-            支持 CSV / TSV / XLSX / JSON / JSONL / ZIP；先预览映射，确认后再入库
+            CSV / TSV / XLSX / JSON / JSONL / ZIP
           </span>
           <input
             type="file"
@@ -142,7 +142,7 @@ export const UploadWizard: React.FC<{
               已入库 {result?.rows ?? 0} 行观测
             </div>
             {result && result.failures > 0 ? (
-              <p className="mt-1 text-dense text-[var(--warn-ink)]">{result.failures} 条序列落库失败</p>
+              <p className="mt-1 text-dense text-[var(--warn-ink)]">{result.failures} 条序列保存失败</p>
             ) : null}
             <Button size="sm" variant="secondary" className="mt-2" onClick={reset}>
               继续上传
@@ -169,9 +169,6 @@ export const UploadWizard: React.FC<{
           <X className="size-3.5" strokeWidth={1.6} />
         </IconButton>
       </div>
-      <p className="mt-1.5 text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]">
-        系统已推断每份数据的归属序列。推断不正确时，在右侧选择正确序列，或保持「不入库」。
-      </p>
 
       <div className="mt-2.5 space-y-1.5">
         {accepted.map((item) => {

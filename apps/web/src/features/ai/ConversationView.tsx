@@ -245,8 +245,28 @@ export const ConversationView: React.FC<{
     return () => cancelAnimationFrame(frame);
   }, [pinActive, lastUserId, scrollToBottom]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (sessionId) restoreRef.current = sessionId;
+  }, [sessionId]);
+
+  // 切会话时先把新内容隐藏，等滚动位置按记忆就位后再整体显影；
+  // 800ms 安全兜底，任何情况下都不会长期停在透明。
+  const prevSessionRef = useRef<string | null | undefined>(undefined);
+  const [revealedSession, setRevealedSession] = useState<string | null>(null);
+  const concealed = sessionId != null && revealedSession !== sessionId;
+
+  useLayoutEffect(() => {
+    const previous = prevSessionRef.current;
+    prevSessionRef.current = sessionId;
+    // 从「无会话」新建第一个会话时没有历史位置要还原，直接显影，
+    // 否则刚发出的提问会被藏起来等一次无意义的加载。
+    if (sessionId && previous === null) setRevealedSession(sessionId);
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    const timer = window.setTimeout(() => setRevealedSession(sessionId), 800);
+    return () => window.clearTimeout(timer);
   }, [sessionId]);
 
   // 手动展开过程时暂停自动跟随：展开只是变高，不应把视图带到内容底部。
@@ -254,7 +274,9 @@ export const ConversationView: React.FC<{
     stopScroll();
   }, [stopScroll]);
 
-  useEffect(() => {
+  // 定位放在 layout 阶段：先隐藏新内容、把滚动位置按记忆摆好，再显影，
+  // 用户不会看到「先停在顶部再跳到历史位置」的闪跳。
+  useLayoutEffect(() => {
     if (!sessionId || !slice?.loaded || restoreRef.current !== sessionId) return;
     restoreRef.current = null;
     const key = makeScrollKey(variant, sessionId);
@@ -265,6 +287,7 @@ export const ConversationView: React.FC<{
       const el = scrollRef.current;
       if (el) el.scrollTop = saved;
     }
+    setRevealedSession(sessionId);
   }, [sessionId, slice?.loaded, scrollToBottom, scrollRef, variant]);
 
   const handleScroll = () => {
@@ -294,9 +317,9 @@ export const ConversationView: React.FC<{
         ref={scrollRef as unknown as React.Ref<HTMLDivElement>}
         onScroll={handleScroll}
         data-selectable
-        className={`scrollbar-on-hover min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4 ${
-          variant === 'stage' ? 'px-6 pt-5' : 'px-3 pt-3'
-        }`}
+        className={`scrollbar-on-hover min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4 transition-opacity duration-[var(--dur-reveal)] ease-[var(--ease-out)] ${
+          concealed ? 'opacity-0' : 'opacity-100'
+        } ${variant === 'stage' ? 'px-6 pt-5' : 'px-3 pt-3'}`}
       >
         <div ref={contentRef as unknown as React.Ref<HTMLDivElement>}>
           {showEmpty ? (

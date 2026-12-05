@@ -60,7 +60,7 @@ export const UriChip: React.FC<{
               uri,
             })
           }
-          title="点击查看详情"
+          title="查看详情"
         >
           <Icon className="size-2.5 shrink-0 opacity-80" strokeWidth={1.8} />
           <span className="truncate">{label}</span>
@@ -82,7 +82,7 @@ export const UriChip: React.FC<{
         <div className="mt-2 break-all rounded border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-1.5 py-1 font-mono-code text-meta text-[var(--text-tertiary)]">
           {uri}
         </div>
-        <div className="mt-1.5 text-meta text-[var(--text-tertiary)]">点击查看完整详情</div>
+        <div className="mt-1.5 text-meta text-[var(--text-tertiary)]">来源链接</div>
       </HoverCardContent>
     </HoverCard>
   );

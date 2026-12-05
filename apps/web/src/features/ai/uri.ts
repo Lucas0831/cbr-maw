@@ -40,7 +40,7 @@ export const SCHEME_META: Record<
   web: { label: '网页快照', icon: Globe },
   view: { label: '页面上下文', icon: LayoutDashboard },
   run: { label: '研判记录', icon: Route },
-  bb: { label: '黑板条目', icon: Layers },
+  bb: { label: '共享白板条目', icon: Layers },
   wiki: { label: '专题条目', icon: BookOpen },
   brainstorm: { label: '群聊线程', icon: Users },
 };

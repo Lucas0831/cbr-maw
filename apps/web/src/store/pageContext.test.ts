@@ -3,7 +3,7 @@ import { SPACE_META, SPACES } from '../lib/spaces';
 import { composeViewContext } from './pageContext';
 
 /**
- * 全空间 ViewContext 覆盖门禁（harness-redesign §10.2）。
+ * 全空间 ViewContext 覆盖门禁。
  *
  * `composeViewContext` 是 Copilot 与 Cmd+K 共用的结构视图组装器：
  * 每个登记空间都必须产出合法上下文（route / resources / selection / actions），

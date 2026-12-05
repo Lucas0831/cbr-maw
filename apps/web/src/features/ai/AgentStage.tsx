@@ -2,10 +2,9 @@ import type { AgentMessage } from '@cbr-maw/contracts';
 import { Badge, Button, formatTokenCount, IconButton, Spinner, Tooltip } from '@cbr-maw/design-system';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { gsap } from 'gsap';
 import { Database, PanelRight, PanelRightClose } from 'lucide-react';
 import type React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   type AgentDreamResponse,
   createAgentSession,
@@ -81,7 +80,6 @@ export const AgentStage: React.FC = () => {
   const [editingUser, setEditingUser] = useState<AgentMessage | null>(null);
   const drawerOpen = useUiStore((s) => s.processDrawerOpen);
   const setDrawerOpen = useUiStore((s) => s.setProcessDrawerOpen);
-  const stageRef = useRef<HTMLDivElement>(null);
   const drawerPanel = useResizableWidth('cbr_process_drawer_width', {
     defaultWidth: 300,
     min: 260,
@@ -148,19 +146,6 @@ export const AgentStage: React.FC = () => {
     const timer = window.setInterval(() => void syncRun(sessionId), 1_500);
     return () => window.clearInterval(timer);
   }, [sessionId, running, attached, syncRun]);
-
-  useEffect(() => {
-    if (!stageRef.current) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
-        stageRef.current,
-        { scale: 0.996 },
-        { scale: 1, duration: 0.18, ease: 'power2.out', clearProps: 'transform' },
-      );
-    });
-    return () => ctx.revert();
-  }, []);
 
   const requestContext = () => ({
     contextCard: currentCard,
@@ -285,7 +270,7 @@ export const AgentStage: React.FC = () => {
 
   return (
     <ResourceDetailProvider>
-      <div ref={stageRef} className="flex h-full min-h-0 w-full">
+      <div className="flex h-full min-h-0 w-full">
         <section className="flex min-w-0 flex-1 flex-col bg-[var(--surface-sunken)]">
           <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-4">
             <div className="min-w-0 flex-1">
@@ -329,11 +314,11 @@ export const AgentStage: React.FC = () => {
               onSwitchVersion={(id) => sessionId && void switchVersion(sessionId, id)}
             />
 
-            <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-base)]/55 px-6 pb-3 pt-2 backdrop-blur-xl">
+            <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-base)] px-6 pb-3 pt-2">
               <div className="mx-auto max-w-[760px]">
                 {editingUser ? (
                   <div className="mb-1.5 flex items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--surface-inset)] px-2 py-1 text-meta text-[var(--text-tertiary)]">
-                    <span className="min-w-0 flex-1 truncate">正在编辑历史消息，发送后从这里分叉</span>
+                    <span className="min-w-0 flex-1 truncate">编辑后重新提问</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -351,7 +336,7 @@ export const AgentStage: React.FC = () => {
                   running={running}
                   onSend={(text) => void handleSend(text)}
                   onStop={() => sessionId && void stop(sessionId)}
-                  placeholder={editingUser ? '修改后发送，将从这里重新提问…' : '问当前页面…'}
+                  placeholder={editingUser ? '修改后重新提问…' : '问当前页面…'}
                   above={
                     messages.length === 0 ? (
                       <SuggestionChips
@@ -384,15 +369,15 @@ export const AgentStage: React.FC = () => {
             aria-label="调整洞察面板宽度"
             aria-orientation="vertical"
             {...drawerPanel.handleProps}
-            className={`absolute top-0 left-0 z-20 h-full w-3 cursor-col-resize touch-none border-y-0 border-r-0 border-l-2 transition-[border-color] duration-[var(--dur-fast)] ease-[var(--ease-out)] focus-visible:outline-none ${
+            className={`absolute top-0 left-0 z-[var(--z-sticky)] h-full w-3 cursor-col-resize touch-none border-y-0 border-r-0 border-l-2 transition-[border-color] duration-[var(--dur-fast)] ease-[var(--ease-out)] focus-visible:outline-none ${
               drawerPanel.dragging
                 ? 'border-[var(--accent-primary)]'
                 : 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
             }`}
           />
           <div
-            className={`relative flex h-full flex-col transition-[opacity,transform] duration-[var(--dur-slow)] ease-[var(--ease-out)] ${
-              drawerOpen ? 'translate-x-0 opacity-100' : 'translate-x-3 opacity-0'
+            className={`relative flex h-full flex-col transition-opacity duration-[var(--dur-slow)] ease-[var(--ease-out)] ${
+              drawerOpen ? 'opacity-100' : 'opacity-0'
             }`}
             style={{ width: drawerPanel.width }}
           >
@@ -408,7 +393,7 @@ export const AgentStage: React.FC = () => {
                 <div className="mb-1.5 text-meta text-[var(--text-tertiary)]">本轮概览</div>
                 <div className="grid grid-cols-2 gap-1.5">
                   <MetricTile label="工具调用" value={usage ? String(usage.tool_calls) : '—'} />
-                  <MetricTile label="召回命中" value={usage ? String(usage.recall_hits) : '—'} />
+                  <MetricTile label="检索命中" value={usage ? String(usage.recall_hits) : '—'} />
                   <MetricTile
                     label="总耗时"
                     value={usage ? `${(usage.latency_ms / 1000).toFixed(1)}s` : '—'}

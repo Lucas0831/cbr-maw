@@ -579,23 +579,23 @@ export const ActivityTimeline: React.FC<{
     );
   }
 
+  if (rounds.length === 0) {
+    return stopReason !== 'done' ? <StopNotice stopReason={stopReason} /> : null;
+  }
+
   return (
     <div className="space-y-2">
-      {rounds.length === 0 ? (
-        <p className="text-meta text-[var(--text-tertiary)]">本轮没有可展示的过程。</p>
-      ) : (
-        rounds.map((round) => (
-          <RoundBlock
-            key={round.key}
-            round={round}
-            live={false}
-            defaultOpen={stopReason === 'failed' || hasError(round)}
-            streamingText={false}
-            onAction={onAction}
-            busyAction={busyAction}
-          />
-        ))
-      )}
+      {rounds.map((round) => (
+        <RoundBlock
+          key={round.key}
+          round={round}
+          live={false}
+          defaultOpen={stopReason === 'failed' || hasError(round)}
+          streamingText={false}
+          onAction={onAction}
+          busyAction={busyAction}
+        />
+      ))}
       {stopReason !== 'done' ? <StopNotice stopReason={stopReason} /> : null}
     </div>
   );

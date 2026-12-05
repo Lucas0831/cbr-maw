@@ -9,7 +9,7 @@ import { useRunStore } from './run';
  * 左侧会话栏、侧舱与全屏工作台都从这里读写：任一处切换会话，其余两处立即跟随，
  * localStorage 只作为刷新后的恢复点。
  *
- * 会话隔离（harness-redesign §5.2）：切换会话时，把 case / run 两个 store 的
+ * 会话隔离：切换会话时，把 case / run 两个 store 的
  * 活动切片同步换到该会话，避免研判卡、对话、草稿、选区跨会话串台。
  */
 interface AgentSessionState {

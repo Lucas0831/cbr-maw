@@ -57,7 +57,7 @@ export const ResourceDetailProvider: React.FC<{ children: React.ReactNode }> = (
               className="w-full justify-center"
               onClick={() => void navigator.clipboard?.writeText(detail.uri ?? '')}
             >
-              复制句柄
+              复制链接
             </Button>
           ) : null
         }
@@ -78,7 +78,7 @@ export const ResourceDetailProvider: React.FC<{ children: React.ReactNode }> = (
             ) : null}
             {detail.uri ? (
               <div>
-                <div className="text-meta text-[var(--text-tertiary)]">句柄</div>
+                <div className="text-meta text-[var(--text-tertiary)]">来源链接</div>
                 <div className="mt-1 break-all rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-1.5 font-mono-code text-meta text-[var(--text-secondary)]">
                   {detail.uri}
                 </div>

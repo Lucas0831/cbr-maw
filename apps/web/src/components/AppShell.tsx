@@ -1,4 +1,4 @@
-import { IconButton, Kbd, Toaster, Tooltip, TooltipProvider } from '@cbr-maw/design-system';
+import { Badge, IconButton, Kbd, Toaster, Tooltip, TooltipProvider } from '@cbr-maw/design-system';
 import { useGSAP } from '@gsap/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouterState, useSearch } from '@tanstack/react-router';
@@ -22,7 +22,7 @@ import {
   Users,
 } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AiDock } from '../features/ai/AiDock';
 import { SessionList } from '../features/ai/SessionList';
 import { WelcomeOverlay } from '../features/onboarding/WelcomeOverlay';
@@ -113,6 +113,41 @@ const NavItem: React.FC<NavItemProps> = ({ id, active, collapsed, onClick }) => 
   return button;
 };
 
+/**
+ * 顶栏快照徽章：态势恒为当前全局只读快照（Harness D2）。
+ * 显示快照时点与覆盖分级，提醒用户「结论基于哪个时点的数据」。
+ */
+const SnapshotBadge: React.FC<{ asOf: string }> = ({ asOf }) => {
+  const { data } = useQuery({
+    queryKey: ['situation-overview', asOf],
+    queryFn: () => fetchSituationOverview(asOf),
+    staleTime: 60_000,
+  });
+  const coverage = data?.coverage;
+  const tier = coverage?.tier;
+  const tone = tier === 'official' ? 'ok' : tier === 'reference' ? 'warn' : 'danger';
+  const label = tier === 'official' ? '正式口径' : tier === 'reference' ? '参考级' : '数据不足';
+  const day = new Date(asOf).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
+  return (
+    <Tooltip
+      content={`数据截止 ${new Date(asOf).toLocaleString('zh-CN')}${
+        coverage ? `，覆盖 ${coverage.dimsCovered}/${coverage.dimsTotal} 个维度` : ''
+      }`}
+      side="bottom"
+    >
+      <span className="hidden h-7 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 text-meta text-[var(--text-secondary)] lg:inline-flex">
+        <Database className="size-3 shrink-0" strokeWidth={1.6} />
+        <span className="shrink-0">数据截止 {day}</span>
+        {coverage ? (
+          <Badge tone={tone} pill={false}>
+            {label}
+          </Badge>
+        ) : null}
+      </span>
+    </Tooltip>
+  );
+};
+
 export const AppShell: React.FC = () => {
   const setSpace = useSetSpace();
   const navigate = useNavigate();
@@ -170,7 +205,7 @@ export const AppShell: React.FC = () => {
         },
       ],
     });
-    // 全空间 ViewContext 兜底（§10.2）：页面自身没登记结构化视图时，
+    // 全空间 ViewContext 兜底：页面自身没登记结构化视图时，
     // 至少让 Copilot 知道当前在哪个空间；页面已登记 resources 则不覆盖。
     const current = store.view;
     if (!current.resources || current.resources.length === 0) {
@@ -239,7 +274,8 @@ export const AppShell: React.FC = () => {
 
   // 单页切换：只做极短的透明度淡入，去掉任何位移，
   // 桌面应用应是内容就位、仅一次轻微显影。
-  useEffect(() => {
+  // 用 layout 阶段写入初始透明度，避免新视图先以全不透明画出一帧再回退，产生闪跳。
+  useLayoutEffect(() => {
     if (!mainRef.current) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const ctx = gsap.context(() => {
@@ -302,7 +338,7 @@ export const AppShell: React.FC = () => {
 
   const openDoctor = useCallback(() => setSpace('doctor'), [setSpace]);
 
-  // 统一命令表（§10.2）：Cmd+K 与 Copilot 共用同一张带风险等级的表。
+  // 统一命令表：Cmd+K 与 Copilot 共用同一张带风险等级的表。
   const commandTable = buildCommandTable({
     spaces: (Object.keys(SPACE_META) as SpaceId[]).map((id) => ({
       id,
@@ -496,7 +532,7 @@ export const AppShell: React.FC = () => {
           <div
             className={`flex min-w-0 items-center gap-2 ${bridge?.platform === 'darwin' ? 'pl-20' : 'pl-2'}`}
           >
-            <Tooltip content={`${sidebarCollapsed ? '展开侧栏' : '收起侧栏'} · ${modKey}\\`} side="bottom">
+            <Tooltip content={`${sidebarCollapsed ? '展开' : '收起'}侧栏（${modKey}\\）`} side="bottom">
               <IconButton
                 label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
                 onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
@@ -535,6 +571,8 @@ export const AppShell: React.FC = () => {
               <Search className="size-4" strokeWidth={1.6} />
             </IconButton>
 
+            <SnapshotBadge asOf={asOf} />
+
             <AgentPill
               onOpenRun={() => setSpace('investigation')}
               onNewRun={newInvestigation}
@@ -542,9 +580,9 @@ export const AppShell: React.FC = () => {
             />
 
             {space === 'ai' ? null : (
-              <Tooltip content={`${aiDockOpen ? '收起' : '打开'}侧舱 · ${shortcut}`} side="bottom">
+              <Tooltip content={`${aiDockOpen ? '收起' : '打开'} AI 侧栏（${shortcut}）`} side="bottom">
                 <IconButton
-                  label={aiDockOpen ? '收起侧舱' : '打开侧舱'}
+                  label={aiDockOpen ? '收起 AI 侧栏' : '打开 AI 侧栏'}
                   aria-pressed={aiDockOpen}
                   onClick={() => setAiDockOpen(!aiDockOpen)}
                   className={aiDockOpen ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)]' : ''}
@@ -574,8 +612,8 @@ export const AppShell: React.FC = () => {
             aria-live="polite"
             className="flex h-7 shrink-0 items-center justify-center border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 text-dense text-[var(--text-secondary)]"
           >
-            业务中心{bridgeStatus === 'restarting' ? '重启中' : '启动中'}
-            ，操作会在就绪后自动继续…
+            后台服务{bridgeStatus === 'restarting' ? '重启中' : '启动中'}
+            ，就绪后会自动继续。
           </div>
         ) : null}
 
@@ -590,7 +628,7 @@ export const AppShell: React.FC = () => {
             <span
               ref={indicatorRef}
               aria-hidden
-              className="pointer-events-none absolute left-0 top-0 z-10 w-0.5 rounded-full bg-[var(--accent-primary)] opacity-0"
+              className="pointer-events-none absolute left-0 top-0 z-[var(--z-sticky)] w-0.5 rounded-full bg-[var(--accent-primary)] opacity-0"
             />
             <div className="shrink-0 p-2 pb-1">{aiButton}</div>
 
@@ -719,7 +757,7 @@ export const AppShell: React.FC = () => {
           <div className="flex items-center gap-2.5 border-b border-[var(--border-subtle)] px-4">
             <Search className="size-4 shrink-0 text-[var(--text-tertiary)]" strokeWidth={1.6} />
             <Command.Input
-              placeholder="输入指令、切换空间或执行动作…"
+              placeholder="搜索或跳转…"
               className="h-12 w-full bg-transparent text-body text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
             />
             <Kbd className="shrink-0">Esc</Kbd>

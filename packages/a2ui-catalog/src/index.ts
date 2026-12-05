@@ -13,6 +13,10 @@ export const ALLOWED_CATALOG_COMPONENTS = [
   'TransmissionChain',
   'ConfirmActionCard',
   'MarkdownProse',
+  'ProbabilityLadder',
+  'ActorCard',
+  'ConflictMatrix',
+  'MetricWithCI',
 ] as const;
 
 export type CatalogComponentType = (typeof ALLOWED_CATALOG_COMPONENTS)[number];
@@ -56,6 +60,54 @@ export const CatalogSchemas: Record<CatalogComponentType, z.ZodTypeAny> = {
   MarkdownProse: z.object({
     content: z.string(),
   }),
+  // 概率梯：每个期限的概率都必须走 ref()，null 表示该期限未接入（显示为「未接入」）。
+  ProbabilityLadder: z.object({
+    title: z.string().optional(),
+    as_of: z.string().optional(),
+    horizons: z.array(
+      z.object({
+        label: z.string(),
+        value: z.union([z.string(), z.null()]),
+        note: z.string().optional(),
+      }),
+    ),
+  }),
+  // 三主体风险卡：等级/动作/理由均为文本或枚举，损失口径为文本；数值不放这里。
+  ActorCard: z.object({
+    role: z.enum(['regulator', 'investor', 'financing', 'institution']),
+    role_label: z.string(),
+    level: z.enum(['low', 'medium', 'high', 'critical']).optional(),
+    action: z.string(),
+    reason: z.string(),
+    loss_basis: z.string().optional(),
+    as_of: z.string().optional(),
+    stale: z.boolean().optional(),
+  }),
+  // 冲突矩阵：事实 / 方向 / 偏好 三类分歧分组展示，偏好差异永久保留。
+  ConflictMatrix: z.object({
+    title: z.string().optional(),
+    conflicts: z.array(
+      z.object({
+        kind: z.enum(['fact', 'directional', 'preference', 'modality_conflict']),
+        topic: z.string(),
+        roles_involved: z.array(z.string()),
+        positions: z.record(z.string(), z.string()),
+        resolved: z.boolean(),
+        resolution_note: z.string(),
+      }),
+    ),
+  }),
+  // 带区间的指标：值 / 置信区间 / 配对 p / 样本量；数值字段走 ref()。
+  MetricWithCI: z.object({
+    label: z.string(),
+    value: z.union([z.string(), z.null()]),
+    ci_low: z.union([z.string(), z.null()]).optional(),
+    ci_high: z.union([z.string(), z.null()]).optional(),
+    p_value: z.union([z.string(), z.null()]).optional(),
+    n: z.number().nullable().optional(),
+    significant: z.boolean().optional(),
+    unit: z.string().optional(),
+  }),
 };
 
 export function validateCatalogComponent(
@@ -80,7 +132,7 @@ export function validateCatalogComponent(
 }
 
 // ---------------------------------------------------------------------------
-// 数值引用约束（harness-redesign §10.1 / §13.2「LLM 不产数值」硬约束）
+// 数值引用约束（LLM 不产数值）
 //
 // 结构化数值字段（如 MetricCard.value）只接受证据句柄引用 `ref("ev_xxx")`，
 // 由前端从证据池解析真实数值；若模型直接填字面数字，协议层拒收或降级为
@@ -90,6 +142,7 @@ export function validateCatalogComponent(
 /** 结构化数值组件 → 必须走 `ref()` 的字段名。 */
 export const REF_NUMERIC_FIELDS: Partial<Record<CatalogComponentType, string[]>> = {
   MetricCard: ['value'],
+  MetricWithCI: ['value', 'ci_low', 'ci_high', 'p_value'],
 };
 
 const REF_PATTERN = /^ref\(\s*["']?([^"')]+)["']?\s*\)$/;

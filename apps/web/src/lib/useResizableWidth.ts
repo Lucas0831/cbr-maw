@@ -62,6 +62,13 @@ export function useResizableWidth(key: string, options: ResizableWidthOptions): 
       const startWidth = widthRef.current;
       setDragging(true);
 
+      // 拖动期间锁住全局光标与选择：指针移出窄手柄后仍是 col-resize，
+      // 也不会顺手选中正文，符合桌面原生的拖拽手感。
+      const previousCursor = document.body.style.cursor;
+      const previousSelect = document.body.style.userSelect;
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+
       const onMove = (moveEvent: PointerEvent) => {
         const next = clamp(startWidth + (startX - moveEvent.clientX), min, max);
         widthRef.current = next;
@@ -71,12 +78,17 @@ export function useResizableWidth(key: string, options: ResizableWidthOptions): 
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', finish);
         window.removeEventListener('pointercancel', finish);
+        window.removeEventListener('blur', finish);
+        document.body.style.cursor = previousCursor;
+        document.body.style.userSelect = previousSelect;
         persist(widthRef.current);
         setDragging(false);
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', finish);
       window.addEventListener('pointercancel', finish);
+      // 拖动中窗口失焦时 pointerup 可能收不到，用 blur 兜底收尾。
+      window.addEventListener('blur', finish);
     },
     [min, max, persist],
   );

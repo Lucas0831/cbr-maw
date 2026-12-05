@@ -5,9 +5,9 @@ import type React from 'react';
 import { useState } from 'react';
 
 const KIND_LABEL: Record<string, string> = {
-  tool: '确定性工具',
-  kb: '知识库切片',
-  signal: '基础信号',
+  tool: '工具',
+  kb: '文件片段',
+  signal: '信号',
 };
 
 const Row: React.FC<{ label: string; children: React.ReactNode; mono?: boolean }> = ({
@@ -58,7 +58,6 @@ export const EvidenceDrawer: React.FC<{
         if (!open) onClose();
       }}
       title={evidence?.title ?? evidence?.evidence_id ?? ''}
-      description="证据溯源"
       width="w-[min(34rem,94vw)]"
       footer={
         evidence ? (
@@ -97,7 +96,7 @@ export const EvidenceDrawer: React.FC<{
                 {evidence.as_of}
               </Row>
               {typeof evidence.value === 'number' ? (
-                <Row label="确定性数值" mono>
+                <Row label="数值" mono>
                   <span className="text-subtitle font-semibold text-[var(--text-primary)]">
                     {evidence.value}
                   </span>
@@ -171,9 +170,6 @@ export const EvidenceDrawer: React.FC<{
                 </Row>
               ) : null}
             </dl>
-            <p className="mt-2 text-meta leading-relaxed text-[var(--text-tertiary)]">
-              原始参数与切片已随案卷归档，可用「导出案卷」做离线复核。
-            </p>
           </section>
         </div>
       ) : null}

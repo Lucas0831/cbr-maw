@@ -1,5 +1,5 @@
 /**
- * 业务传输层（harness-redesign §4 / D12）。
+ * 业务传输层。
  *
  * - **桌面端（唯一交付形态）**：渲染层经 `window.cbrBridge` 与 utilityProcess 的
  *   `MessagePort` 直连，所有 `/api` 请求与响应都不经过 Main；

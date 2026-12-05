@@ -10,7 +10,7 @@ import { isSpace, SPACE_META, type SpaceId } from '../lib/spaces';
  * 只放页面上真实存在的数字与标题；追问建议由服务端根据这些事实动态生成，
  * 不在客户端写死任何问题。
  *
- * 同时承载 Copilot 需要的结构化 `ViewContext`（harness-redesign §10.2）：
+ * 同时承载 Copilot 需要的结构化 `ViewContext`：
  * - `resources`：屏幕上正在展示的对象 URI（run:// ev:// series:// …）；
  * - `selection`：当前选中对象（行/区间/证据/维度/文本）；
  * - `actions`：当前视图可触发的命令 ID（与 Cmd+K 共用同一张命令表）。

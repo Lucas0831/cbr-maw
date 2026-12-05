@@ -7,7 +7,6 @@ import {
   DialogHiddenTitle,
   Divider,
   Field,
-  Kbd,
   Label,
 } from '@cbr-maw/design-system';
 import { ArrowRight, CircleDot, KeyRound, Play, Sparkles } from 'lucide-react';
@@ -106,10 +105,10 @@ export const WelcomeOverlay: React.FC = () => {
           setVerifyMsg({ ok: false, text: res.error ?? '密钥校验失败' });
         }
       } else if (await hasKeyFromEnv()) {
-        setVerifyMsg({ ok: true, text: '已检测到环境中的密钥，可直接继续' });
+        setVerifyMsg({ ok: true, text: '已从配置文件读到密钥，可以直接继续' });
         setTimeout(() => setPhase('branch'), 300);
       } else {
-        setVerifyMsg({ ok: false, text: '请填入模型密钥，或在 .env 中配置 DEEPSEEK_API_KEY' });
+        setVerifyMsg({ ok: false, text: '请填入模型密钥。也可以在 .env 文件里配置 DEEPSEEK_API_KEY。' });
       }
     } catch (err) {
       setVerifyMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
@@ -175,25 +174,14 @@ export const WelcomeOverlay: React.FC = () => {
                     开始配置
                     <ArrowRight className="size-3.5" strokeWidth={1.8} />
                   </Button>
-                  <span className="meta">数据全部保存在本地 ~/.cbr</span>
+                  <span className="meta">数据只保存在这台电脑上</span>
                 </motion.div>
 
                 <motion.div variants={item} className="mt-9">
                   <Divider />
-                  <dl className="mt-3 grid grid-cols-3 gap-3">
-                    {[
-                      { k: '内核', v: 'DuckDB + 9 个确定性工具' },
-                      { k: '协同', v: '监管 / 机构 / 投资者' },
-                      { k: '成本', v: '1 秒闸门，跨档才跑完整协同' },
-                    ].map((x) => (
-                      <div key={x.k}>
-                        <dt className="text-meta font-medium text-[var(--text-tertiary)]">{x.k}</dt>
-                        <dd className="mt-0.5 text-dense leading-snug text-pretty text-[var(--text-secondary)]">
-                          {x.v}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
+                  <p className="mt-3 text-meta text-[var(--text-tertiary)]">
+                    监管 / 机构 / 投资者三方视角，量化内核给出可复算的证据。
+                  </p>
                 </motion.div>
               </>
             ) : null}
@@ -210,7 +198,7 @@ export const WelcomeOverlay: React.FC = () => {
                   variants={item}
                   className="mt-1.5 max-w-[48ch] text-body leading-relaxed text-pretty text-[var(--text-secondary)]"
                 >
-                  研判结论由三主体模型生成，需要你的密钥授权。密钥经系统钥匙串加密后只存在本地。
+                  填入模型密钥。密钥加密后只保存在本地。
                 </motion.p>
 
                 <motion.form
@@ -273,29 +261,25 @@ export const WelcomeOverlay: React.FC = () => {
                 >
                   怎么开始？
                 </motion.h2>
-                <motion.p variants={item} className="mt-1.5 text-body text-[var(--text-secondary)]">
-                  两种方式都会进入同一个工作台，区别只在数据来源。
-                </motion.p>
-
                 <motion.div variants={item} className="mt-4 grid gap-2.5 sm:grid-cols-2">
                   <BranchCard
                     icon={<Sparkles className="size-3.5" strokeWidth={1.8} />}
-                    title="任务闭环引导"
+                    title="走一遍完整研判"
                     badge={<Badge tone="info">推荐</Badge>}
-                    description="六步完成一次完整研判：看六维、发现异常、发起研判、看过程板、核对证据、给出结论。"
+                    description="用你自己的数据，六步走完一次研判。"
                     onClick={startTutorial}
                   />
                   <BranchCard
                     icon={<Play className="size-3.5" strokeWidth={1.8} />}
                     title="直接开始"
                     badge={<Badge tone="neutral">真实数据</Badge>}
-                    description="直接进入市场态势。覆盖不全时标为参考级，不出正式告警。"
+                    description="直接进入市场态势。数据不全时标为参考级。"
                     onClick={skipToReal}
                   />
                 </motion.div>
 
                 <motion.p variants={item} className="mt-5 text-meta text-[var(--text-tertiary)]">
-                  之后可在顶部指南针按钮重看引导 <Kbd className="ml-1">Esc</Kbd>
+                  之后可随时重看
                 </motion.p>
               </>
             ) : null}
@@ -304,7 +288,7 @@ export const WelcomeOverlay: React.FC = () => {
         {/* 全屏引导会盖住主标题栏，这里补一条可拖动区域和窗口按钮。
             放在内容之后，避免 Dialog 自动聚焦到窗口按钮上。 */}
         <div aria-hidden className="fixed inset-x-0 top-0 h-12 [-webkit-app-region:drag]" />
-        <WindowControls className="fixed right-0 top-0 z-50" />
+        <WindowControls className="fixed right-0 top-0 z-[var(--z-modal)]" />
       </DialogContent>
     </Dialog>
   );

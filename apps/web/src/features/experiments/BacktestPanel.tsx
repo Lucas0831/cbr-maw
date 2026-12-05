@@ -57,8 +57,7 @@ export const BacktestPanel: React.FC = () => {
               历史危机回测
             </div>
             <p className="mt-1 max-w-[62ch] text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]">
-              对 5 份历史危机档案，在危机当日计算压力定级，再看 5/10/20
-              日后是否真的进入高压力。全程确定性计算、零 token，可随时重跑。
+              在危机当日计算压力定级，再看 5/10/20 日后是否进入高压力。可随时重跑。
             </p>
           </div>
           <Button
@@ -94,7 +93,7 @@ export const BacktestPanel: React.FC = () => {
         <EmptyState
           icon={<History className="size-6" strokeWidth={1.5} />}
           title="尚未运行回测"
-          description="点击「开始回测」，系统会对每份历史危机档案计算压力定级与后续实际演化。"
+          description="计算危机当日定级与后续走势。"
           action={
             <Button size="sm" variant="primary" onClick={() => void refetch()}>
               开始回测
