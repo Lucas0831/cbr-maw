@@ -1,26 +1,34 @@
 import path from 'node:path';
 import type { SecretStore } from '@cbr-maw/core';
-import type { UtilityProcess } from 'electron';
-import { MessageChannelMain, type MessagePortMain, Notification, utilityProcess } from 'electron';
-import { createSecretServer, fromNodePort, type SecretServer } from '../shared/bridge.js';
+import type { UtilityProcess, WebFrameMain } from 'electron';
+import { MessageChannelMain, Notification, utilityProcess } from 'electron';
+import {
+  BRIDGE_PORT_CHANNEL,
+  BRIDGE_STATUS_CHANNEL,
+  type BridgeStatus,
+  createSecretServer,
+  fromNodePort,
+  type SecretServer,
+} from '../shared/bridge.js';
 
 /**
  * Main 侧的 utilityProcess 守护与端口分发（harness-redesign §4 / D12）。
  *
  * Main **不碰业务逻辑**：只负责
  * 1. 拉起 utilityProcess（唯一业务与编排中心）；
- * 2. 建立两条 `MessageChannelMain`，把密钥端口留给自己（代理 `safeStorage`），
- *    把业务端口经 `webContents.mainFrame.send` 交给 Renderer；
- * 3. 转发系统通知与优雅退出。
+ * 2. 每次渲染层握手都新建一条 `MessageChannelMain`，把业务端口经
+ *    `webContents.mainFrame.send` 交给 Renderer，把另一端交给 utilityProcess；
+ * 3. 守护 utilityProcess 生命周期：崩溃后指数退避重启，重建密钥/控制通道，
+ *    并在新进程就绪后对当前窗口重新握手；
+ * 4. 转发系统通知与优雅退出。
  *
  * 业务数据流（/api 请求与响应）完全在 Renderer ↔ utilityProcess 的 MessagePort 上，
  * 不经过 Main。
  */
 
 export interface DesktopBridge {
-  /** 交给渲染层的业务端口。 */
-  readonly rendererPort: MessagePortMain;
-  readonly utility: UtilityProcess;
+  /** 渲染层请求业务端口（每次调用都新建一条 MessageChannelMain）。 */
+  connectRenderer(frame: WebFrameMain): void;
   shutdown(): Promise<void>;
 }
 
@@ -35,61 +43,146 @@ export interface DesktopBridgeOptions {
 /** utilityProcess 优雅退出的等待上限，超时后强杀，避免卡住主进程退出。 */
 const SHUTDOWN_GRACE_MS = 5_000;
 
+/** 崩溃重启的指数退避：250ms → 500ms → … 上限 5s。 */
+const RESTART_BASE_MS = 250;
+const RESTART_MAX_MS = 5_000;
+
 export function startDesktopBridge(opts: DesktopBridgeOptions): DesktopBridge {
   const utilityEntry = path.join(import.meta.dirname, '../utility/index.mjs');
 
-  const secretChannel = new MessageChannelMain();
-  const businessChannel = new MessageChannelMain();
-
-  const utility = utilityProcess.fork(utilityEntry, [], {
-    env: {
-      ...process.env,
-      CBR_REPO_ROOT: opts.repoRoot,
-      CBR_DATA_HOME: opts.dataHome,
-    },
-    stdio: 'ignore',
-  });
-
-  // 密钥通道留在 Main：safeStorage 只在 Main 进程可用，utilityProcess 经此代理。
-  const secretServer: SecretServer = createSecretServer(fromNodePort(secretChannel.port2), opts.secrets);
-
-  const activate = opts.onActivate;
+  let utility: UtilityProcess | null = null;
+  let utilityReady = false;
+  let secretServer: SecretServer | null = null;
+  let lastFrame: WebFrameMain | null = null;
+  let restartTimer: NodeJS.Timeout | null = null;
+  let restartAttempt = 0;
   let shuttingDown = false;
 
-  utility.on('message', (message: unknown) => {
-    const msg = message as { kind?: string; title?: string; body?: string } | null;
-    if (msg?.kind === 'notify') showNotification(msg, activate);
-  });
+  const notify = (status: BridgeStatus): void => {
+    const frame = lastFrame;
+    if (!frame) return;
+    try {
+      frame.send(BRIDGE_STATUS_CHANNEL, { status });
+    } catch {
+      /* 窗口已销毁：下一轮握手会带来新的 frame。 */
+    }
+  };
 
-  utility.on('error', (type, location, report) => {
-    console.error(`[cbr] utilityProcess 致命错误（${type} @ ${location}）：\n${report}`);
-  });
+  /**
+   * 每一次握手都新建一条通道：
+   * - `port2` 经 Main↔utility 控制通道交给 utilityProcess；
+   * - `port1` 经 `mainFrame.send` 交给渲染层。
+   * 这样 reload / 重启后都不会重复 transfer 已失效的 MessagePortMain。
+   */
+  const handshake = (frame: WebFrameMain): void => {
+    if (!utility || !utilityReady || frame.isDestroyed()) return;
+    const business = new MessageChannelMain();
+    utility.postMessage({ kind: 'renderer-port' }, [business.port2]);
+    try {
+      frame.send(BRIDGE_PORT_CHANNEL, business.port1);
+    } catch {
+      /* 渲染层正在导航：新页面加载后 preload 会再次请求。 */
+    }
+  };
 
-  // 把两条端口交给 utilityProcess：ports[0] 密钥、ports[1] 业务。
-  utility.postMessage({ kind: 'hello' }, [secretChannel.port1, businessChannel.port1]);
+  const connectRenderer = (frame: WebFrameMain): void => {
+    lastFrame = frame;
+    handshake(frame);
+  };
+
+  const spawn = (): void => {
+    const secretChannel = new MessageChannelMain();
+    const child = utilityProcess.fork(utilityEntry, [], {
+      env: {
+        ...process.env,
+        CBR_REPO_ROOT: opts.repoRoot,
+        CBR_DATA_HOME: opts.dataHome,
+      },
+      stdio: 'ignore',
+    });
+    utility = child;
+
+    // 密钥通道留在 Main：safeStorage 只在 Main 进程可用，utilityProcess 经此代理。
+    secretServer = createSecretServer(fromNodePort(secretChannel.port2), opts.secrets);
+
+    const activate = opts.onActivate;
+    child.on('message', (message: unknown) => {
+      const msg = message as { kind?: string; title?: string; body?: string } | null;
+      if (msg?.kind === 'notify') {
+        showNotification(msg, activate);
+        return;
+      }
+      if (msg?.kind === 'ready') {
+        // utilityProcess 已挂好 renderer-port 监听：把之前缓存的握手补上。
+        utilityReady = true;
+        restartAttempt = 0;
+        if (lastFrame) handshake(lastFrame);
+      }
+    });
+
+    child.on('error', (type, location, report) => {
+      console.error(`[cbr] utilityProcess 致命错误（${type} @ ${location}）：\n${report}`);
+    });
+
+    child.on('exit', () => {
+      utilityReady = false;
+      secretServer?.close();
+      secretServer = null;
+      if (utility === child) utility = null;
+      if (shuttingDown) return;
+      scheduleRestart();
+    });
+
+    // 把密钥端口交给 utilityProcess；业务端口随后按每次握手单独下发。
+    child.postMessage({ kind: 'hello' }, [secretChannel.port1]);
+  };
+
+  const scheduleRestart = (): void => {
+    if (shuttingDown || restartTimer) return;
+    notify('restarting');
+    const delay = Math.min(RESTART_MAX_MS, RESTART_BASE_MS * 2 ** restartAttempt);
+    restartAttempt += 1;
+    restartTimer = setTimeout(() => {
+      restartTimer = null;
+      if (shuttingDown) return;
+      try {
+        spawn();
+      } catch (err) {
+        console.error('[cbr] utilityProcess 重启失败：', err);
+        scheduleRestart();
+      }
+    }, delay);
+  };
 
   const shutdown = async (): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
-    utility.postMessage({ kind: 'shutdown' });
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        utility.kill();
-        resolve();
-      }, SHUTDOWN_GRACE_MS);
-      utility.once('exit', () => {
-        clearTimeout(timer);
-        resolve();
+    if (restartTimer) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
+    const child = utility;
+    if (child) {
+      child.postMessage({ kind: 'shutdown' });
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          child.kill();
+          resolve();
+        }, SHUTDOWN_GRACE_MS);
+        child.once('exit', () => {
+          clearTimeout(timer);
+          resolve();
+        });
       });
-    });
-    secretServer.close();
+    }
+    secretServer?.close();
+    secretServer = null;
+    utility = null;
   };
 
-  return {
-    rendererPort: businessChannel.port2,
-    utility,
-    shutdown,
-  };
+  spawn();
+
+  return { connectRenderer, shutdown };
 }
 
 /** 系统通知只能由 Main 弹出；不可用时静默降级，不影响业务链路。 */

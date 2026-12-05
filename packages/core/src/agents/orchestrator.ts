@@ -16,6 +16,7 @@ import type {
   SemanticCheck,
   SubjectAction,
 } from '@cbr-maw/contracts';
+import { JsonlCheckpointSaver } from '../harness/jsonl-checkpointer.js';
 import type { DecisionPort } from '../llm/decision-port.js';
 import { verifyClaims } from '../llm/decision-port.js';
 import type { JevJudgeClient } from '../llm/jev.js';
@@ -52,6 +53,11 @@ export interface RunInvestigationInput {
   campaignId?: string;
   flags: AblationFlags;
   onEvent?: (ev: RunEvent) => void;
+  /**
+   * 断点续跑线程 ID。仅当调用方显式传入时才启用 JSONL Checkpointer；
+   * 普通研判不落检查点，避免无意义地累积线程文件。
+   */
+  threadId?: string;
 }
 
 const ROLE_ORDER: Array<'regulator' | 'institution' | 'investor'> = ['regulator', 'institution', 'investor'];
@@ -106,10 +112,19 @@ const ACTION_ZH: Record<SubjectAction, string> = {
 export class InvestigationOrchestrator implements PaperGraphHost {
   private readonly gate: PermissionGate;
   private readonly registry: PromptRegistry;
+  private paperCheckpointer: JsonlCheckpointSaver | null = null;
 
   constructor(private readonly deps: OrchestratorDeps) {
     this.gate = new PermissionGate(deps.rolesConfig.roles);
     this.registry = loadRegistry(deps.promptsDir);
+  }
+
+  /** 惰性创建：只有显式请求断点续跑时才加载/创建检查点目录。 */
+  private getPaperCheckpointer(): JsonlCheckpointSaver {
+    this.paperCheckpointer ??= new JsonlCheckpointSaver({
+      dir: path.join(this.deps.dataHome, 'agent', 'checkpoints', 'paper'),
+    });
+    return this.paperCheckpointer;
   }
 
   /** 角色模板变量：全部来自 roles.json，占位符在组合时强制渲染。 */
@@ -152,7 +167,11 @@ export class InvestigationOrchestrator implements PaperGraphHost {
 
   async run(input: RunInvestigationInput): Promise<DecisionCard> {
     // 论文轨道已迁移为 R0–R5 StateGraph（§6.2）；编排器只提供阶段节点实现。
-    return runPaperGraph(this, input);
+    if (!input.threadId) return runPaperGraph(this, input);
+    return runPaperGraph(this, input, {
+      checkpointer: this.getPaperCheckpointer(),
+      threadId: input.threadId,
+    });
   }
 
   /** MI 节点：外环感知与时点锁定。 */

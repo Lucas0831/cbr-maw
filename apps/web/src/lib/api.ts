@@ -24,7 +24,8 @@ import { resolveTransport } from './bridge.js';
  * 2. 默认 20s 超时；外部 AbortSignal 与超时共同生效，任一触发即中断。
  * 3. SSE 用 eventsource-parser 解析，不再手写 event:/data: 拆行。
  * 4. 传输层由 `lib/bridge.ts` 决定：桌面端走 utilityProcess 的 MessagePort 桥，
- *    浏览器/开发态回退同源 fetch（harness-redesign §4 / D12）。
+ *    只有开发态才回退同源 fetch；生产态无桥显式 `E_BRIDGE_NOT_READY`
+ *    （harness-redesign §4 / D12）。
  */
 
 export class ApiError extends Error {

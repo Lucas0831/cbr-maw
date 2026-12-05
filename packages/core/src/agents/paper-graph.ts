@@ -10,7 +10,7 @@ import type {
   RunEvent,
   SemanticCheck,
 } from '@cbr-maw/contracts';
-import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
+import { Annotation, type BaseCheckpointSaver, END, START, StateGraph } from '@langchain/langgraph';
 import type { CoverageAssessment } from '../research/coverage.js';
 import type { RunInvestigationInput } from './orchestrator.js';
 
@@ -139,9 +139,14 @@ export function createInitialPaperState(input: RunInvestigationInput): PaperRunS
   };
 }
 
+export interface PaperGraphOptions {
+  /** 可选：LangGraph Checkpointer；传入后每个 superstep 都会落检查点。 */
+  checkpointer?: BaseCheckpointSaver;
+}
+
 /** 论文轨道 R0–R5 拓扑。 */
-export function buildPaperGraph(host: PaperGraphHost) {
-  return new StateGraph(PaperStateAnnotation)
+export function buildPaperGraph(host: PaperGraphHost, options: PaperGraphOptions = {}) {
+  const graph = new StateGraph(PaperStateAnnotation)
     .addNode('mi', (state: PaperState) => host.stageMi(state))
     .addNode('memory', (state: PaperState) => host.stageMemory(state))
     .addNode('r0', (state: PaperState) => host.stageR0(state))
@@ -158,17 +163,39 @@ export function buildPaperGraph(host: PaperGraphHost) {
     .addEdge('r2', 'r3')
     .addEdge('r3', 'r4')
     .addEdge('r4', 'r5')
-    .addEdge('r5', END)
-    .compile();
+    .addEdge('r5', END);
+
+  return options.checkpointer ? graph.compile({ checkpointer: options.checkpointer }) : graph.compile();
 }
 
-/** 运行论文轨道并返回最终决策卡。 */
+export interface RunPaperGraphOptions {
+  checkpointer?: BaseCheckpointSaver;
+  /**
+   * 断点续跑线程 ID。存在该线程的检查点时从最后一个完成的节点继续，
+   * 而不是重新执行 mi → r0。
+   */
+  threadId?: string;
+}
+
+/** 运行论文轨道并返回最终决策卡；给定 threadId 时支持按阶段断点续跑。 */
 export async function runPaperGraph(
   host: PaperGraphHost,
   input: RunInvestigationInput,
+  options: RunPaperGraphOptions = {},
 ): Promise<DecisionCard> {
-  const graph = buildPaperGraph(host);
-  const final = await graph.invoke(createInitialPaperState(input));
+  const graph = buildPaperGraph(host, { checkpointer: options.checkpointer });
+  const config =
+    options.checkpointer && options.threadId ? { configurable: { thread_id: options.threadId } } : undefined;
+
+  // 有检查点就用 `null` 输入续跑（LangGraph 会跳过已完成的节点）；
+  // 没有则按正常路径从初始状态开始。
+  const resumable = config ? await options.checkpointer?.getTuple(config) : undefined;
+  const final = config
+    ? resumable
+      ? await graph.invoke(null, config)
+      : await graph.invoke(createInitialPaperState(input), config)
+    : await graph.invoke(createInitialPaperState(input));
+
   if (!final.card) {
     throw new Error('论文轨道未产出决策卡：R5 节点未写入 card。');
   }

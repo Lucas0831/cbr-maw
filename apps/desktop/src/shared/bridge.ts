@@ -14,6 +14,19 @@ import type { SecretStore } from '@cbr-maw/core';
 /** Main 通过 `webContents.mainFrame.send` 把业务端口交给渲染层的通道名。 */
 export const BRIDGE_PORT_CHANNEL = 'cbr:bridge:port';
 
+/**
+ * Renderer 主动请求业务端口的通道。
+ *
+ * 每次握手 Main 都新建一条 `MessageChannelMain`：渲染层 reload、utilityProcess
+ * 崩溃重启后都重新走一遍，绝不重复 transfer 同一个端口。
+ */
+export const BRIDGE_REQUEST_CHANNEL = 'cbr:bridge:request';
+
+/** Main 向渲染层广播业务中心状态（启动中 / 重启中）。 */
+export const BRIDGE_STATUS_CHANNEL = 'cbr:bridge:status';
+
+export type BridgeStatus = 'restarting';
+
 export interface BridgeFile {
   name: string;
   type: string;
@@ -169,6 +182,8 @@ export function createBridgeClient(port: BridgePort): BridgeClient {
       reject: (e: Error) => void;
       onChunk?: (text: string) => void;
       cancel?: () => void;
+      /** 非流式响应也走 chunk 分块，这里按序累积成完整正文。 */
+      text: string;
     }
   >();
   const keys = new Map<string, number>();
@@ -180,6 +195,7 @@ export function createBridgeClient(port: BridgePort): BridgeClient {
     if (!entry) return;
 
     if (msg.kind === 'chunk') {
+      entry.text += msg.text;
       entry.onChunk?.(msg.text);
       return;
     }
@@ -189,7 +205,7 @@ export function createBridgeClient(port: BridgePort): BridgeClient {
       return;
     }
     if (msg.kind === 'end') {
-      entry.resolve({ status: msg.status, text: '' });
+      entry.resolve({ status: msg.status, text: entry.text });
       return;
     }
     entry.resolve({ status: msg.status, text: msg.text });
@@ -216,7 +232,7 @@ export function createBridgeClient(port: BridgePort): BridgeClient {
     };
     entry.cancel = cancel;
     if (input.key) keys.set(input.key, id);
-    pending.set(id, entry);
+    pending.set(id, { ...entry, text: '' });
     onCancel(cancel);
     send({ id, kind: 'req', method: input.method, path: input.path, body: input.body ?? { kind: 'none' } });
   };
@@ -247,6 +263,9 @@ export function createBridgeClient(port: BridgePort): BridgeClient {
     },
     close() {
       off();
+      for (const entry of pending.values()) entry.reject(new Error('业务桥已断开'));
+      pending.clear();
+      keys.clear();
       port.close();
     },
   };
@@ -267,8 +286,32 @@ export interface BridgeServer {
   close(): void;
 }
 
+export interface BridgeServerOptions {
+  /**
+   * 单条 `chunk` 消息的最大字符数。非流式响应也统一分块下发，
+   * 避免一次结构化克隆超大 JSON 造成渲染层长任务或内存尖峰；
+   * 超出上限时按此值切分，而不是退化成单条巨型消息。
+   */
+  maxChunk?: number;
+}
+
+const DEFAULT_MAX_CHUNK = 64 * 1024;
+
+/** 把一段文本切成不超过 `maxChunk` 的块，保证 `end` 之前一定先发完正文。 */
+function splitChunk(text: string, maxChunk: number): string[] {
+  if (text.length <= maxChunk) return [text];
+  const chunks: string[] = [];
+  for (let i = 0; i < text.length; i += maxChunk) chunks.push(text.slice(i, i + maxChunk));
+  return chunks;
+}
+
 /** utilityProcess 侧的业务服务端：把端口上的请求分发到 Hono app。 */
-export function createBridgeServer(port: BridgePort, dispatch: BridgeDispatch): BridgeServer {
+export function createBridgeServer(
+  port: BridgePort,
+  dispatch: BridgeDispatch,
+  options: BridgeServerOptions = {},
+): BridgeServer {
+  const maxChunk = Math.max(1, options.maxChunk ?? DEFAULT_MAX_CHUNK);
   const controllers = new Map<number, AbortController>();
   const pending = new Set<number>();
 
@@ -291,16 +334,16 @@ export function createBridgeServer(port: BridgePort, dispatch: BridgeDispatch): 
         if (result.stream) {
           for await (const chunk of result.stream) {
             if (controller.signal.aborted) break;
-            port.postMessage({ id: msg.id, kind: 'chunk', text: chunk } as BridgeReply);
+            for (const part of splitChunk(chunk, maxChunk)) {
+              port.postMessage({ id: msg.id, kind: 'chunk', text: part } as BridgeReply);
+            }
           }
           port.postMessage({ id: msg.id, kind: 'end', status: result.status } as BridgeReply);
         } else {
-          port.postMessage({
-            id: msg.id,
-            kind: 'response',
-            status: result.status,
-            text: result.text ?? '',
-          } as BridgeReply);
+          for (const part of splitChunk(result.text ?? '', maxChunk)) {
+            port.postMessage({ id: msg.id, kind: 'chunk', text: part } as BridgeReply);
+          }
+          port.postMessage({ id: msg.id, kind: 'end', status: result.status } as BridgeReply);
         }
       } catch (err) {
         port.postMessage({
@@ -338,6 +381,7 @@ export interface SecretRequest {
 export interface SecretReply {
   id: number;
   value?: string;
+  error?: string;
 }
 
 export type SecretMessage = SecretRequest | SecretReply;
@@ -349,6 +393,12 @@ export type SecretMessage = SecretRequest | SecretReply;
 export function createSecretProxyStore(port: BridgePort): SecretStore {
   let seq = 0;
   const pending = new Map<number, { resolve: (v: string | null) => void; reject: (e: Error) => void }>();
+  /**
+   * 内存缓存：密钥读取在本进程内是高频调用（每次模型请求都要取一次）。
+   * 写穿透——`set` / `delete` 只有在 Main 侧成功后才会更新缓存，
+   * 失败时清空对应键，避免把旧值或错误信息当成密钥继续使用。
+   */
+  const cache = new Map<string, string | null>();
 
   const off = port.onMessage((data) => {
     const msg = data as SecretReply | null;
@@ -356,6 +406,10 @@ export function createSecretProxyStore(port: BridgePort): SecretStore {
     const entry = pending.get(msg.id);
     if (!entry) return;
     pending.delete(msg.id);
+    if (msg.error) {
+      entry.reject(new Error(msg.error));
+      return;
+    }
     entry.resolve(msg.value ?? null);
   });
 
@@ -370,16 +424,32 @@ export function createSecretProxyStore(port: BridgePort): SecretStore {
 
   return {
     async get(key) {
-      return call('get', key);
+      if (cache.has(key)) return cache.get(key) ?? null;
+      const value = await call('get', key);
+      cache.set(key, value);
+      return value;
     },
     async set(key, value) {
-      await call('set', key, value);
+      try {
+        await call('set', key, value);
+        cache.set(key, value);
+      } catch (err) {
+        cache.delete(key);
+        throw err;
+      }
     },
     async delete(key) {
-      await call('delete', key);
+      try {
+        await call('delete', key);
+        cache.set(key, null);
+      } catch (err) {
+        cache.delete(key);
+        throw err;
+      }
     },
     close: () => {
       off();
+      cache.clear();
       port.close();
     },
   } as SecretStore & { close(): void };
@@ -408,7 +478,7 @@ export function createSecretServer(port: BridgePort, store: SecretStore): Secret
       } catch (err) {
         port.postMessage({
           id: msg.id,
-          value: err instanceof Error ? err.message : String(err),
+          error: err instanceof Error ? err.message : String(err),
         });
       }
     })();

@@ -665,3 +665,14 @@ export interface RecallHit {
 - ✅ **Brainstorm 半透膜沙箱（§9.2）**：`collab/brainstorm.ts` 实现「读共享（按 PIT 过滤未来证据）· 写沙箱（强制 `hypothesis`，绝不自动晋升）」，硬性最大轮数/token 预算，晋升必须绑定证据并经收件箱人审；`/api/brainstorm/*` 接线。
 - ✅ **Chromium OSINT 沙箱安全基线（§12.3/§14）**：`apps/desktop/src/main/osint-sandbox.ts` 以纯数据固化 `persist:osint` 分区、零 preload、`sandbox/contextIsolation`、`nodeIntegration=false`、权限全拒、导航按源精确比对（拦截 `cbr-app/file/devtools`）；main 进程用 `session.fromPartition` 挂载会话级守卫，单测断言 `webPreferences` 与导航白名单。
 - ✅ 多蜂群黑板并发调度（`collab/swarm.ts`）、OSINT 抓取执行（`osint-capture.ts` webRequest/CDP 捕获与登录窗）、Brainstorm 前端群聊页（`/brainstorm`）。
+
+### 运行稳定性收口（2026-12-05）
+
+- ✅ **桥显式握手（§4 / D12）**：preload 加载后主动发 `cbr:bridge:request`；Main 每次新建一条 `MessageChannelMain`，渲染层端口经 `mainFrame.send` 下发，另一端经控制通道交给 utilityProcess；utility 收到 `renderer-port` 后关闭旧 server 并重建。reload / 崩溃重启不再复用失效端口，首屏请求 `await` 就绪而不是先走 HTTP。
+- ✅ **utilityProcess 守护**：`main/bridge.ts` 监听 `exit`，按 250ms → 5s 指数退避重启；重启后重建密钥通道、重新 `hello`、等 utility 发 `ready` 后对当前窗口重新握手；Renderer 顶部显示「业务中心重启中」。
+- ✅ **生产态禁止 HTTP 兜底**：`apps/web/src/lib/bridge.ts` 仅在 `import.meta.env.DEV` 下回退同源 `fetch`；生产态无桥显式 `E_BRIDGE_NOT_READY`，界面提示业务中心未就绪。
+- ✅ **桥分块与密钥缓存**：非流式响应也统一按 64 KiB 分块下发（`maxChunk` 兜底），避免超大结构化克隆；`createSecretProxyStore` 增加写穿透内存缓存，`set` / `delete` 成功后更新，失败清空，密钥仍只在 Main 的 `safeStorage` 落盘。
+- ✅ **R0–R5 JSONL Checkpointer**：`harness/jsonl-checkpointer.ts` 继承 `MemorySaver`，只把 `put` / `putWrites` 追加到按 `thread_id` 分片的 JSONL，构造时回放并对损毁尾行自愈；`runPaperGraph(..., { threadId, checkpointer })` 在存在检查点时用 `invoke(null, config)` 从失败阶段续跑（测试覆盖 `r3` 失败后只重跑 `r3 → r4 → r5`）。
+- ✅ **宿主边界收口**：`apps/server/src/index.ts` 标注为 **dev/debug HTTP 宿主**，生产打包不包含；`final-design.md` 重写为「桌面唯一交付」，运行拓扑统一指向本文 §4。
+- ✅ **前端兜底收敛**：`apps/web/src/lib/desktop.ts` 统一 `desktopBridge()` 判空，`AppShell` / `WindowControls` 共用；`matchMedia` 仅保留 `prefers-reduced-motion`，Hash 路由不变。
+- ✅ **Monitor / Steward 暂不拆第二个 utilityProcess**：二者与交互会话共享受控并发调度器（交互优先、后台可降级），真正的崩溃源已由独立 Rust 侧车隔离；再拆 Node 进程只会增加 IPC、密钥通道与生命周期复杂度。若未来后台任务出现独立 CPU 争抢，再按 `MonitorService` 边界评估。

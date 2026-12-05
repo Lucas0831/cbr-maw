@@ -59,7 +59,7 @@
 ### 3. 八个工作空间与严格 A2UI
 - **导航即路由**：`AI 工作台`、`态势`、`研判`、`研究`、`资料库`、`群聊`、`诊断`、`设置`。路径是唯一真源，刷新与深链接回到同一视图。
 - **AI 工作台**：会话、记忆与页面感知建议统一在顶部入口，侧栏不重复出现同一功能。支持流式回复、会话沉淀与自动归档。
-- **双端 100% 前端复用**：Web 模式由 [`apps/server`](apps/server)（Hono HTTP + SSE）承载；桌面模式把同一个 Hono 应用放进 Electron `utilityProcess`（唯一业务与编排中心），渲染层经 `MessagePort` 直连、业务数据不经过极薄的 Main（Main 只做窗口、`safeStorage` 密钥代理与系统通知），页面走 `cbr-app://local/`，不占用本地端口。
+- **桌面是唯一交付形态**：业务与编排跑在 Electron `utilityProcess`（唯一业务中心），渲染层经 `MessagePort` 直连、业务数据不经过极薄的 Main（Main 只做窗口、`safeStorage` 密钥代理、utility 守护与系统通知），页面走 `cbr-app://local/`，不占用本地端口。[`apps/server`](apps/server) 的 HTTP/SSE 监听仅作为本地开发与接口调试宿主，生产打包不包含。
 - **设计系统与协议门卫**：基于 [`packages/design-system`](packages/design-system)（React 19 + Tailwind CSS v4 原生 OKLCH 灰阶，明暗双套 WCAG 2.2 AA），由 [`packages/a2ui-catalog`](packages/a2ui-catalog) 与 [`packages/a2ui-react`](packages/a2ui-react) 校验生成式界面组件，越权组件不渲染。
 
 ### 4. Agent Harness v2：研究单元 · ACI · 双轨编排
@@ -166,13 +166,13 @@
 
 ```mermaid
 flowchart LR
-    subgraph UI["前端交互层（Web / 桌面共用同一份代码）"]
-        W["apps/web<br/>React 19 + Vite + ECharts"]
+    subgraph UI["桌面交付（Renderer + Electron 壳）"]
+        W["apps/web<br/>React 19 + Vite + ECharts<br/>（桌面渲染层）"]
         D["apps/desktop<br/>Electron 45 · Main 极薄 + utilityProcess"]
     end
 
     subgraph ORCH["TypeScript 编排与契约层"]
-        S["apps/server<br/>Hono HTTP + SSE"]
+        S["apps/server<br/>Hono app · dev/debug HTTP 宿主"]
         C["packages/core<br/>R0–R5 StateGraph · ACI · JEV · GEPA · 权限门卫"]
         K["packages/contracts<br/>JSON Schema 契约真源"]
     end
@@ -182,8 +182,8 @@ flowchart LR
         GC["services/collector (Go)<br/>35 源台账 + 五态探测 + Inbox 清洗"]
     end
 
-    W <-->|"HTTP / SSE :3847"| S
-    D -->|"Main 守护 → utilityProcess · MessagePort 直连"| S
+    W -.->|"仅开发态 HTTP / SSE :3847"| S
+    D -->|"Main 守护 → utilityProcess · MessagePort 直连（业务不经 Main）"| C
     S <--> C
     C --- K
     C <-->|"stdio NDJSON"| RK
@@ -248,10 +248,10 @@ Windows 下产物需要 `.exe` 后缀。
 # 生成演示 DuckDB 工作区（data/demo/ 不入库）
 pnpm build:demo
 
-# Web 模式：并行启动 apps/server（3847）与 apps/web（5173）
+# 开发调试：并行启动 apps/server（dev-only 3847）与 apps/web（5173）
 pnpm dev
 
-# 桌面模式：另开终端，先保持 pnpm dev 运行
+# 桌面交付形态：另开终端，先保持 pnpm dev 运行
 pnpm dev:desktop
 ```
 
@@ -263,7 +263,7 @@ pnpm dev:desktop
 CBR-MAW/
 ├── apps/
 │   ├── web/                 # React 19 + Vite + Tailwind v4 前端工作台
-│   ├── server/              # Hono HTTP + SSE 服务端
+│   ├── server/              # Hono app 与 dev/debug HTTP 宿主（非交付形态）
 │   └── desktop/             # Electron Main + preload + utilityProcess 业务中心 + 安全存储
 ├── packages/
 │   ├── core/                # R0–R5 StateGraph、ACI、JEV、GEPA、权限门卫与数据管线
@@ -287,8 +287,8 @@ CBR-MAW/
 
 | 命令 | 说明 |
 |---|---|
-| `pnpm dev` | 并行启动 `apps/server` 与 `apps/web` |
-| `pnpm dev:server` | 只启动服务端（`127.0.0.1:3847`） |
+| `pnpm dev` | 开发调试：并行启动 `apps/server`（dev-only）与 `apps/web` |
+| `pnpm dev:server` | 只启动 dev/debug HTTP 宿主（`127.0.0.1:3847`） |
 | `pnpm dev:web` | 只启动前端（`localhost:5173`） |
 | `pnpm dev:desktop` | 启动 Electron 桌面端开发环境 |
 | `pnpm build` | 按拓扑顺序构建所有 `packages/*` 与 `apps/*` |

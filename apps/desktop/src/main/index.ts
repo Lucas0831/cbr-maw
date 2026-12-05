@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { MenuItemConstructorOptions, WebContents } from 'electron';
 import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } from 'electron';
-import { BRIDGE_PORT_CHANNEL } from '../shared/bridge.js';
+import { BRIDGE_REQUEST_CHANNEL } from '../shared/bridge.js';
 import { type DesktopBridge, startDesktopBridge } from './bridge.js';
 import { captureOsintPage, captureOsintXhr, openOsintLogin } from './osint-capture.js';
 import { isOsintNavigationAllowed, OSINT_PARTITION, osintPermissionGranted } from './osint-sandbox.js';
@@ -105,10 +105,8 @@ function createWindow() {
     } catch {
       /* 窗口已关闭或 frame 已释放。 */
     }
-    // 把业务端口交给渲染层（preload 收到后经 contextBridge 暴露为 cbrBridge）。
-    // 业务数据流由此直连 utilityProcess，不再经过 Main。
-    const frame = mainWin?.webContents.mainFrame;
-    if (frame && bridge) frame.send(BRIDGE_PORT_CHANNEL, bridge.rendererPort);
+    // 业务端口不再由 did-finish-load 主动下发：preload 加载后会通过
+    // `cbr:bridge:request` 主动请求，Main 每次新建一条 MessageChannelMain。
   });
   mainWin.on('closed', () => {
     mainWin = null;
@@ -202,6 +200,12 @@ app.whenReady().then(() => {
     callback({
       responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [CSP] },
     });
+  });
+
+  // 渲染层主动请求业务端口：每次请求都新建通道，reload 与 utilityProcess 重启
+  // 后都走同一条握手路径，绝不重复 transfer 已失效的 MessagePortMain。
+  ipcMain.on(BRIDGE_REQUEST_CHANNEL, (event) => {
+    bridge?.connectRenderer(event.sender.mainFrame);
   });
 
   ipcMain.handle('cbr:window:minimize', () => mainWin?.minimize());

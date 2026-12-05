@@ -22,7 +22,7 @@ import {
   Users,
 } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AiDock } from '../features/ai/AiDock';
 import { SessionList } from '../features/ai/SessionList';
 import { WelcomeOverlay } from '../features/onboarding/WelcomeOverlay';
@@ -37,6 +37,7 @@ import {
   fetchSituationOverview,
 } from '../lib/api';
 import { buildCommandTable, requiresApproval } from '../lib/commands';
+import { desktopBridge } from '../lib/desktop';
 import { useSetSpace } from '../lib/nav';
 import { isSpace, SPACE_GROUPS, SPACE_META, type SpaceId } from '../lib/spaces';
 import type { Search as SearchParams } from '../router';
@@ -69,18 +70,6 @@ const ACTION_ICONS: Record<string, React.FC<{ className?: string; strokeWidth?: 
   'ui.go_now': RefreshCw,
   'ui.run_doctor': Stethoscope,
 };
-
-type DesktopBridge = {
-  platform?: string;
-  minimize: () => void;
-  maximize: () => void;
-  close: () => void;
-};
-
-function desktopBridge(): DesktopBridge | null {
-  if (typeof window === 'undefined') return null;
-  return (window as unknown as { cbrDesktop?: DesktopBridge }).cbrDesktop ?? null;
-}
 
 interface NavItemProps {
   id: SpaceId;
@@ -194,6 +183,23 @@ export const AppShell: React.FC = () => {
 
   const bridge = desktopBridge();
   const showWindowControls = Boolean(bridge) && bridge?.platform !== 'darwin';
+
+  // 业务中心（utilityProcess）状态：启动中 / 重启中时给出显式提示，
+  // 请求会在 `lib/bridge.ts` 内等待握手完成，不会偷偷回退 HTTP。
+  const [bridgeStatus, setBridgeStatus] = useState<'ready' | 'starting' | 'restarting' | null>(() => {
+    if (!desktopBridge()) return null;
+    return window.cbrBridge?.ready() ? 'ready' : 'starting';
+  });
+
+  useEffect(() => {
+    if (!desktopBridge()) return;
+    const onStatus = (event: Event) => {
+      const status = (event as CustomEvent<string>).detail;
+      if (status === 'ready' || status === 'restarting') setBridgeStatus(status);
+    };
+    window.addEventListener('cbr:bridge:status', onStatus);
+    return () => window.removeEventListener('cbr:bridge:status', onStatus);
+  }, []);
   const modKey = typeof navigator !== 'undefined' && navigator.platform.includes('Mac') ? '⌘' : 'Ctrl';
   const queryClient = useQueryClient();
   const mainRef = useRef<HTMLElement>(null);
@@ -561,6 +567,17 @@ export const AppShell: React.FC = () => {
             <WindowControls className="ml-0.5" />
           </div>
         </header>
+
+        {bridgeStatus && bridgeStatus !== 'ready' ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex h-7 shrink-0 items-center justify-center border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 text-dense text-[var(--text-secondary)]"
+          >
+            业务中心{bridgeStatus === 'restarting' ? '重启中' : '启动中'}
+            ，操作会在就绪后自动继续…
+          </div>
+        ) : null}
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <nav

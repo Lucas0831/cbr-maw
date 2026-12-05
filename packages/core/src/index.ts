@@ -13,6 +13,7 @@ export * from './experiments/runner.js';
 export * from './export/brief.js';
 export * from './harness/explore-agent.js';
 export * from './harness/fingerprint.js';
+export * from './harness/jsonl-checkpointer.js';
 export * from './harness/session.js';
 export * from './harness/thread-store.js';
 export * from './ingest/file-drop.js';

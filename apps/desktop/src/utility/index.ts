@@ -2,6 +2,7 @@ import { createCbrApp } from '@cbr-maw/server';
 import {
   type BridgePort,
   type BridgeRequest,
+  type BridgeServer,
   createBridgeServer,
   createSecretProxyStore,
   fromNodePort,
@@ -31,21 +32,18 @@ if (!process.parentPort) {
   process.exit(1);
 }
 
-const { secretPort, businessPort } = await new Promise<{
-  secretPort: BridgePort;
-  businessPort: BridgePort;
-}>((resolve, reject) => {
+const secretPort = await new Promise<BridgePort>((resolve, reject) => {
   const onHello = (event: { data: unknown; ports?: unknown[] }) => {
     const msg = event.data as { kind?: string } | null;
     if (msg?.kind !== 'hello') return;
     const ports = (event.ports ?? []) as Array<NodePortLike>;
-    if (ports.length < 2) {
-      reject(new Error('hello 未携带密钥与业务两条端口'));
+    if (ports.length < 1) {
+      reject(new Error('hello 未携带密钥端口'));
       return;
     }
-    resolve({ secretPort: fromNodePort(ports[0]), businessPort: fromNodePort(ports[1]) });
+    resolve(fromNodePort(ports[0]));
   };
-  process.parentPort.on('message', onHello);
+  process.parentPort?.on('message', onHello);
 });
 
 const secretStore = createSecretProxyStore(secretPort);
@@ -60,7 +58,20 @@ const app = createCbrApp({
   },
 });
 
-const server = createBridgeServer(businessPort, (req, signal) => dispatch(app, req, signal));
+/**
+ * 业务端口按每次渲染层握手动态替换：Main 新建一条 `MessageChannelMain` 后
+ * 经控制通道把 utility 侧端口送过来，这里先关闭旧 server，再在新端口上重建。
+ * 这样 reload / utilityProcess 重启都不会复用已失效的 MessagePort。
+ */
+let server: BridgeServer | null = null;
+
+function bindBusinessPort(port: NodePortLike): void {
+  server?.close();
+  server = createBridgeServer(fromNodePort(port), (req, signal) => dispatch(app, req, signal), {
+    // 非流式响应也分块下发；64 KiB 上限避免单条结构化克隆消息过大。
+    maxChunk: 64 * 1024,
+  });
+}
 
 /** 把桥协议请求翻译成 Hono `app.fetch`，并把 SSE 响应拆成可逐块下发的流。 */
 async function dispatch(
@@ -116,13 +127,24 @@ async function* readText(body: ReadableStream<Uint8Array>): AsyncIterable<string
 let shuttingDown = false;
 process.parentPort.on('message', (event) => {
   const msg = event.data as { kind?: string } | null;
-  if (msg?.kind === 'shutdown') void shutdown();
+  if (msg?.kind === 'shutdown') {
+    void shutdown();
+    return;
+  }
+  if (msg?.kind === 'renderer-port') {
+    const ports = (event.ports ?? []) as Array<NodePortLike>;
+    if (ports[0]) bindBusinessPort(ports[0]);
+  }
 });
+
+// 控制监听已就绪，通知 Main 可以开始（或重新）握手。
+process.parentPort.postMessage({ kind: 'ready' });
 
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
-  server.close();
+  server?.close();
+  server = null;
   await app.shutdown();
   process.exit(0);
 }

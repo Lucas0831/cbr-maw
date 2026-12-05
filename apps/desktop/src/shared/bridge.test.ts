@@ -83,6 +83,34 @@ describe('desktop bridge protocol', () => {
     srv.close();
   });
 
+  it('chunks large non-streaming responses and reassembles them client-side', async () => {
+    const { client, server } = pair();
+    const chunkSizes: number[] = [];
+    // 包一层服务端端口，记录每条 chunk 消息的长度，验证确实分块而不是单条巨型消息。
+    const tap: BridgePort = {
+      postMessage(message) {
+        const msg = message as { kind?: string; text?: string };
+        if (msg.kind === 'chunk') chunkSizes.push(msg.text?.length ?? 0);
+        server.postMessage(message);
+      },
+      onMessage: (handler) => server.onMessage(handler),
+      close: () => server.close(),
+    };
+    const srv = createBridgeServer(
+      tap,
+      async () => ({ status: 200, text: 'x'.repeat(30) }),
+      { maxChunk: 8 },
+    );
+    const bridge = createBridgeClient(client);
+
+    const res = await bridge.send({ method: 'GET', path: '/api/large' }, () => undefined);
+
+    expect(res).toEqual({ status: 200, text: 'x'.repeat(30) });
+    expect(chunkSizes.length).toBeGreaterThan(1);
+    expect(Math.max(...chunkSizes)).toBeLessThanOrEqual(8);
+    srv.close();
+  });
+
   it('proxies secret reads and writes to the main-side store', async () => {
     const { client, server } = pair();
     const store = new Map<string, string>();
@@ -102,8 +130,18 @@ describe('desktop bridge protocol', () => {
     await expect(proxy.get('DEEPSEEK_API_KEY')).resolves.toBeNull();
     await proxy.set('DEEPSEEK_API_KEY', 'sk-test');
     await expect(proxy.get('DEEPSEEK_API_KEY')).resolves.toBe('sk-test');
+
+    // 写穿透缓存：Main 侧被外部改写后，进程内读取仍命中缓存，直到下一次 set/delete。
+    store.set('DEEPSEEK_API_KEY', 'sk-rotated');
+    await expect(proxy.get('DEEPSEEK_API_KEY')).resolves.toBe('sk-test');
+
+    await proxy.set('DEEPSEEK_API_KEY', 'sk-next');
+    await expect(proxy.get('DEEPSEEK_API_KEY')).resolves.toBe('sk-next');
+    expect(store.get('DEEPSEEK_API_KEY')).toBe('sk-next');
+
     await proxy.delete('DEEPSEEK_API_KEY');
     await expect(proxy.get('DEEPSEEK_API_KEY')).resolves.toBeNull();
+    expect(store.has('DEEPSEEK_API_KEY')).toBe(false);
     srv.close();
   });
 });

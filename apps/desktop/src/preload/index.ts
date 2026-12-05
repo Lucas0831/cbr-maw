@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
   BRIDGE_PORT_CHANNEL,
+  BRIDGE_REQUEST_CHANNEL,
+  BRIDGE_STATUS_CHANNEL,
   type BridgeBody,
   type BridgeClient,
   type BridgeRequestInput,
@@ -29,19 +31,68 @@ ipcRenderer.on('cbr:menu', (_event, action: string) => {
 /**
  * 业务桥（harness-redesign §4 / D12）。
  *
- * Main 在 `did-finish-load` 时把 utilityProcess 的业务端口经
- * `webContents.mainFrame.send` 转交过来；这里收到后建立请求客户端，
- * 经 `contextBridge` 暴露给渲染层。渲染层所有 `/api` 请求都走这条
- * MessagePort 直连，**不经过 Main**。
+ * 显式握手：preload 加载后主动发送 `cbr:bridge:request`，Main 每次新建一条
+ * `MessageChannelMain` 并把渲染层端口 `send` 过来。reload、utilityProcess
+ * 崩溃重启后都会重新握手，因此这里收到新端口时先关闭旧客户端再重建。
+ * 渲染层所有 `/api` 请求都走这条 MessagePort 直连，**不经过 Main**。
  */
 let client: BridgeClient | null = null;
+let resolveReady: (() => void) | null = null;
+let rejectReady: ((err: Error) => void) | null = null;
+
+function newReadyPromise(): Promise<void> {
+  const promise = new Promise<void>((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+  // 没有任何等待者时，reset 的拒绝不应升级成 unhandledRejection。
+  promise.catch(() => undefined);
+  return promise;
+}
+
+let readyPromise = newReadyPromise();
+
+function markReady(): void {
+  const resolve = resolveReady;
+  resolveReady = null;
+  rejectReady = null;
+  resolve?.();
+}
+
+/**
+ * 断开旧客户端并回到「等待握手」状态。
+ * 已挂起的 `whenReady()` 等待者会收到显式拒绝，让调用方在同一请求内
+ * 重新等待下一次握手（而不是静默挂起到超时）。
+ */
+function resetClient(): void {
+  client?.close();
+  client = null;
+  const reject = rejectReady;
+  resolveReady = null;
+  rejectReady = null;
+  reject?.(new Error('业务中心重启中'));
+  readyPromise = newReadyPromise();
+}
 
 ipcRenderer.on(BRIDGE_PORT_CHANNEL, (event) => {
   // 结构化克隆后，端口在渲染层是原生 DOM `MessagePort`。
   const port = (event.ports ?? [])[0] as DomPortLike | undefined;
-  if (!port || client) return;
+  if (!port) return;
+  // 首轮握手没有旧客户端可关闭，直接建新客户端并唤醒等待者。
+  if (client) resetClient();
   client = createBridgeClient(fromDomPort(port));
+  markReady();
+  window.dispatchEvent(new CustomEvent('cbr:bridge:status', { detail: 'ready' }));
 });
+
+ipcRenderer.on(BRIDGE_STATUS_CHANNEL, (_event, payload: { status?: string } | null) => {
+  const status = payload?.status ?? 'unknown';
+  if (status === 'restarting') resetClient();
+  window.dispatchEvent(new CustomEvent('cbr:bridge:status', { detail: status }));
+});
+
+// 主动请求业务端口；Main 可能还没拉起 utilityProcess，就绪后会补发握手。
+ipcRenderer.send(BRIDGE_REQUEST_CHANNEL);
 
 /** 把 `FormData` / 字符串请求体序列化成桥协议可传输的结构；已编码的直接透传。 */
 async function toBridgeBody(body: BridgeBody | FormData | string | undefined): Promise<BridgeBody> {
@@ -79,6 +130,8 @@ function toBase64(buffer: ArrayBuffer): string {
 
 contextBridge.exposeInMainWorld('cbrBridge', {
   ready: () => client !== null,
+  /** 首屏请求应等待握手完成，而不是先走 HTTP 兜底。 */
+  whenReady: () => (client !== null ? Promise.resolve() : readyPromise),
   send: async (
     input: BridgeRequestInput,
     onCancel: (cancel: () => void) => void,
