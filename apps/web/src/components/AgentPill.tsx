@@ -30,9 +30,24 @@ const STAGE_LABEL: Record<string, string> = {
   ERROR: '本轮异常',
 };
 
+const STAGE_SHORT: Record<(typeof PIPELINE)[number], string> = {
+  R0: '取证',
+  R1: '汇总',
+  R2: '核验',
+  R3: '分歧',
+  R4: '处置',
+  R5: '终审',
+};
+
 const STAGE_CHIP: Record<string, string> = {
   MI: '准备',
   MEMORY: '准备',
+  R0: '取证',
+  R1: '汇总',
+  R2: '核验',
+  R3: '分歧',
+  R4: '处置',
+  R5: '终审',
   HITL: '裁决',
   ERROR: '异常',
 };
@@ -180,9 +195,7 @@ export const AgentPill: React.FC<AgentPillProps> = ({ onOpenRun, onNewRun, onOpe
     state === 'idle'
       ? '当前没有运行中的研判'
       : currentStage
-        ? `${STAGE_LABEL[currentStage] ?? currentStage}${
-            (PIPELINE as readonly string[]).includes(currentStage) ? ` · ${currentStage}` : ''
-          }`
+        ? (STAGE_LABEL[currentStage] ?? currentStage)
         : '准备中';
   const stageChip = currentStage ? (STAGE_CHIP[currentStage] ?? currentStage) : null;
   const activeIndex = currentStage ? PIPELINE.indexOf(currentStage as (typeof PIPELINE)[number]) : -1;
@@ -375,9 +388,9 @@ export const AgentPill: React.FC<AgentPillProps> = ({ onOpenRun, onNewRun, onOpe
                           );
                         })}
                       </div>
-                      <div className="mt-1 flex justify-between font-mono-code text-[10px] leading-none text-[var(--text-tertiary)]">
+                      <div className="mt-1 flex justify-between text-meta leading-none text-[var(--text-tertiary)]">
                         {PIPELINE.map((code) => (
-                          <span key={code}>{code}</span>
+                          <span key={code}>{STAGE_SHORT[code]}</span>
                         ))}
                       </div>
 

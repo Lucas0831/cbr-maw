@@ -30,7 +30,7 @@ const TUTORIAL_STEPS = [
   {
     target: 'investigation',
     title: '看过程板',
-    body: '左上是泳道过程板：监管、机构、投资者在 R0 并行分析，R1–R5 进入协同决策带。悬停证据编号可看摘要。',
+    body: '左上是泳道过程板：监管、机构、投资者先并行取证，再进入协同决策带完成汇总、核验与冲突处置。悬停证据编号可看摘要。',
   },
   {
     target: 'investigation',
