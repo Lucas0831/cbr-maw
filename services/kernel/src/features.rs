@@ -1,6 +1,6 @@
 //! `features.build`：数值特征构造（仅使用 t 及以前信息），写入 `features` 表。
 //!
-//! 特征口径对齐旧版 `commorcial/src/cbr/features/numeric.py` 的子集（收益率、已实现波动、
+//! 特征口径对齐参考实现 `commorcial/src/cbr/features/numeric.py` 的子集（收益率、已实现波动、
 //! 回撤、z-score、利差变动等）。缺失序列**不参与**该日特征计算（标为数据不足而非置 0）。
 
 use crate::error::{KernelError, Result};
@@ -9,7 +9,7 @@ use crate::workspace::Workspace;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-/// 单个序列可产出的特征名（与旧版特征目录对齐的稳定子集）。
+/// 单个序列可产出的特征名（与参考实现特征目录对齐的稳定子集）。
 const SERIES_FEATURES: [&str; 7] = [
     "ret_5d",
     "ret_20d",

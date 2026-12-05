@@ -18,7 +18,7 @@ type Error struct {
 	Data    *Data  `json:"data,omitempty"`
 }
 
-// Data 是错误明细（契约 §2）。
+// Data 是错误明细。
 type Data struct {
 	Kind      string         `json:"kind"`
 	Retryable bool           `json:"retryable"`
@@ -36,7 +36,7 @@ func (e *Error) Kind() string {
 	return "E_INTERNAL"
 }
 
-// 错误码常量（契约 §2）。
+// 错误码常量。
 const (
 	CodeParse               = -32700
 	CodeInvalidRequest      = -32600

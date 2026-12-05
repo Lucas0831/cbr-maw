@@ -1,6 +1,6 @@
 //! `dimension_dispersion` 工具：风险来源结构（六维压力分的极差与结构判读）。
 //!
-//! 为什么有用（docs/20 §2）：综合指数（CFSI 单一数字）会把「压力来自哪一维」抹平。
+//! 为什么有用：综合指数（CFSI 单一数字）会把「压力来自哪一维」抹平。
 //! 真实数据实测（`contracts/golden-vectors/dimension_dispersion_reference.json`）：
 //! - 样本外 z>1.0 时 precision 0.6514 / recall 0.3114 / lift **1.708×**；
 //! - 压力窗前 40 日各维度变化：跨境 +0.1388 / 股票 +0.1116 / 全球 +0.0971 /

@@ -1,11 +1,11 @@
 // Package sources 读取来源台账（来源规格）并实现台账视图。
 //
-// 配置读取顺序（契约 §1）：
+// 配置读取顺序：
 //  1. <data_home>/configs/sources.json     用户覆盖
 //  2. <resource_home>/configs/sources.json 安装包只读
 //  3. <repo>/configs/sources.json          开发期仓库
 //  4. <repo>/services/collector/configs/sources.json  本服务自带的迁移产物
-//  5. <repo>/docs/legacy-configs/sources.yaml        旧 YAML 兼容回退
+//  5. <repo>/docs/legacy-configs/sources.yaml        YAML 兼容回退
 //
 // JSON 是唯一真源；YAML 只做兼容读取，且不新增字段语义。
 package sources
@@ -139,7 +139,7 @@ func loadJSON(path string) (*Ledger, error) {
 	return ledger, nil
 }
 
-// yamlDoc 是旧 YAML 的顶层结构。
+// yamlDoc 是YAML 的顶层结构。
 type yamlDoc struct {
 	Sources []Source `yaml:"sources"`
 }
@@ -147,11 +147,11 @@ type yamlDoc struct {
 func loadYAML(path string) (*Ledger, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("读取旧 YAML 台账 %s 失败: %w", path, err)
+		return nil, fmt.Errorf("读取YAML 台账 %s 失败: %w", path, err)
 	}
 	var doc yamlDoc
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("解析旧 YAML 台账 %s 失败: %w", path, err)
+		return nil, fmt.Errorf("解析YAML 台账 %s 失败: %w", path, err)
 	}
 	ledger := &Ledger{
 		Version:    0,
@@ -159,7 +159,7 @@ func loadYAML(path string) (*Ledger, error) {
 		Defaults:   defaultDefaults(),
 		Sources:    doc.Sources,
 		LoadedFrom: path,
-		Warnings:   []string{"已回退到旧 YAML 台账（兼容读取），建议迁移到 configs/sources.json"},
+		Warnings:   []string{"已回退到YAML 台账（兼容读取），建议迁移到 configs/sources.json"},
 	}
 	ledger.normalize()
 	if err := ledger.validate(); err != nil {
@@ -226,9 +226,9 @@ func (l *Ledger) normalize() {
 	}
 }
 
-// akshareAdapters 把旧 akshare 函数调用复刻为等价公开 HTTP 端点（不引入 Python）。
+// akshareAdapters 把 akshare 函数调用映射为等价公开 HTTP 端点（不引入 Python）。
 //
-// 见 docs/11-实施设计.md §8.1：「Go 侧直接请求公开 HTTP 端点（复刻 akshare 的行为）」。
+// Go 侧直接请求公开 HTTP 端点，复刻 akshare 的行为。
 var akshareAdapters = map[string]struct {
 	URL       string
 	Query     map[string]any
@@ -414,7 +414,7 @@ func nullable(s string) *string {
 	return &s
 }
 
-// State 是可达性五态（契约 §3）。
+// State 是可达性五态。
 type State string
 
 const (

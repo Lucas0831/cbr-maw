@@ -6,7 +6,7 @@ use crate::workspace::Workspace;
 use duckdb::types::Value as DuckValue;
 use serde_json::{json, Map, Value};
 
-/// 视图白名单（contracts/README.md §3）。
+/// 视图白名单。
 pub const VIEWS: [&str; 10] = [
     "market_daily",
     "macro_monthly",

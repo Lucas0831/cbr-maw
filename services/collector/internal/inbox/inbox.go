@@ -1,6 +1,6 @@
 // Package inbox 实现投喂箱清洗（inbox.ingest）。
 //
-// 对齐旧版 commorcial/src/cbr/ingest/inbox.py 的口径：
+// 对齐参考实现 commorcial/src/cbr/ingest/inbox.py 的口径：
 //   - 支持 CSV / TSV / TXT / JSON / JSONL / XLSX / ZIP（zip 内递归识别）
 //   - 编码探测、表头提升、脏行剔除、千分位/货币符、占位符、紧凑日期、Excel 序列号
 //   - 长表 / 宽表 / 语料三形态自动识别
@@ -617,7 +617,7 @@ type observationResult struct {
 	dropped int
 }
 
-// columnCandidates 与旧版 custom.py 的列候选对齐。
+// columnCandidates 与参考实现 custom.py 的列候选对齐。
 var (
 	dateColumns = []string{"date", "trade_date", "obs_date", "日期", "交易日期", "时间", "time", "datetime"}
 	// publish_time 是真实发布列，优先于观测日；date/time 只在没有发布列时兜底。

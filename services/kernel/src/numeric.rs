@@ -1,5 +1,5 @@
 #![allow(clippy::needless_range_loop)]
-//! 确定性数值原语（对齐旧版 `commorcial/src/cbr/tools/_numeric.py`）。
+//! 确定性数值原语（对齐参考实现 `commorcial/src/cbr/tools/_numeric.py`）。
 //!
 //! 全部为纯函数：不调用 LLM、不使用随机数；相同输入产生完全相同输出。
 //! 浮点输出统一经 [`r`] 四舍五入（10 位），保证证据哈希稳定。
@@ -7,7 +7,7 @@
 //! 说明：本模块大量按下标同时访问多个数组（QR 分解、分位、bootstrap），
 //! 改成迭代器会破坏与数学公式的一一对应且更易越界，故局部 allow。
 
-/// 旧版 `r(value, ndigits=10)`：四舍五入，NaN/inf → None（表示不可得）。
+/// 参考实现 `r(value, ndigits=10)`：四舍五入，NaN/inf → None（表示不可得）。
 pub fn r(value: f64) -> Option<f64> {
     if !value.is_finite() {
         return None;
@@ -16,7 +16,7 @@ pub fn r(value: f64) -> Option<f64> {
     format!("{value:.10}").parse::<f64>().ok()
 }
 
-/// 旧版 `r(value, ndigits)`（可指定位数）。
+/// 参考实现 `r(value, ndigits)`（可指定位数）。
 pub fn r_n(value: f64, ndigits: usize) -> Option<f64> {
     if !value.is_finite() {
         return None;
@@ -85,7 +85,7 @@ pub fn median(values: &[f64]) -> f64 {
     quantile(values, 0.5)
 }
 
-/// 旧版 `simple_returns`：价格序列 → 简单收益率。
+/// 参考实现 `simple_returns`：价格序列 → 简单收益率。
 pub fn simple_returns(values: &[f64]) -> Vec<f64> {
     if values.len() < 2 {
         return Vec::new();
@@ -102,7 +102,7 @@ pub fn simple_returns(values: &[f64]) -> Vec<f64> {
     out
 }
 
-/// 旧版 `annualized_volatility`。
+/// 参考实现 `annualized_volatility`。
 pub fn annualized_volatility(returns: &[f64], periods: i64) -> f64 {
     if returns.len() < 2 {
         return 0.0;
@@ -110,7 +110,7 @@ pub fn annualized_volatility(returns: &[f64], periods: i64) -> f64 {
     std_ddof1(returns) * (periods as f64).sqrt()
 }
 
-/// 旧版 `historical_tail`：历史模拟法，返回 (VaR, CVaR, 分位阈值)，损失为正。
+/// 参考实现 `historical_tail`：历史模拟法，返回 (VaR, CVaR, 分位阈值)，损失为正。
 pub fn historical_tail(returns: &[f64], confidence: f64, horizon_days: i64) -> (f64, f64, f64) {
     let alpha = 1.0 - confidence;
     let q = quantile(returns, alpha);
@@ -129,7 +129,7 @@ pub fn historical_tail(returns: &[f64], confidence: f64, horizon_days: i64) -> (
     (var * scale, cvar * scale, q * scale)
 }
 
-/// 旧版 `parametric_tail`：正态假设下的 (VaR, CVaR)。
+/// 参考实现 `parametric_tail`：正态假设下的 (VaR, CVaR)。
 pub fn parametric_tail(returns: &[f64], confidence: f64, horizon_days: i64) -> (f64, f64) {
     if returns.len() < 2 {
         return (0.0, 0.0);
@@ -184,7 +184,7 @@ pub fn max_drawdown_from_returns(returns: &[f64]) -> f64 {
     max_drawdown(&wealth)
 }
 
-/// 旧版 `zscore_latest`：最新值相对之前窗口（不含当日）的 z-score。
+/// 参考实现 `zscore_latest`：最新值相对之前窗口（不含当日）的 z-score。
 pub fn zscore_latest(values: &[f64], baseline_window: usize) -> Option<f64> {
     if values.len() < 3 {
         return None;
@@ -201,7 +201,7 @@ pub fn zscore_latest(values: &[f64], baseline_window: usize) -> Option<f64> {
     Some((values[values.len() - 1] - mean(window)) / std)
 }
 
-/// 旧版 `percentile_rank`。
+/// 参考实现 `percentile_rank`。
 pub fn percentile_rank(values: &[f64]) -> Option<f64> {
     if values.is_empty() {
         return None;
@@ -211,7 +211,7 @@ pub fn percentile_rank(values: &[f64]) -> Option<f64> {
     Some(hits as f64 / values.len() as f64)
 }
 
-/// 旧版 `concentration_metrics`：返回 (前 top_n 大额占比, HHI)。
+/// 参考实现 `concentration_metrics`：返回 (前 top_n 大额占比, HHI)。
 pub fn concentration_metrics(flows: &[f64], top_n: usize) -> (f64, f64) {
     if flows.is_empty() {
         return (0.0, 0.0);
@@ -229,7 +229,7 @@ pub fn concentration_metrics(flows: &[f64], top_n: usize) -> (f64, f64) {
     (top_share, hhi)
 }
 
-/// 旧版 `distribution_summary`。
+/// 参考实现 `distribution_summary`。
 pub fn distribution_summary(returns: &[f64]) -> serde_json::Map<String, serde_json::Value> {
     let mut map = serde_json::Map::new();
     if returns.is_empty() {
@@ -436,7 +436,7 @@ pub fn lstsq(a: &Mat, b: &Mat) -> Option<Mat> {
     Some(coef)
 }
 
-/// 旧版 `ols`：带截距的普通最小二乘，返回 (截距, 系数, R²)。
+/// 参考实现 `ols`：带截距的普通最小二乘，返回 (截距, 系数, R²)。
 pub fn ols(y: &[f64], x: &Mat) -> Option<(f64, Vec<f64>, f64)> {
     let n = y.len();
     if n == 0 || x.rows != n {
@@ -474,7 +474,7 @@ pub fn ols(y: &[f64], x: &Mat) -> Option<(f64, Vec<f64>, f64)> {
     Some((intercept, betas, r2))
 }
 
-/// 旧版 `quantile_regression`：单变量分位数回归（IRLS 近似）。
+/// 参考实现 `quantile_regression`：单变量分位数回归（IRLS 近似）。
 pub fn quantile_regression(x: &[f64], y: &[f64], tau: f64) -> Option<(f64, f64, usize)> {
     let n = x.len();
     if n < 3 || y.len() != n {
@@ -520,7 +520,7 @@ pub fn quantile_regression(x: &[f64], y: &[f64], tau: f64) -> Option<(f64, f64, 
     Some((intercept, slope, iterations))
 }
 
-/// 旧版 `fit_var`：OLS 估计 VAR(lag)，返回 (截距, [A_1..A_lag], 残差协方差)。
+/// 参考实现 `fit_var`：OLS 估计 VAR(lag)，返回 (截距, [A_1..A_lag], 残差协方差)。
 pub fn fit_var(returns: &Mat, lag: usize) -> Option<(Vec<f64>, Vec<Mat>, Mat)> {
     let t = returns.rows;
     let n = returns.cols;
@@ -579,7 +579,7 @@ pub fn fit_var(returns: &Mat, lag: usize) -> Option<(Vec<f64>, Vec<Mat>, Mat)> {
     Some((intercept, a_list, sigma))
 }
 
-/// 旧版 `generalized_fevd`：广义预测误差方差分解（顺序无关），返回行归一化矩阵。
+/// 参考实现 `generalized_fevd`：广义预测误差方差分解（顺序无关），返回行归一化矩阵。
 pub fn generalized_fevd(a_list: &[Mat], sigma: &Mat, horizon: usize) -> Mat {
     let n = sigma.rows;
     let mut sig = sigma.clone();
@@ -654,7 +654,7 @@ pub fn generalized_fevd(a_list: &[Mat], sigma: &Mat, horizon: usize) -> Mat {
     fevd
 }
 
-/// 旧版 `spillover_index`：Diebold-Yilmaz 总溢出指数（百分数）。
+/// 参考实现 `spillover_index`：Diebold-Yilmaz 总溢出指数（百分数）。
 pub fn spillover_index(fevd: &Mat) -> f64 {
     let n = fevd.rows;
     if n < 2 {

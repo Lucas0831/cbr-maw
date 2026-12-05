@@ -1,6 +1,6 @@
 //! risk_measure：年化波动率、历史/参数 VaR、CVaR、最大回撤、压力分位。
 //!
-//! 对齐旧版 `commorcial/src/cbr/tools/risk.py`。单位约定：VaR/CVaR 以「损失为正数」
+//! 对齐参考实现 `commorcial/src/cbr/tools/risk.py`。单位约定：VaR/CVaR 以「损失为正数」
 //! 的比率表示；最大回撤为正幅度。
 
 use super::source::DataSource;

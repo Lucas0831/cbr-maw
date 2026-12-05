@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * 评测硬门槛 CLI（harness-redesign §13.2）。
+ * 评测硬门槛 CLI。
  *
  * 扫描 data-home/traces 下的决策卡，执行四项一票否决硬门槛；
  * 任一卡片不通过即退出码 1，可直接接入 CI 作为「新方法不退步」的门禁。

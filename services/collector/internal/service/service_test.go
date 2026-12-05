@@ -473,7 +473,7 @@ func TestHealthStale(t *testing.T) {
 	}
 }
 
-// TestLedgerFallsBackToLegacyYAML 配置缺失时回退旧 YAML。
+// TestLedgerFallsBackToLegacyYAML 配置缺失时回退YAML。
 func TestLedgerFallsBackToLegacyYAML(t *testing.T) {
 	repo := t.TempDir()
 	legacyDir := filepath.Join(repo, "docs", "legacy-configs")

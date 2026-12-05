@@ -1,7 +1,7 @@
 //! `capital_linkage` 黄金向量回归：三组配对逐点一致（容差 1e-8）+ 三条防退化断言。
 //!
 //! 权威口径：`contracts/golden-vectors/capital_linkage_reference.json`
-//! （由旧版 Python `data/seed/gen_tool_golden.py` 在真实 PIT 库上生成）。
+//! （由 Python 参考实现 `data/seed/gen_tool_golden.py` 在真实 PIT 库上生成）。
 //!
 //! 数据源：`data/seed/pit_real_obs.jsonl`（真实 PIT 库导出，27 序列 / 60313 条观测）。
 //! 本测试用内存数据源（不建 DuckDB 库）：口径只依赖「日频并集日历 + 两序列取值」，

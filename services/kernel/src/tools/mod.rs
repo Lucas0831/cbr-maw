@@ -164,7 +164,7 @@ pub fn default_params(tool: &str) -> Map<String, Value> {
     raw.as_object().cloned().unwrap_or_default()
 }
 
-/// 合并参数：显式参数 > 默认值；`null` 视为未提供（对齐旧版 `kwargs if v is not None`）。
+/// 合并参数：显式参数 > 默认值；`null` 视为未提供（`null` 视为未提供）。
 pub fn merge_params(tool: &str, explicit: &Map<String, Value>) -> Result<Map<String, Value>> {
     let defaults = default_params(tool);
     let mut merged = defaults;

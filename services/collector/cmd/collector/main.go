@@ -53,7 +53,7 @@ func main() {
 	done := make(chan struct{})
 	go func() {
 		<-svc.StopCh()
-		// shutdown 后给在途响应 2s 落地时间，然后强退（契约 §1 生命周期）。
+		// shutdown 后给在途响应 2s 落地时间，然后强退。
 		time.Sleep(2 * time.Second)
 		close(done)
 		os.Exit(0)

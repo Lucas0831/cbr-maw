@@ -6,7 +6,7 @@ import { parse as parseYaml } from 'yaml';
 /**
  * `pnpm prompts:lint` —— Prompt Registry 静态校验。
  *
- * 校验项（对应 harness-redesign D5 门禁）：
+ * 校验项：
  * 1. registry.yaml 结构合法，id 唯一；
  * 2. 每个 compose 引用的片段文件存在；
  * 3. 片段里出现的 {{变量}} 与 manifest.variables 完全一致（双向）；

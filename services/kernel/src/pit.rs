@@ -1,4 +1,4 @@
-//! 序列目录与 PIT 时点规则（对齐 `docs/05-数据抓取与时点设计.md` §6）。
+//! 序列目录与 PIT 时点规则。
 
 use serde_json::{json, Value};
 
@@ -391,7 +391,7 @@ impl SeriesCatalog {
     }
 }
 
-/// `release_time` 推导规则（§6.2 保守推导）。
+/// `release_time` 推导规则。
 #[derive(Debug, Clone, Copy)]
 pub struct ReleaseRule {
     pub lag_days: i64,
@@ -445,7 +445,7 @@ impl ReleaseRule {
     }
 }
 
-/// 按序列目录的保守规则（§6.2）。
+/// 按序列目录的保守规则。
 pub fn default_rule(series_id: &str, catalog: &SeriesCatalog) -> ReleaseRule {
     if OVERSEAS_SERIES.contains(&series_id) {
         return ReleaseRule {
@@ -494,7 +494,7 @@ pub fn format_tz(minutes: i32) -> String {
     format!("{sign}{:02}:{:02}", abs / 60, abs % 60)
 }
 
-/// `as_of` 归一为当日 23:59:59（继承旧 `as_of_timestamp` 的日粒度语义）。
+/// `as_of` 归一为当日 23:59:59（日粒度语义）。
 pub fn as_of_end_of_day(as_of: &str) -> String {
     let day = as_of.get(..10).unwrap_or(as_of);
     format!("{day} 23:59:59")

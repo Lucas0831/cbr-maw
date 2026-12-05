@@ -1,4 +1,4 @@
-//! 知识库：BM25 + 哈希向量 + RRF 混合检索（对齐旧版 `knowledge/{_index,vector}.py`）。
+//! 知识库：BM25 + 哈希向量 + RRF 混合检索（对齐参考实现 `knowledge/{_index,vector}.py`）。
 //!
 //! 默认离线可用、无外部依赖、确定性：中文按「单字 + 相邻二元组」切分，
 //! 英文/数字按小写词切分（保留 `_ + - .`）；向量用 hashing trick（signed hash）+ L2 归一化。

@@ -1,6 +1,6 @@
 // Package pit 实现 Point-in-Time 发布时点（release_time）推导。
 //
-// 契约 §5 四要素：release_lag_days + publish_hour/publish_minute + tz_offset。
+// 契约四要素：release_lag_days + publish_hour/publish_minute + tz_offset。
 // 规则（与 docs/legacy-configs/sources.yaml 注释一致）：
 //   - A 股 / 中债 / 港股：观测日当日 18:00 (+08:00)
 //   - 隔夜海外因子（VIX / SP500 / US10Y）：观测日次日 09:00 (+08:00)

@@ -1,6 +1,6 @@
 //! funding_cost：信用利差代理、融资成本变化（bp）、再融资窗口估计。
 //!
-//! 对齐旧版 `commorcial/src/cbr/tools/funding.py`。
+//! 对齐参考实现 `commorcial/src/cbr/tools/funding.py`。
 
 use super::source::DataSource;
 use super::{history, param_f64, param_i64, param_str, param_usize, rv, values_of, ToolOutput};

@@ -1,6 +1,6 @@
 // Package service 实现 collector 的全部 JSON-RPC 方法。
 //
-// 方法归属（contracts/README.md §3）：sources.list / sources.probe /
+// 方法归属：sources.list / sources.probe /
 // sources.health / collect.run / inbox.ingest / events.poll + initialize /
 // shutdown / ping。
 package service
@@ -397,7 +397,7 @@ type healthEntry struct {
 	CoverageEnd   *string `json:"coverage_end"`
 	FailureReason *string `json:"failure_reason"`
 	State         string  `json:"state"`
-	// 数据新鲜度（docs/23 §4.5 强制要求）：按最新可用观测日判定，不是抓取时刻。
+	// 数据新鲜度：按最新可用观测日判定，不是抓取时刻。
 	Freshness    string                `json:"freshness"`
 	Dependencies []dependencyFreshness `json:"dependencies"`
 }

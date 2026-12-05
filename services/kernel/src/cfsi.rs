@@ -1,6 +1,6 @@
 //! CFSI-CN 压力指数（`stress_pca_q90`）与逐维明细。
 //!
-//! 对齐旧版 `commorcial/src/cbr/data/labels.py`：
+//! 对齐参考实现 `commorcial/src/cbr/data/labels.py`：
 //! 子指标方向统一 → 训练期 winsorize（边界冻结）→ 滚动经验分位 → 维度内等权 →
 //! 训练期 PCA 第一主成分（载荷冻结）→ 训练期经验 CDF 映射到 0–1 → ×100。
 //!
@@ -19,7 +19,7 @@ pub const LABEL_VERSION: &str = "stress_pca_q90";
 pub const ROLLING_WINDOW: usize = 1250;
 pub const MIN_PERIODS: usize = 252;
 
-/// 六个维度（顺序与旧版 `DIMENSION_NAMES` 一致）。
+/// 六个维度（顺序与参考实现 `DIMENSION_NAMES` 一致）。
 pub const DIMENSIONS: [&str; 6] = ["equity", "bond", "credit", "fx", "crossborder", "global"];
 
 pub fn dimension_name(dim: &str) -> &'static str {
@@ -153,7 +153,7 @@ fn clip(col: &Column, lower: f64, upper: f64) -> Column {
         .collect()
 }
 
-/// 旧版 `_rolling_percentile`：`p_t = P(X_t >= X_s, s ∈ [t-w+1, t])`。
+/// 参考实现 `_rolling_percentile`：`p_t = P(X_t >= X_s, s ∈ [t-w+1, t])`。
 fn rolling_percentile(col: &Column, window: usize, min_periods: usize) -> Column {
     let mut out: Column = vec![None; col.len()];
     for t in 0..col.len() {
@@ -368,7 +368,7 @@ fn rolling_drawdown(col: &Column, window: usize) -> Column {
         .collect()
 }
 
-/// 旧版 `_dimension_percentile`：维度内子指标分位等权平均；有效子指标不足时 NaN。
+/// 参考实现 `_dimension_percentile`：维度内子指标分位等权平均；有效子指标不足时 NaN。
 fn dimension_percentile(members: &[&Column], n_rows: usize) -> Column {
     let required = (members.len() as f64 * 0.5).ceil() as usize;
     let required = required.max(1);
@@ -728,7 +728,7 @@ pub fn series(ws: &Workspace, as_of: &str, catalog: &SeriesCatalog) -> Result<Cf
         ));
     }
 
-    // 训练期截止日（固定 2021-12-31；短样本按 55% 切分）——继承旧版 `_resolve_train_end`
+    // 训练期截止日（固定 2021-12-31；短样本按 55% 切分）——继承参考实现 `_resolve_train_end`
     let first_day = &frame.calendar[0];
     let last_day = &frame.calendar[n_rows - 1];
     let train_end = if last_day.as_str() > "2022-06-30" && first_day.as_str() <= "2021-12-31" {
@@ -886,7 +886,7 @@ pub fn compute(ws: &Workspace, as_of: &str, catalog: &SeriesCatalog) -> Result<V
     }
     if !missing_dims.is_empty() {
         limitations.push(
-            "缺维情况下 stress_pca_q90 的 τ 按实际可用维度重新估计、未冻结（ADR-008），六维齐备后口径会变化"
+            "缺维情况下 stress_pca_q90 的 τ 按实际可用维度重新估计、未冻结，六维齐备后口径会变化"
                 .to_string(),
         );
     }
@@ -973,7 +973,7 @@ mod tests {
 
     #[test]
     fn dimension_percentile_requires_half_members() {
-        // 旧版 `required = max(1, ceil(len * 0.5))`：两个成员时 1 个有效即可
+        // 参考实现 `required = max(1, ceil(len * 0.5))`：两个成员时 1 个有效即可
         let a = col(&[Some(0.2), Some(0.4), None]);
         let b = col(&[Some(0.6), None, Some(0.8)]);
         let out = dimension_percentile(&[&a, &b], 3);

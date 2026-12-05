@@ -1,4 +1,4 @@
-//! JSON-RPC 2.0 错误码与内核错误类型（对齐 contracts/README.md §2）。
+//! JSON-RPC 2.0 错误码与内核错误类型。
 
 use serde_json::{json, Value};
 

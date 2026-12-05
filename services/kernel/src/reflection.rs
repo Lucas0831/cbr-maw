@@ -1,4 +1,4 @@
-//! 反思闭环（`X-AlertAgent` 外环最小实现，ADR-010 §1）。
+//! 反思闭环。
 //!
 //! 不引入 LanceDB：`MI / LLR / HLR` 三库的检索需求在当前规模下用 DuckDB
 //! 的 `signals` + `cfsi_history` 两表就能满足，且**零新增依赖**。
@@ -106,7 +106,7 @@ pub fn shallow(ws: &Workspace, as_of: &str, top_k: usize, horizon: usize) -> Res
 /// - 未到 `horizon` 的近期时点**不参与**统计（标签未成熟，不能算对错）。
 pub fn deep(ws: &Workspace, as_of: &str, lookback_days: usize, horizon: usize) -> Result<Value> {
     let day = &as_of[..10.min(as_of.len())];
-    // τ 取自当日信号（缺维时 τ 会按可用维度重估，ADR-008）。
+    // τ 取自当日信号（缺维时 τ 会按可用维度重估）。
     let current = load_signal(ws, day)?;
     let Some(current) = current else {
         return Err(KernelError::new(
@@ -156,7 +156,7 @@ pub fn deep(ws: &Workspace, as_of: &str, lookback_days: usize, horizon: usize) -
         ));
     }
 
-    // τ 必须取自当日 CFSI 行（缺维时已按 ADR-008 重估）。
+    // τ 必须取自当日 CFSI 行（缺维时按可用维度重估）。
     // 不得用硬编码兜底：缺失≠零值，拿一个常量冒充 τ 会把「不知道阈值」
     // 伪装成「知道」，正是红线禁止的做法。
     let Some(tau) = tau_on(ws, day)? else {
@@ -310,7 +310,7 @@ fn load_signals_between(ws: &Workspace, from: &str, to: &str) -> Result<Vec<Valu
     Ok(out)
 }
 
-/// 指定日 τ（缺维时按可用维度重估，ADR-008）。
+/// 指定日 τ（缺维时按可用维度重估）。
 pub fn tau_on(ws: &Workspace, as_of: &str) -> Result<Option<f64>> {
     let mut stmt = ws
         .conn

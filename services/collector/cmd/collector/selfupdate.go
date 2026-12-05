@@ -1,6 +1,6 @@
 // selfupdate 实现 `collector --selfupdate <installer> --expected-sha256 <hash>`。
 //
-// 流程（docs/11-实施设计.md §7.4）：
+// 流程：
 //  1. 校验安装包 sha256（不匹配 → 失败退出，不执行任何东西）
 //  2. 等待主进程退出（--wait-pid）
 //  3. 静默运行安装器（Windows: /VERYSILENT；其它平台只打印提示）

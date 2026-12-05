@@ -75,7 +75,7 @@ func realDailySeriesPath(t *testing.T) string {
 }
 
 // TestFreshnessAgainstRealPanel 用真实 daily_series 建 panel，
-// 断言 docs/23 §5 锁定的最新可用日期与 docs/18 §7.3 的 NaN 率口径。
+// 断言锁定的最新可用日期与 NaN 率口径。
 func TestFreshnessAgainstRealPanel(t *testing.T) {
 	path := realDailySeriesPath(t)
 	dir := t.TempDir()

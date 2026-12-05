@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 /**
  * 内网网关 Function Calling 闭环冒烟。
  *
- * 四个必过用例（对应 docs/architecture/fix.md 暗坑 2）：
+ * 四个必过用例：
  *   1. 单工具触发；
  *   2. 两个不同工具并行；
  *   3. 流式工具调用；

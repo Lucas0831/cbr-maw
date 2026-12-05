@@ -1,6 +1,6 @@
 //! knowledge_search：时点过滤的知识库检索工具。
 //!
-//! 对齐旧版 `commorcial/src/cbr/tools/kb_search.py`：工具层再做一次
+//! 对齐参考实现 `commorcial/src/cbr/tools/kb_search.py`：工具层再做一次
 //! `published_at <= as_of` 防御性校验（双保险）。
 
 use super::source::DataSource;
