@@ -2,7 +2,7 @@ import type { AgentSession } from '@cbr-maw/contracts';
 import { ThreadStore } from './thread-store.js';
 
 /**
- * 研究单元（harness-redesign §5.1）。
+ * 研究单元。
  *
  * 会话 = 研究单元：承载领域范围、研究时钟与 PIT 模式、工作区与记忆命名空间。
  * 这里只负责「解析/派生默认值」与「校验」，持久化仍由 AgentStore 负责。
@@ -48,7 +48,7 @@ export function resolveResearchUnit(input: ResolveUnitInput): ResearchUnit {
 }
 
 /**
- * 双模式 PIT 校验（harness-redesign §5.4）。
+ * 双模式 PIT 校验。
  * 历史回放/论文模式（pit_strict=true）下，任何 `max_source_as_of > as_of` 的资源
  * 都必须硬拒绝，宁缺勿泄。
  */

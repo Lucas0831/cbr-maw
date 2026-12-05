@@ -6,7 +6,7 @@ import type { SecretStore } from '../secrets/secret-store.js';
 /**
  * JEV 统一决策层（DecisionPort）。
  *
- * 设计要点（harness-redesign §8 + fix.md #3）：
+ * 设计要点：
  * - 把 `Experimental_DecisionModelV4` 的实验性签名隔离在本文件内，业务层只依赖
  *   自有的 `DecisionPort`，避免 SDK 小版本变更扩散到编排层；
  * - 只接管**非确定性的语义分支**；阈值、步数、权限等级等确定性规则留在本地代码；

@@ -10,7 +10,7 @@ import type { AciContext, AciGate } from './gate.js';
 /**
  * 领域计算工具（9 个确定性工具）作为**一级工具**暴露给 ToolLoopAgent。
  *
- * 为什么不是 `compute(tool, params)`（fix.md #1）：
+ * 为什么不是 `compute(tool, params)`：
  * - 泛化包装会让每个工具的参数失去原生 JSON Schema 校验与受限解码；
  * - `ai@7` 的 `toolSearch` 会把匹配到的 deferred tool 放进「下一个 step」的
  *   工具定义队列，配合 `prepareStep.activeTools` 即可实现「按需加载完整参数

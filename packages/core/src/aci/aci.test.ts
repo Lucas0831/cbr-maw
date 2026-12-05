@@ -148,7 +148,7 @@ describe('aci read bb://', () => {
   });
 });
 
-describe('aci L0 HITL escalation gate (§8.1)', () => {
+describe('aci L0 HITL escalation gate', () => {
   const gate = new AciGate({ roles });
 
   function port(escalate: boolean): DecisionPort {

@@ -5,7 +5,7 @@ import { looksConflicting, normalizeContent } from './consolidate.js';
 import type { ProposalInbox, ProposalTarget } from './inbox.js';
 
 /**
- * 多蜂群黑板并发调度（harness-redesign §9 / D4b / D4c）。
+ * 多蜂群黑板并发调度。
  *
  * 生产链路：多个蜂群（swarm）并行研究，各自把「带证据的提案」写进共享黑板，
  * 由本调度器**确定性合并**后统一投进本地收件箱，再走 JEV 预分拣 + 人工批量审批。

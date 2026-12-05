@@ -7,7 +7,7 @@ import { parse as parseYaml } from 'yaml';
 /**
  * Prompt Registry：把 prompt 当数据管理。
  *
- * 设计要点（harness-redesign D5）：
+ * 设计要点：
  * - 组合顺序固定 `base → domain → role → task → output`，不允许调用方自定义；
  * - 变量强类型：片段里出现的每个 `{{var}}` 都必须在 `variables` 声明，
  *   缺失直接抛 `PromptVariableMissing`，不做空串兜底（避免静默降级）。

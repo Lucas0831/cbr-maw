@@ -22,7 +22,7 @@ function deps(score: number | null, threshold = 0.5): ExploreAgentDeps {
   } as ExploreAgentDeps;
 }
 
-describe('explore agent control points (§8.1)', () => {
+describe('explore agent control points', () => {
   it('compresses step tool outputs into a bounded evidence summary', () => {
     const steps = [
       { toolResults: [{ output: { ok: true, summary: 'a' } }] },

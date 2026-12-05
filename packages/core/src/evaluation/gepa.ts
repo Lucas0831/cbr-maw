@@ -3,7 +3,7 @@ import type { ProposalInbox, ProposalProvenance, SubmitResult } from '../collab/
 import { type EvaluationReport, evaluateCards } from './gates.js';
 
 /**
- * GEPA 离线优化闭环（harness-redesign §13.3 / D19）。
+ * GEPA 离线优化闭环。
  *
  * 定位：
  * - **离线只产提案**：针对失败轨迹与自然语言评测反馈，演化 `configs/prompts/`

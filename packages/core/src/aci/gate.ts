@@ -3,13 +3,13 @@ import type { RolePolicy } from '../agents/gate/permission-gate.js';
 import { aciErr } from './envelope.js';
 
 /**
- * ACI 门卫（harness-redesign §7.2 + §14）。
+ * ACI 门卫。
  *
  * 三条硬约束：
  * 1. 权限默认拒绝：工具/信息域必须在角色 `tool_permissions` / `info_permissions` 内；
  * 2. PIT 强制：`as_of` / `pit_strict` 只由 Harness 注入，`pit_strict` 下
  *    `max_source_as_of > as_of` 一律拒绝（宁缺勿泄）；
- * 3. 污点传播（fix.md #5）：一旦上下文读过 `untrusted` 内容，后续向非白名单域
+ * 3. 污点传播：一旦上下文读过 `untrusted` 内容，后续向非白名单域
  *    发起 fetch 或 propose 必须升级为人工确认，防止间接提示词注入把本地数据带出。
  */
 

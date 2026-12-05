@@ -3,11 +3,11 @@ import type { DecisionPort } from '../llm/decision-port.js';
 import { interpretChoice } from '../llm/decision-port.js';
 
 /**
- * R3 跨主体冲突分类（harness-redesign §8.1 / §9.1）。
+ * R3 跨主体冲突分类。
  *
  * 设计要点：
  * - **确定性优先**：先用本地规则产出候选冲突（定级差异 → 偏好；被反驳主张 → 事实/方向），
- *   保证 JEV 不可用时行为与旧版一致，论文轨道零黑盒依赖；
+ *   保证 JEV 不可用时行为与参考实现一致，论文轨道零黑盒依赖；
  * - **JEV 精细化**：仅当注入 `DecisionPort` 时，把每条候选冲突交给 JEV 在
  *   `fact / directional / preference` 三选一之间重新分类；不可用或低置信度时
  *   保留确定性分类（宁保守勿乱判）；

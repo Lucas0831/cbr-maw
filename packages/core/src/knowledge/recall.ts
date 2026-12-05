@@ -2,7 +2,7 @@ import type { RecallHit, RecallRequest } from '@cbr-maw/contracts';
 import type { SidecarSupervisor } from '../sidecar/supervisor.js';
 
 /**
- * 统一召回 `knowledge.recall`（harness-redesign §11.3）。
+ * 统一召回 `knowledge.recall`。
  *
  * 作为 ACI `find` 的底座，UI 的 Cmd+K 与 Agent 共用同一条路径：
  * memory.search + kb.search + series 目录三路合并，强制 PIT 与权限过滤。
@@ -57,7 +57,7 @@ function wants(req: RecallRequest, source: RecallRequest['sources'][number]): bo
 }
 
 /**
- * 信息域过滤（harness-redesign §11.3 硬约束：按 `info_permissions` 过滤来源）。
+ * 信息域过滤。
  *
  * - 序列：`series_id` 本身就是域路径（`market.cn_equity.csi300` → 域 `market.cn_equity`），
  *   按段前缀匹配 allowed 域（`macro` 可匹配 `macro.cpi.cn`）。

@@ -1,7 +1,7 @@
 import type { DecisionCard } from '@cbr-maw/contracts';
 
 /**
- * 评测硬门槛（harness-redesign §13.2）。
+ * 评测硬门槛。
  *
  * 四项一票否决的硬指标，用于证明「新方法真的更好」而非看起来更好：
  * 1. PIT 未来泄漏数必须 = 0；

@@ -15,9 +15,9 @@ import type { CoverageAssessment } from '../research/coverage.js';
 import type { RunInvestigationInput } from './orchestrator.js';
 
 /**
- * 论文与风控轨道的 R0–R5 `StateGraph`（harness-redesign §6.2）。
+ * 论文与风控轨道的 R0–R5 `StateGraph`。
  *
- * 迁移原则：
+ * 设计原则：
  * - **零黑盒 Prompt**：图节点只做确定性编排与既有阶段逻辑，不引入任何新的 LLM 分支；
  * - **状态显式流转**：每个节点接收完整 `PaperRunState` 并返回新的完整状态，
  *   所有通道均为 LastValue（整体替换），避免累加型 reducer 造成重复计数；
@@ -110,7 +110,7 @@ export interface PaperGraphHost {
   stageR5(state: PaperRunState): Promise<PaperRunState>;
 }
 
-/** 构造论文轨道初始状态（runId 在此生成，与迁移前保持一致）。 */
+/** 构造论文轨道初始状态（`runId` 在此生成）。 */
 export function createInitialPaperState(input: RunInvestigationInput): PaperRunState {
   return {
     runId: `run_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,

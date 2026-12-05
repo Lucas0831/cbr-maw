@@ -17,8 +17,7 @@ export class SafeStorageSecretStore implements SecretStore {
   }
 
   /**
-   * Electron 45 起 `isEncryptionAvailable` 已废弃，推荐异步接口。
-   * 旧版本没有异步方法时回退到同步实现，保证跨版本可用。
+   * 使用异步 `isEncryptionAvailable`；无异步方法时回退到同步实现。
    */
   private async encryptionAvailable(): Promise<boolean> {
     try {

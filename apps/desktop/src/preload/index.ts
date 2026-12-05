@@ -29,7 +29,7 @@ ipcRenderer.on('cbr:menu', (_event, action: string) => {
 });
 
 /**
- * 业务桥（harness-redesign §4 / D12）。
+ * 业务桥。
  *
  * 显式握手：preload 加载后主动发送 `cbr:bridge:request`，Main 每次新建一条
  * `MessageChannelMain` 并把渲染层端口 `send` 过来。reload、utilityProcess

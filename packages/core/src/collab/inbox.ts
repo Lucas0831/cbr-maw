@@ -6,7 +6,7 @@ import type { DecisionPort } from '../llm/decision-port.js';
 import { interpretChoice } from '../llm/decision-port.js';
 
 /**
- * 本地待审收件箱（harness-redesign §9.1 / §11.2 / D4c）。
+ * 本地待审收件箱。
  *
  * 跨会话沉淀（L2 Wiki / Skill / 正式黑板）一律走「提案 → JEV 预分拣 → 人工批量审批」：
  * - **PIT 硬防线**：`pit_strict` 会话下，提案引用的证据 `max_source_as_of > as_of`
@@ -154,8 +154,8 @@ export class ProposalInbox {
       return {
         ok: false,
         kind: 'E_INVALID_PARAMS',
-        reason: '提案必须绑定至少一条证据 URI',
-        hint: '先用 find / read 获取证据句柄。',
+        reason: '提案需要至少一条证据',
+        hint: '先检索并读取证据来源。',
       };
     }
     if (pitRejects(input.pit_strict, input.as_of, input.max_source_as_of)) {
@@ -163,7 +163,7 @@ export class ProposalInbox {
         ok: false,
         kind: 'E_PIT_VIOLATION',
         reason: `提案引用的证据最早可用时点为 ${dayOf(input.max_source_as_of)}，晚于会话时点 ${dayOf(input.as_of)}`,
-        hint: '当前是历史回放/论文模式，禁止沉淀未来信息。请改用该时点之前的证据。',
+        hint: '当前为历史回放，只能引用该时点之前的证据。',
       };
     }
     const proposal: Proposal = {

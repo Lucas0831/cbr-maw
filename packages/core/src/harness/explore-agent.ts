@@ -29,14 +29,14 @@ import type { ResearchUnit } from './session.js';
 import type { ThreadStore } from './thread-store.js';
 
 /**
- * 探索轨道（harness-redesign §6.2 / §8.1）。
+ * 探索轨道。
  *
  * 拓扑：7 个常驻动词 + `tool_search` + 按需激活的 9 个领域工具。
- * 为什么没有 `compute`：见 `aci/domain-tools.ts` 顶部说明（fix.md #1）。
+ * 为什么没有 `compute`：见 `aci/domain-tools.ts` 顶部说明。
  *
  * 关键实现点：
  * - `prepareStep` 注入 ACI context、按上一轮 tool_search 结果设 `activeTools`；
- * - `pruneMessages` 保留末条推理段，不使用 `emptyMessages:'remove'`（fix.md #2）；
+ * - `pruneMessages` 保留末条推理段，不使用 `emptyMessages:'remove'`；
  * - 每步把工具调用写入线程 JSONL，State 只存句柄与摘要；
  * - **控制点接入运行时循环**：`stopWhen` 走 `shouldStopExploring`（async 停止条件），
  *   `fetch` 走 `scoreRelevance` 过滤噪音，`note`/`cite` 走 HITL 升级闸门，
@@ -51,7 +51,7 @@ export interface ExploreAgentDeps {
   threads: ThreadStore;
   repoRoot: string;
   promptId?: string;
-  /** 可选：JEV 决策层，驱动探索停止 / HITL 升级 / 相关性过滤 / UI 模板路由（§8.1）。 */
+  /** 可选：JEV 决策层，驱动探索停止 / HITL 升级 / 相关性过滤 / UI 模板路由。 */
   decisionPort?: DecisionPort;
   /** 探索步数硬上限（确定性，不消耗决策层）；默认 8。 */
   maxSteps?: number;
@@ -93,7 +93,7 @@ export interface ExploreTurnOutput {
   steps: number;
   /** 本轮消耗的 token（多步累计）；网关不返回时为 0。 */
   usage: { inputTokens: number; outputTokens: number; totalTokens: number };
-  /** 决策层为本轮回答选择的动态 UI 模板（§8.1）。 */
+  /** 决策层为本轮回答选择的动态 UI 模板。 */
   uiTemplate: UiTemplate;
   /** 探索停止判定结果（供轨迹留痕与消融复现）。 */
   stop: Decision<boolean>;
@@ -145,7 +145,7 @@ function extractFetchText(payload: unknown): string {
 }
 
 /**
- * OSINT 抓取相关性过滤（§8.1）：决策层给出 0–1 相关性，低于阈值的内容
+ * OSINT 抓取相关性过滤：决策层给出 0–1 相关性，低于阈值的内容
  * 不进入主上下文，只回传「已过滤」句柄，避免噪音挤占上下文。
  */
 export async function applyRelevanceFilter(
@@ -319,7 +319,7 @@ export async function runExploreTurn(
     tools,
     // 重试由本文件的渐进式策略统一负责；关掉 SDK 默认重试，避免两层退避叠加。
     maxRetries: 0,
-    // 异步停止条件（§8.1）：步数硬上限之外的「证据是否充分」由决策层判断；
+    // 异步停止条件：步数硬上限之外的「证据是否充分」由决策层判断；
     // 未配置决策层时保守继续，直到步数上限或模型自然收敛。
     stopWhen: async ({ steps }) => {
       if (steps.length === 0) return false;
@@ -474,7 +474,7 @@ export async function runExploreTurn(
     });
   }
 
-  // 动态 UI 模板路由（§8.1）：决策层择优，缺省走启发式。
+  // 动态 UI 模板路由：决策层择优，缺省走启发式。
   const uiTemplate = (
     await chooseUiTemplate(deps.decisionPort, {
       intent: input.question,

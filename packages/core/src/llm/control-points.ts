@@ -2,9 +2,9 @@ import type { DecisionPort } from '../llm/decision-port.js';
 import { interpretChoice } from '../llm/decision-port.js';
 
 /**
- * JEV 统一决策层的其余控制点（harness-redesign §8.1）。
+ * JEV 统一决策层的其余控制点。
  *
- * 设计原则（fix.md #3）：
+ * 设计原则：
  * - **只接管真正非确定性的语义分支**；步数/字数/权限等级等确定性阈值留在本地；
  * - 每个函数都返回「决策 + 是否 undecided」：不可用或低置信度时交保守默认分支，
  *   绝不把低置信当成确定结论；
@@ -64,7 +64,7 @@ export async function shouldStopExploring(
  * HITL 升级判定：判断当前动作/不确定性是否需触发人工审批。
  *
  * **硬约束**：`L1`/`L2` 由权限表静态强制触发，JEV 永远只能把模糊的 `L0`
- * 升级为人工，绝不能反向降级高危动作（fix.md #3）。
+ * 升级为人工，绝不能反向降级高危动作。
  */
 export async function shouldEscalateToHuman(
   port: DecisionPort | undefined,

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
 
 /**
- * 极薄 JSONL Checkpointer（harness-redesign §6.1 / D3）。
+ * 极薄 JSONL Checkpointer。
  *
  * 设计取舍：
  * - **不引入 SQLite**：`better-sqlite3` 在 Electron 下需要 C++ ABI 重建，

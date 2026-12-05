@@ -3,7 +3,7 @@ import type { SessionScope } from '@cbr-maw/contracts';
 import type { ProposalInbox, ProposalTarget } from '../collab/inbox.js';
 
 /**
- * 跨会话沉淀流水线 `consolidate`（harness-redesign §11.2 / D6）。
+ * 跨会话沉淀流水线 `consolidate`。
  *
  * 与定量复盘 `reflection`（Rust `reflection.deep`，调历史案例权重）严格拆名：
  * `consolidate` 负责把「研究结论 / 证据化洞见」提炼为可复用的 L2 Wiki / Skill

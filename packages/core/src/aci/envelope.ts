@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { AciErr, AciErrKind, AciOk, AciProvenance } from '@cbr-maw/contracts';
 
 /**
- * ACI 统一返回信封（harness-redesign §7.3）。
+ * ACI 统一返回信封。
  *
  * 关键约束：
  * - 单条工具返回硬限 ≤ 1.5k tokens（按字符数近似，中文按 1 字 1 token 保守估计）；

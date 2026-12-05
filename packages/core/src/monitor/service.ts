@@ -264,7 +264,7 @@ export class MonitorService {
     } catch (err) {
       return {
         ran: false,
-        reason: `轻量信号不可用：${err instanceof Error ? err.message : String(err)}`,
+        reason: `快速筛查不可用：${err instanceof Error ? err.message : String(err)}`,
         escalated: false,
       };
     }

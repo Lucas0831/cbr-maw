@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { HarnessFingerprint } from '@cbr-maw/contracts';
 
 /**
- * 论文可复现指纹（harness-redesign §13.3）。
+ * 论文可复现指纹。
  *
  * 每张 DecisionCard 都写指纹；消融实验锁定指纹，保证同一实验配置跨时间可复现。
  */

@@ -7,7 +7,7 @@ import type { LanguageModelMiddleware } from 'ai';
  * 透传给客户端，导致前端出现 `<｜｜DSML｜｜...>` 残片。这里在 `wrapLanguageModel`
  * 中把这类文本块规整为标准 `tool-call`。
  *
- * 两个必须处理的真实暗坑（docs/architecture/fix.md #2）：
+ * 两个必须处理的边界情况：
  * 1. 流式 chunk 会把标记劈成 `<｜DS` + `ML｜invoke...`，必须维护前缀状态机缓冲区，
  *    遇到疑似标记前缀先暂存，凑齐再判定，避免打字机流里闪现残缺标签；
  * 2. 标记内的参数是逐段到达的，必须先累积完整块再解析，不能按 chunk 解析。

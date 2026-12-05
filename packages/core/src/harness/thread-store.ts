@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * 极薄 JSONL 线程存储（harness-redesign §6.1 + fix.md #4）。
+ * 极薄 JSONL 线程存储。
  *
  * 四条实现约定，缺一不可：
  * 1. **按 thread_id 物理分片**：`<dataHome>/agent/sessions/<session_id>/threads/<thread_id>.jsonl`，

@@ -70,7 +70,7 @@ export class JevJudgeClient {
   }
 
   private ruleFallback(_claimText: string, evidenceText: string): JevVerdict {
-    // 治理硬约束（harness-redesign §8.2）：裁判不可用一律 undecided，
+    // 治理硬约束：裁判不可用一律 undecided，
     // 交人工审核或走保守默认分支。绝不因为「证据非空」就判 confirmed。
     if (!evidenceText || evidenceText.trim().length === 0) {
       return {

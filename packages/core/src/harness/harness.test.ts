@@ -22,6 +22,10 @@ const baseSession: AgentSession = {
   thread_id: '',
   recall_scope: 'session',
   memory_namespace: '',
+  leaf_message_id: null,
+  last_run_status: 'idle',
+  last_run_at: null,
+  unread: false,
 };
 
 describe('research unit', () => {

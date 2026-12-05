@@ -12,7 +12,7 @@ import {
 } from '../shared/bridge.js';
 
 /**
- * Main 侧的 utilityProcess 守护与端口分发（harness-redesign §4 / D12）。
+ * Main 侧的 utilityProcess 守护与端口分发。
  *
  * Main **不碰业务逻辑**：只负责
  * 1. 拉起 utilityProcess（唯一业务与编排中心）；

@@ -44,7 +44,7 @@ export interface OrchestratorDeps {
   decisionPort?: DecisionPort;
   /** 可选：可复现指纹（由服务端计算注入）；缺省则卡片不带指纹。 */
   fingerprint?: HarnessFingerprint;
-  /** 可选：轨迹录制器，记录 R0 LLM 调用以便离线重放（§13.1）。 */
+  /** 可选：轨迹录制器，记录 R0 LLM 调用以便离线重放。 */
   trajectory?: import('../evaluation/trajectory.js').TrajectoryRecorder;
 }
 
@@ -63,7 +63,7 @@ export interface RunInvestigationInput {
 const ROLE_ORDER: Array<'regulator' | 'institution' | 'investor'> = ['regulator', 'institution', 'investor'];
 
 /**
- * claim 级置信度确定性推导（harness-redesign §8.2 第 3 条）。
+ * claim 级置信度确定性推导。
  *
  * 不再采信 LLM 自评的 `confidence`，改为由语义核验结论与工具证据绑定情况决定：
  * - 工具证据 + 语义 confirmed：0.9
@@ -106,8 +106,8 @@ const ACTION_ZH: Record<SubjectAction, string> = {
 /**
  * 论文与风控轨道编排器。
  *
- * 自 R0–R5 迁移到 LangGraph `StateGraph`（harness-redesign §6.2）后，本类只负责
- * 实现图节点（`stageMi` … `stageR5`），`run()` 直接驱动图执行；阶段语义与迁移前完全一致。
+ * R0–R5 由 LangGraph `StateGraph` 驱动；本类实现图节点（`stageMi` … `stageR5`），
+ * `run()` 直接驱动图执行。
  */
 export class InvestigationOrchestrator implements PaperGraphHost {
   private readonly gate: PermissionGate;
@@ -166,7 +166,7 @@ export class InvestigationOrchestrator implements PaperGraphHost {
   }
 
   async run(input: RunInvestigationInput): Promise<DecisionCard> {
-    // 论文轨道已迁移为 R0–R5 StateGraph（§6.2）；编排器只提供阶段节点实现。
+    // 论文轨道由 R0–R5 StateGraph 驱动；编排器只提供阶段节点。
     if (!input.threadId) return runPaperGraph(this, input);
     return runPaperGraph(this, input, {
       checkpointer: this.getPaperCheckpointer(),
@@ -477,7 +477,7 @@ export class InvestigationOrchestrator implements PaperGraphHost {
           system: roleSystemPrompt,
           user: userPrompt,
         });
-        // 轨迹留痕：按 (slot, system, user) 录制 LLM 输出，供离线重放（§13.1）。
+        // 轨迹留痕：按 (slot, system, user) 录制 LLM 输出，供离线重放。
         this.deps.trajectory?.record('llm', { slot, system: roleSystemPrompt, user: userPrompt }, res.json);
         llmOut = res.json;
         tokensUsed = res.promptTokens + res.completionTokens;
@@ -792,7 +792,7 @@ export class InvestigationOrchestrator implements PaperGraphHost {
     const refutedCount = semanticChecks.filter((s) => s.verdict === 'refuted').length;
     const jevRefutedRatio = semanticChecks.length > 0 ? refutedCount / semanticChecks.length : 0;
 
-    // 计算 FR-11 行动映射损失 L_action + 治理成本 + 旧信号损失对照
+    // 计算 FR-11 行动映射损失 L_action + 治理成本 + 信号级损失对照
     const isHighStress =
       (cfsiPercentile ?? 0.5) >= 0.85 || overallLevel === 'high' || overallLevel === 'critical';
     const perSubjectActionLoss: Record<string, number> = {};

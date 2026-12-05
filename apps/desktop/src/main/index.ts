@@ -162,7 +162,7 @@ app.whenReady().then(() => {
   protocol.handle('cbr-app', async (request) => {
     const url = new URL(request.url);
     // `/api/*` 不再由 Main 提供：业务请求必须走 Renderer ↔ utilityProcess 的
-    // MessagePort 桥（§4 / D12）。此处显式 404，避免误以为业务仍在 Main。
+    // MessagePort 桥。此处显式 404，避免误以为业务仍在 Main。
     if (url.pathname.startsWith('/api/')) {
       return new Response('Business API is served by the utilityProcess bridge', { status: 404 });
     }
@@ -219,7 +219,7 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('cbr:window:close', () => mainWin?.close());
   ipcMain.handle('cbr:secrets:hasKey', async () => Boolean(await secrets.get('DEEPSEEK_API_KEY')));
-  // OSINT 抓取执行：安全域 B 的 BrowserWindow 只能由 Main 创建（§4 / D14）。
+  // OSINT 抓取执行：安全域 B 的 BrowserWindow 只能由 Main 创建。
   ipcMain.handle('cbr:osint:capture', (_event, url: string) => captureOsintPage(url));
   ipcMain.handle('cbr:osint:xhr', (_event, url: string) => captureOsintXhr(url));
   ipcMain.handle('cbr:osint:login', (_event, url: string) => openOsintLogin(url));
@@ -290,9 +290,9 @@ function installMenu() {
   // 与 web 端 `lib/spaces.ts` 的顺序保持一致：AI 工作台在最前。
   const spaces: Array<[string, string, string]> = [
     ['ai', 'AI 工作台', 'CmdOrCtrl+1'],
-    ['situation', '市场态势', 'CmdOrCtrl+2'],
-    ['investigation', '研判工作台', 'CmdOrCtrl+3'],
-    ['experiments', '研究实验', 'CmdOrCtrl+4'],
+    ['situation', '态势', 'CmdOrCtrl+2'],
+    ['investigation', '研判', 'CmdOrCtrl+3'],
+    ['experiments', '研究', 'CmdOrCtrl+4'],
     ['library', '资料库', 'CmdOrCtrl+5'],
     ['doctor', '诊断', 'CmdOrCtrl+6'],
   ];
@@ -318,7 +318,7 @@ function installMenu() {
         })),
         { type: 'separator' },
         { label: '搜索与跳转', accelerator: 'CmdOrCtrl+K', click: () => send('command-palette') },
-        { label: 'AI 侧舱', accelerator: 'CmdOrCtrl+J', click: () => send('toggle-ai') },
+        { label: 'AI 侧栏', accelerator: 'CmdOrCtrl+J', click: () => send('toggle-ai') },
         { label: '设置', accelerator: 'CmdOrCtrl+,', click: () => send('space:settings') },
         ...(isDev
           ? ([

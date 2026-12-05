@@ -3,7 +3,7 @@ import { isOsintNavigationAllowed, OSINT_WEB_PREFERENCES } from './osint-sandbox
 import { looksLikeLoginWall, sanitizeOsintText, wrapUntrusted } from './osint-sanitize.js';
 
 /**
- * Chromium OSINT 抓取执行（harness-redesign §4 / §12.3 / D14）。
+ * Chromium OSINT 抓取执行。
  *
  * 运行在 Main：安全域 B（`persist:osint`）的 `BrowserWindow` 只能由 Main 创建。
  * - 后台无头渲染：`show:false` + `offscreen`，抓取完即销毁；

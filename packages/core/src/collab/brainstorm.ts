@@ -3,7 +3,7 @@ import type { SessionScope } from '@cbr-maw/contracts';
 import type { ProposalInbox } from './inbox.js';
 
 /**
- * Brainstorm 群聊：半透膜模型「读共享 · 写沙箱」（harness-redesign §9.2）。
+ * Brainstorm 群聊：半透膜模型「读共享 · 写沙箱」。
  *
  * - **读侧全局共享**：参与角色携带各自研究单元的会话结论/工作区/黑板上下文进入群聊，
  *   但仍受各自 `info_permissions` 与 `pit_strict` 过滤，避免空壳角色盲聊。

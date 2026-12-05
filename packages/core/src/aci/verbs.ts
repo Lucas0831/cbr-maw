@@ -5,7 +5,7 @@ import { aciErr } from './envelope.js';
 import type { AciContext, AciGate } from './gate.js';
 
 /**
- * ACI 动词实现（harness-redesign §7.2，按 fix.md #1 修订为 7 个常驻动词）。
+ * ACI 动词实现（7 个常驻动词）。
  *
  * 设计取舍：
  * - **没有 `compute` 包装层**。9 个确定性工具作为一级工具由 `tool_search`
@@ -22,7 +22,7 @@ export interface VerbDeps {
   workspaceDir: string;
   /** 可选：本地待审收件箱（桌面端注入；服务端无 UI 时可缺省）。 */
   inbox?: import('../collab/inbox.js').ProposalInbox;
-  /** 可选：JEV 决策层，用于 L0 动作的 HITL 升级判定（§8.1）；缺省不做升级判定。 */
+  /** 可选：JEV 决策层，用于 L0 动作的 HITL 升级判定；缺省不做升级判定。 */
   decisionPort?: import('../llm/decision-port.js').DecisionPort;
   /** 提案的额外溯源（agent_id / scope），缺省用会话派生值。 */
   provenance?: { agent_id?: string; scope?: import('@cbr-maw/contracts').SessionScope };
@@ -48,7 +48,7 @@ function unsupported(verb: string): AciErr {
 }
 
 /**
- * `note` 写入的不确定性信号（§8.1 HITL 升级判定输入）。
+ * `note` 写入的不确定性信号。
  * 含数值/日期主张的写入一旦结论有误代价更高，故不确定性更高。
  */
 function noteUncertainty(content: string): string {
@@ -61,7 +61,7 @@ function noteUncertainty(content: string): string {
 }
 
 /**
- * L0 动作的 HITL 升级闸门（§8.1 / §8.2）。
+ * L0 动作的 HITL 升级闸门。
  *
  * 权限表已对 L1/L2 静态强制审批，此处只对 **L0** 动作征询决策层；
  * 决策层只能升级、不能降级，未配置或置信度不足时放行。
@@ -529,7 +529,7 @@ export async function verbAskHuman(
   ctx: AciContext,
   input: { reason: string; action_preview: string; risk_level: 'L1' | 'L2' },
 ): Promise<VerbResult> {
-  // 门卫硬约束（fix.md #3）：L1/L2 由权限表静态触发，JEV 只能升级不能降级。
+  // 门卫硬约束：L1/L2 由权限表静态触发，JEV 只能升级不能降级。
   return {
     payload: {
       ok: true,

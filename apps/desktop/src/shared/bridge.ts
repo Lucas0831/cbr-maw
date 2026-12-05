@@ -1,5 +1,5 @@
 /**
- * 桌面端业务桥协议（harness-redesign §4 / D12）。
+ * 桌面端业务桥协议。
  *
  * **业务数据流不经过 Main**：Renderer 与 utilityProcess 之间用一条 `MessagePort`
  * 直连，Main 只负责把两个端口分别交给两端、守护 utilityProcess 生命周期，

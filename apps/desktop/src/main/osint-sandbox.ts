@@ -1,5 +1,5 @@
 /**
- * Chromium OSINT 安全域 B 的硬约束配置（harness-redesign §12.3 / §14, fix.md #5）。
+ * Chromium OSINT 安全域 B 的硬约束配置。
  *
  * 这里刻意保持为**纯数据 + 纯函数**，不 import electron：
  * - 安全基线可以被单测直接断言（零 preload、sandbox、contextIsolation、

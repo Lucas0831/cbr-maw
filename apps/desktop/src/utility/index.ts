@@ -10,7 +10,7 @@ import {
 } from '../shared/bridge.js';
 
 /**
- * utilityProcess 入口：**唯一业务与编排中心**（harness-redesign §4 / D12）。
+ * utilityProcess 入口：**唯一业务与编排中心**。
  *
  * Main 通过 `utilityProcess.postMessage` 送来两条端口：
  * - `ports[0]`：密钥通道，代理 Main 的 `safeStorage`（该能力只在 Main 可用）；
