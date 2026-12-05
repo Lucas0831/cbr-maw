@@ -2,7 +2,7 @@
  * 工作空间是导航的第一等公民：路径、侧栏、命令面板共用这一份定义。
  *
  * 侧栏只有三段：
- * - 分析：态势 → 研判 → 研究
+ * - 分析：态势 → 研判 → 研究 → 群聊
  * - 知识：资料库
  * - 系统：诊断 → 设置
  *
@@ -37,7 +37,7 @@ export const SPACE_META: Record<SpaceId, SpaceMeta> = {
   investigation: { id: 'investigation', label: '研判', hint: '协同研判', group: 'analysis' },
   experiments: { id: 'experiments', label: '研究', hint: '实验与回测', group: 'analysis' },
   library: { id: 'library', label: '资料库', hint: '来源与文档', group: 'knowledge' },
-  brainstorm: { id: 'brainstorm', label: '群聊', hint: '头脑风暴沙箱', group: 'knowledge' },
+  brainstorm: { id: 'brainstorm', label: '群聊', hint: '头脑风暴沙箱', group: 'analysis' },
   doctor: { id: 'doctor', label: '诊断', hint: '运行时检查', group: 'system' },
   settings: { id: 'settings', label: '设置', hint: '偏好与配置', group: 'system' },
 };

@@ -72,10 +72,6 @@ const VERDICT_META: Record<string, { label: string; tone: 'ok' | 'danger' | 'war
   uncertain: { label: '存疑', tone: 'warn' },
 };
 
-function shortId(id: string): string {
-  return id.length > 14 ? `${id.slice(0, 12)}…` : id;
-}
-
 const scrollTo = (id: string) => {
   document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 };
@@ -87,7 +83,7 @@ const EvidenceChip: React.FC<{
 }> = ({ id, evidence, onInspect }) => {
   const item = evidence.find((e) => e.evidence_id === id);
   if (!item) {
-    return <span className="font-mono-code text-meta text-[var(--text-tertiary)]">[{shortId(id)}]</span>;
+    return <span className="font-mono-code text-meta text-[var(--text-tertiary)]">[证据]</span>;
   }
   return (
     <HoverCard openDelay={120} closeDelay={60}>
@@ -97,7 +93,7 @@ const EvidenceChip: React.FC<{
           aria-label={`展开证据 ${item.evidence_id}`}
           className="rounded-sm font-mono-code text-meta text-[var(--info-ink)] underline-offset-2 transition-colors duration-[var(--dur-fast)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
-          [{shortId(item.evidence_id)}]
+          [证据]
         </button>
       </HoverCardTrigger>
       <HoverCardContent side="top" align="start">
@@ -375,7 +371,7 @@ export const DecisionDossier: React.FC<{
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-[var(--text-tertiary)]">
               <span className="font-mono-code">CFSI {card.cfsi_value?.toFixed(1) ?? '—'}</span>
               <span className="font-mono-code">提前期 {card.lead_time_days} 日</span>
-              <span className="font-mono-code">as_of {card.as_of.slice(0, 10)}</span>
+              <span className="font-mono-code">研究时点 {card.as_of.slice(0, 10)}</span>
             </div>
             <div className="mt-2 grid grid-cols-3 gap-1.5">
               {(

@@ -1,4 +1,4 @@
-import { cn } from '@cbr-maw/design-system';
+import { cn, formatTokenCount, Select } from '@cbr-maw/design-system';
 import { useCallback, useState } from 'react';
 import {
   type BrainstormRole,
@@ -170,7 +170,7 @@ export const BrainstormView: React.FC = () => {
               轮次 {thread.turns}/{thread.max_turns}
             </span>
             <span>
-              token {thread.tokens_used}/{thread.max_tokens}
+              token {formatTokenCount(thread.tokens_used)}/{formatTokenCount(thread.max_tokens)}
             </span>
             <span>状态 {thread.status === 'open' ? '进行中' : '已收敛关闭'}</span>
           </div>
@@ -223,21 +223,15 @@ export const BrainstormView: React.FC = () => {
 
       <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-base)] p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="brainstorm-role" className="text-meta text-[var(--text-tertiary)]">
-            发言角色
-          </label>
-          <select
-            id="brainstorm-role"
+          <span className="text-meta text-[var(--text-tertiary)]">发言角色</span>
+          <Select
             value={role}
-            onChange={(e) => setRole(e.target.value as BrainstormRole)}
-            className="h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 text-dense text-[var(--text-primary)] outline-none"
-          >
-            {ROLES.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.label}
-              </option>
-            ))}
-          </select>
+            onValueChange={(value) => setRole(value as BrainstormRole)}
+            options={ROLES.map((r) => ({ value: r.id, label: r.label }))}
+            ariaLabel="发言角色"
+            size="sm"
+            className="w-auto"
+          />
           <input
             value={evidence}
             onChange={(e) => setEvidence(e.target.value)}

@@ -5,6 +5,7 @@ import {
   Button,
   Divider,
   Field,
+  formatTokenCount,
   Label,
   SegmentedControl,
   Select,
@@ -188,7 +189,7 @@ export const MonitorSettings: React.FC = () => {
             <div className="mt-1 flex items-center gap-1.5 text-meta text-[var(--text-tertiary)]">
               <Gauge className="size-3" strokeWidth={1.6} />
               今日已用 {monitor?.state?.fullRunsToday ?? 0} 次完整协同 ·{' '}
-              {(monitor?.state?.tokensToday ?? 0).toLocaleString()} tokens
+              {formatTokenCount(monitor?.state?.tokensToday ?? 0)} tokens
             </div>
           </>
         ) : (

@@ -1,4 +1,4 @@
-import { Button, cn } from '@cbr-maw/design-system';
+import { Button, cn, formatTokenCount } from '@cbr-maw/design-system';
 import { useGSAP } from '@gsap/react';
 import { useQuery } from '@tanstack/react-query';
 import { gsap } from 'gsap';
@@ -25,13 +25,6 @@ const TONE_DOT: Record<Tone, string> = {
   danger: 'bg-[var(--danger-solid)]',
   neutral: 'bg-[var(--idle-solid)]',
 };
-
-function formatTokens(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return '0';
-  if (value < 1000) return String(Math.round(value));
-  if (value < 1_000_000) return `${(value / 1000).toFixed(value < 10_000 ? 1 : 0)}k`;
-  return `${(value / 1_000_000).toFixed(1)}M`;
-}
 
 function relativeTime(iso: string | null): string {
   if (!iso) return '—';
@@ -86,6 +79,8 @@ export const PersonalSpace: React.FC<PersonalSpaceProps> = ({
     queryKey: ['usage'],
     queryFn: fetchUsage,
     staleTime: 30_000,
+    // 数字不靠点击刷新：挂载期间低频轮询，展开/收起时仍立即 refetch。
+    refetchInterval: 60_000,
   });
 
   const dismiss = useCallback(() => {
@@ -158,10 +153,10 @@ export const PersonalSpace: React.FC<PersonalSpaceProps> = ({
       ref={triggerRef}
       type="button"
       onClick={() => (open ? dismiss() : openPanel())}
-      aria-label={`个人空间，今日 ${formatTokens(todayTokens)} tokens，${statusText}`}
+      aria-label={`个人空间，今日 ${formatTokenCount(todayTokens)} tokens，${statusText}`}
       aria-expanded={open}
       aria-haspopup="dialog"
-      title={collapsed ? `个人空间 · 今日 ${formatTokens(todayTokens)} tokens` : undefined}
+      title={collapsed ? `个人空间 · 今日 ${formatTokenCount(todayTokens)} tokens` : undefined}
       className={cn(
         // 收起时左内边距 6px，让 28px 头像在 40px 可用宽度内居中；
         // 展开时 10px 与导航图标对齐。padding 与右侧标签用同一时长过渡，
@@ -187,7 +182,7 @@ export const PersonalSpace: React.FC<PersonalSpaceProps> = ({
           <span className="shrink-0 whitespace-nowrap text-meta text-[var(--text-tertiary)]">
             今日{' '}
             <span className="font-mono-code tabular-nums text-[var(--text-secondary)]">
-              {usage ? formatTokens(todayTokens) : '—'}
+              {usage ? formatTokenCount(todayTokens) : '—'}
             </span>
           </span>
         </span>
@@ -234,7 +229,7 @@ export const PersonalSpace: React.FC<PersonalSpaceProps> = ({
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="text-meta text-[var(--text-tertiary)]">今日 Token</span>
                       <span className="font-mono-code text-subtitle tabular-nums text-[var(--text-primary)]">
-                        {usage ? formatTokens(todayTokens) : '—'}
+                        {usage ? formatTokenCount(todayTokens) : '—'}
                       </span>
                     </div>
                     <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-[var(--surface-inset)]">
@@ -251,11 +246,11 @@ export const PersonalSpace: React.FC<PersonalSpaceProps> = ({
                     <div className="mt-1.5 flex items-center justify-between text-meta text-[var(--text-tertiary)]">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="size-1.5 rounded-full bg-[var(--text-primary)]" aria-hidden />
-                        研判 {usage ? formatTokens(today?.runTokens ?? 0) : '—'}
+                        研判 {usage ? formatTokenCount(today?.runTokens ?? 0) : '—'}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <span className="size-1.5 rounded-full bg-[var(--border-strong)]" aria-hidden />
-                        对话 {usage ? formatTokens(today?.chatTokens ?? 0) : '—'}
+                        对话 {usage ? formatTokenCount(today?.chatTokens ?? 0) : '—'}
                       </span>
                     </div>
                   </div>
@@ -268,7 +263,7 @@ export const PersonalSpace: React.FC<PersonalSpaceProps> = ({
                     <Row label="最近研判">{relativeTime(usage?.lastRunAt ?? null)}</Row>
                     <Row label="累计用量">
                       {usage
-                        ? `${formatTokens(total?.tokens ?? 0)} · ${total?.runs ?? 0} 次 · ${total?.sessions ?? 0} 会话`
+                        ? `${formatTokenCount(total?.tokens ?? 0)} · ${total?.runs ?? 0} 次 · ${total?.sessions ?? 0} 会话`
                         : '—'}
                     </Row>
                     <Row label="知识库">

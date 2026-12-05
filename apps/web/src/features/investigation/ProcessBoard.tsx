@@ -1,5 +1,5 @@
 import type { DecisionCard, RunEvent } from '@cbr-maw/contracts';
-import { Badge, EmptyState, StatusDot } from '@cbr-maw/design-system';
+import { Badge, EmptyState, formatTokenCount, StatusDot } from '@cbr-maw/design-system';
 import { AlertTriangle, CheckCircle2, GitBranch, Loader2, Users } from 'lucide-react';
 import React from 'react';
 
@@ -166,7 +166,7 @@ export const ProcessBoard: React.FC<{
           {card ? (
             <span className="hidden text-meta text-[var(--text-tertiary)] sm:inline">
               {card.total_latency_ms > 0 ? `${(card.total_latency_ms / 1000).toFixed(1)}s · ` : ''}
-              {card.total_tokens} tokens
+              {card.total_tokens ? `${formatTokenCount(card.total_tokens)} tokens` : '—'}
             </span>
           ) : null}
         </div>

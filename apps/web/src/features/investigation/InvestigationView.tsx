@@ -232,9 +232,12 @@ export const InvestigationView: React.FC = () => {
         asOf,
         history: chatTurns.map((t) => ({ role: t.role, content: t.content })),
         signal: controller.signal,
-        onSession: (session) => setActiveSessionId(session.id),
+        onSession: (event) => setActiveSessionId(event.session.id),
+        onStepStart: () => undefined,
+        onStepEnd: () => undefined,
         onTool: () => undefined,
         onDelta: (d) => appendToLastAssistant(d),
+        onReasoning: () => undefined,
         onA2ui: (msg) => {
           if (msg.type === 'createSurface') latestSurfaceId = msg.surfaceId;
           applyA2ui(msg);
