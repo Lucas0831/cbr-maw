@@ -4,6 +4,8 @@ import {
   AblationFlagsSchema,
   type AgentCitation,
   type AgentMessage,
+  type AgentMessagePart,
+  type AgentRunSnapshot,
   type AgentToolTrace,
   type CampaignMeta,
   CONTRACT_VERSION,
@@ -194,6 +196,77 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     }),
   });
   const agentStore = new AgentStore(dataHome);
+
+  /**
+   * Agent 运行注册表。
+   *
+   * 关键点：run 与 HTTP 连接解耦。客户端切换会话、关闭侧舱或刷新都不会中止运行；
+   * SSE 只负责把事件转发给「仍在线」的订阅者，订阅者断开时只注销监听，run 继续跑完并落盘。
+   * 前端切换回来后通过 `GET /api/agent/runs` 拿快照，接续实时过程。
+   */
+  interface RunState {
+    runId: string;
+    sessionId: string;
+    assistantId: string;
+    userMessage: AgentMessage;
+    controller: AbortController;
+    phase: AgentRunSnapshot['phase'];
+    statusText: string;
+    startedAt: number;
+    parts: AgentMessagePart[];
+    content: string;
+    retry: AgentRunSnapshot['retry'];
+    error: string | null;
+    listeners: Set<(event: string, data: unknown) => void>;
+    done: Promise<void>;
+    resolveDone: () => void;
+  }
+  const runs = new Map<string, RunState>();
+  const sessionRun = new Map<string, string>();
+
+  const snapshotOf = (run: RunState): AgentRunSnapshot => ({
+    run_id: run.runId,
+    session_id: run.sessionId,
+    phase: run.phase,
+    status_text: run.statusText,
+    started_at: run.startedAt,
+    user_message: run.userMessage,
+    assistant_id: run.assistantId,
+    parts: run.parts,
+    content: run.content,
+    retry: run.retry,
+    error: run.error,
+  });
+
+  const emit = (run: RunState, event: string, data: unknown) => {
+    for (const listener of run.listeners) {
+      try {
+        listener(event, data);
+      } catch {
+        /* 单个订阅者写失败不影响 run 本身 */
+      }
+    }
+  };
+
+  const stopRun = (runId: string) => {
+    const run = runs.get(runId);
+    if (!run) return false;
+    run.controller.abort();
+    return true;
+  };
+  const stopSessionRun = (sessionId: string) => {
+    const runId = sessionRun.get(sessionId);
+    return runId ? stopRun(runId) : false;
+  };
+  /** 停掉同会话的旧 run 并等它落盘，避免旧 run 的补写把新分支的 leaf 覆盖回去。 */
+  const stopSessionRunAndWait = async (sessionId: string, timeoutMs = 2_000) => {
+    const runId = sessionRun.get(sessionId);
+    const old = runId ? runs.get(runId) : undefined;
+    if (!old) return;
+    old.controller.abort();
+    await Promise.race([old.done, new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
+  };
+
   const threads = new ThreadStore(dataHome);
   const aciGate = new AciGate({ roles: rolesConfig.roles });
   const inbox = new ProposalInbox({ dataHome, port: decisionPort });
@@ -668,8 +741,41 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     const id = c.req.param('id');
     const session = agentStore.get(id);
     if (!session) return c.json({ error: '未找到该会话' }, 404);
-    return c.json({ session, messages: agentStore.messages(id), events: agentStore.events(id) });
+    // 进入会话即视为已读；只影响未读角标，不改变运行状态。
+    const seen = agentStore.markSeen(id) ?? session;
+    return c.json({
+      session: seen,
+      messages: agentStore.activeMessages(id),
+      versions: agentStore.versions(id),
+      events: agentStore.events(id),
+    });
   });
+
+  /** 切换活动分支（版本切换 / 编辑历史后回到某条）。 */
+  app.post('/api/agent/sessions/:id/branch', async (c) => {
+    const id = c.req.param('id');
+    const body = (await c.req.json().catch(() => ({}))) as { message_id?: string };
+    if (!body.message_id) return c.json({ error: '缺少 message_id' }, 400);
+    const session = agentStore.setLeaf(id, body.message_id);
+    if (!session) return c.json({ error: '未找到该会话' }, 404);
+    return c.json({
+      session,
+      messages: agentStore.activeMessages(id),
+      versions: agentStore.versions(id),
+    });
+  });
+
+  /** 运行快照：前端切回会话时据此接续实时过程。 */
+  app.get('/api/agent/runs', (c) => {
+    const sessionId = c.req.query('session_id');
+    const list = [...runs.values()]
+      .filter((run) => !sessionId || run.sessionId === sessionId)
+      .map(snapshotOf);
+    return c.json({ runs: list });
+  });
+
+  app.post('/api/agent/runs/:id/stop', (c) => c.json({ ok: stopRun(c.req.param('id')) }));
+  app.post('/api/agent/sessions/:id/stop', (c) => c.json({ ok: stopSessionRun(c.req.param('id')) }));
 
   app.patch('/api/agent/sessions/:id', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { title?: string; pinned?: boolean };
@@ -1194,7 +1300,8 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
             .replace(/^["'“”]+|["'“”]+$/g, '')
             .trim(),
         )
-        .filter((item) => item.length >= 8 && item.length <= 40);
+        .map((item) => (item.length > 24 ? `${item.slice(0, 24)}…` : item))
+        .filter((item) => item.length >= 10);
       const questions = [...new Set(cleaned)].slice(0, 3);
       if (questions.length > 0) {
         suggestionCache.set(key, { at: Date.now(), questions });
@@ -1212,6 +1319,98 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     }
   });
 
+  /**
+   * 工具轨迹的展示口径：中文动作名 + 可读摘要。
+   * 只做展示映射，不改 ACI 的 name（契约仍以动词名为准）。
+   */
+  const TOOL_LABELS: Record<string, string> = {
+    find: '检索资源',
+    read: '读取内容',
+    fetch: '外部抓取',
+    note: '写入工作区',
+    cite: '引用核验',
+    propose: '提交提案',
+    ask_human: '请求人工',
+    tool_search: '发现工具',
+    risk_measure: '风险度量',
+    systemic_risk: '系统性风险',
+    capital_flow: '资金流',
+    funding_cost: '融资成本',
+    scenario: '情景推演',
+    forecast: '预测',
+    knowledge_search: '知识检索',
+    dimension_dispersion: '维度离散度',
+    capital_linkage: '资本关联',
+  };
+
+  const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
+
+  const summarizeToolOutput = (output: unknown): string => {
+    if (typeof output === 'string') return output.slice(0, 220);
+    if (!output || typeof output !== 'object') return '完成';
+    const r = output as Record<string, unknown>;
+    if (r.ok === false) {
+      const kind = typeof r.kind === 'string' ? r.kind : '工具失败';
+      const reason = typeof r.reason === 'string' ? r.reason : '';
+      return reason ? `${kind}：${reason}` : kind;
+    }
+    if (typeof r.summary === 'string' && r.summary.trim()) return r.summary;
+    if (typeof r.filtered === 'boolean' && r.filtered) return '内容相关性偏低，已过滤';
+    return '已返回结果';
+  };
+
+  const handleOf = (output: unknown): string | null => {
+    if (!output || typeof output !== 'object') return null;
+    const handle = (output as Record<string, unknown>).handle;
+    return typeof handle === 'string' && handle.length > 0 ? handle : null;
+  };
+
+  const citationKind = (handle: string): AgentCitation['kind'] => {
+    if (handle.startsWith('kb://')) return 'kb';
+    if (handle.startsWith('mem://')) return 'memory';
+    return 'card';
+  };
+
+  /**
+   * 从工具返回里抽取可展示的引用。
+   * `find` 返回 `hits[]`（无 handle），`read` 等返回 `handle`；两条路径都收，
+   * 但 `view://current` 是页面上下文而非证据，一律过滤。
+   */
+  const collectCitations = (output: unknown): AgentCitation[] => {
+    if (!output || typeof output !== 'object') return [];
+    const result: AgentCitation[] = [];
+    const record = output as Record<string, unknown>;
+    const handle = handleOf(output);
+    const summary = summarizeToolOutput(output);
+    if (handle && !handle.startsWith('view://')) {
+      result.push({
+        id: handle,
+        kind: citationKind(handle),
+        title: summary.slice(0, 60) || handle,
+        excerpt: summary.slice(0, 220),
+        source: handle,
+        score: null,
+      });
+    }
+    const hits = Array.isArray(record.hits) ? record.hits : [];
+    for (const hit of hits.slice(0, 3)) {
+      if (!hit || typeof hit !== 'object') continue;
+      const item = hit as Record<string, unknown>;
+      const uri = typeof item.uri === 'string' ? item.uri : '';
+      if (!uri || uri.startsWith('view://')) continue;
+      const kind = typeof item.kind === 'string' ? item.kind : '';
+      result.push({
+        id: uri,
+        kind: kind === 'memory' ? 'memory' : kind === 'kb' ? 'kb' : citationKind(uri),
+        title: typeof item.title === 'string' ? item.title.slice(0, 60) : uri,
+        excerpt: typeof item.excerpt === 'string' ? item.excerpt.slice(0, 220) : undefined,
+        source: uri,
+        score: typeof item.score === 'number' ? item.score : null,
+      });
+    }
+    return result;
+  };
+
   app.post('/api/agent/chat', async (c) => {
     const body = (await c.req.json()) as {
       sessionId?: string;
@@ -1224,47 +1423,50 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
         facts?: Array<{ label?: string; value?: string }>;
       };
       history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+      /** 编辑某条历史用户消息：在原位置生成新分支。 */
+      editOf?: string;
+      /** 重新生成某条助手消息：在同父节点下追加一个版本。 */
+      regenerateOf?: string;
     };
-    const question = (body.question ?? '').trim();
-    if (!question) return c.json({ error: '缺少问题内容' }, 400);
+    const questionInput = (body.question ?? '').trim();
     const session = body.sessionId ? agentStore.get(body.sessionId) : null;
-    const active = session ?? agentStore.create(question.slice(0, 28));
-    // 研究单元：时点优先取会话自身，其次请求显式传入（不默认「现在」，避免历史回放漂移）。
-    const unit = resolveResearchUnit({ session: active, dataHome });
+    const active = session ?? agentStore.create(questionInput.slice(0, 28));
+    // 同一会话同时只允许一个 run：先停旧 run 并等它落盘，再决定新分支的父节点。
+    await stopSessionRunAndWait(active.id);
 
-    return streamSSE(c, async (stream) => {
-      const started = Date.now();
-      const tools: AgentToolTrace[] = [];
-      const citations: AgentCitation[] = [];
-      let toolSeq = 0;
-      const totalTokens = 0;
+    const all = agentStore.messages(active.id);
+    const findById = (id?: string | null) => (id ? (all.find((m) => m.id === id) ?? null) : null);
+    const regenerating = findById(body.regenerateOf);
+    const editing = findById(body.editOf);
 
-      const emitTool = async (trace: AgentToolTrace) => {
-        tools.push(trace);
-        agentStore.appendEvent({
-          ts: new Date().toISOString(),
+    let question = questionInput;
+    let userMessage: AgentMessage;
+    let assistantParentId: string | null;
+
+    if (regenerating && regenerating.role === 'assistant') {
+      // 重新生成：不新增用户消息，复用其父节点，在同一位置产出新版本。
+      const parent = findById(regenerating.parent_id);
+      question = (parent?.content ?? questionInput).trim() || questionInput;
+      userMessage =
+        parent ??
+        ({
+          id: `u_${regenerating.id}`,
           session_id: active.id,
-          kind: 'tool',
-          name: trace.name,
-          status: trace.status,
-          latency_ms: trace.latency_ms,
-          detail: trace.detail,
-        });
-        await stream.writeSSE({ event: 'tool', data: JSON.stringify(trace) });
-      };
-
-      await stream.writeSSE({ event: 'session', data: JSON.stringify({ session: active }) });
-
-      const contextNote =
-        [
-          body.pageContext?.title,
-          body.contextCard ? `run_${body.contextCard.run_id.slice(-8)}` : '',
-          `时点 ${unit.asOf.slice(0, 10)}`,
-        ]
-          .filter(Boolean)
-          .join('；') || `时点 ${unit.asOf.slice(0, 10)}`;
-
-      agentStore.append({
+          role: 'user',
+          content: question,
+          created_at: new Date().toISOString(),
+          citations: [],
+          tools: [],
+          surface_ids: [],
+          parts: [],
+          parent_id: regenerating.parent_id,
+          stop_reason: 'done',
+        } satisfies AgentMessage);
+      assistantParentId = regenerating.parent_id;
+    } else if (editing && editing.role === 'user') {
+      // 编辑历史：新的用户版本挂在与原消息相同的父节点下，旧分支保留。
+      question = questionInput;
+      userMessage = {
         id: newMessageId(),
         session_id: active.id,
         role: 'user',
@@ -1273,12 +1475,152 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
         citations: [],
         tools: [],
         surface_ids: [],
-        context_note: contextNote,
-      });
+        parts: [],
+        parent_id: editing.parent_id,
+        stop_reason: 'done',
+      };
+      agentStore.append(userMessage);
+      assistantParentId = userMessage.id;
+    } else {
+      if (!question) return c.json({ error: '缺少问题内容' }, 400);
+      const parent = agentStore.get(active.id)?.leaf_message_id ?? all[all.length - 1]?.id ?? null;
+      userMessage = {
+        id: newMessageId(),
+        session_id: active.id,
+        role: 'user',
+        content: question,
+        created_at: new Date().toISOString(),
+        citations: [],
+        tools: [],
+        surface_ids: [],
+        parts: [],
+        parent_id: parent,
+        stop_reason: 'done',
+      };
+      agentStore.append(userMessage);
+      assistantParentId = userMessage.id;
+    }
 
-      let fullText = '';
+    const assistantId = newMessageId();
+    const runId = `run_${newMessageId()}`;
+    const run: RunState = {
+      runId,
+      sessionId: active.id,
+      assistantId,
+      userMessage,
+      controller: new AbortController(),
+      phase: 'thinking',
+      statusText: '思考中',
+      startedAt: Date.now(),
+      parts: [],
+      content: '',
+      retry: null,
+      error: null,
+      listeners: new Set(),
+      done: Promise.resolve(),
+      resolveDone: () => undefined,
+    };
+    run.done = new Promise<void>((resolve) => {
+      run.resolveDone = resolve;
+    });
+    runs.set(runId, run);
+    sessionRun.set(active.id, runId);
+    agentStore.setRunStatus(active.id, 'running', { unread: false });
+
+    const asOfIso = body.asOf ?? active.as_of ?? new Date().toISOString();
+    const contextNote =
+      [
+        body.pageContext?.title,
+        body.contextCard ? `run_${body.contextCard.run_id.slice(-8)}` : '',
+        `时点 ${asOfIso.slice(0, 10)}`,
+      ]
+        .filter(Boolean)
+        .join('；') || `时点 ${asOfIso.slice(0, 10)}`;
+
+    /**
+     * run 的独立执行体：不依赖任何 HTTP 连接。客户端断开后继续跑完并落盘，
+     * 只是不再有订阅者接收事件。
+     */
+    const execute = async () => {
+      const started = run.startedAt;
+      const traces = new Map<string, AgentToolTrace>();
+      const traceOrder: string[] = [];
+      const citations: AgentCitation[] = [];
+      const citationIds = new Set<string>();
+      let currentStep = 0;
+      let stepStartedAt = 0;
+      let toolSeq = 0;
+      let totalTokens = 0;
+
+      const setPhase = (phase: RunState['phase'], text: string) => {
+        run.phase = phase;
+        run.statusText = text;
+        emit(run, 'phase', { phase, text });
+      };
+      const appendPartText = (type: 'text' | 'reasoning', delta: string) => {
+        const last = run.parts[run.parts.length - 1];
+        if (last?.type === type && last.step === currentStep) {
+          last.text += delta;
+        } else {
+          run.parts.push({ type, step: currentStep, text: delta });
+        }
+        if (type === 'text') run.content += delta;
+      };
+      const upsertTracePart = (trace: AgentToolTrace) => {
+        const index = run.parts.findIndex((part) => part.type === 'tool' && part.trace.id === trace.id);
+        if (index >= 0) run.parts[index] = { type: 'tool', step: currentStep, trace };
+        else run.parts.push({ type: 'tool', step: currentStep, trace });
+      };
+      // 一步的耗时 = 从该步开始到下一步开始（或本轮结束）的墙钟时间，
+      // 天然包含模型推理与工具执行，避免前端只看到工具毫秒数。
+      const finalizeStep = (step: number) => {
+        if (step <= 0 || stepStartedAt === 0) return;
+        const durationMs = Math.max(0, Date.now() - stepStartedAt);
+        stepStartedAt = 0;
+        const start = run.parts.find((part) => part.type === 'step-start' && part.step === step);
+        if (start && start.type === 'step-start') start.duration_ms = durationMs;
+        emit(run, 'step_end', { step, duration_ms: durationMs });
+      };
+      const persist = (stopReason: 'done' | 'stopped' | 'failed'): AgentMessage | null => {
+        if (run.parts.length === 0 && run.content) {
+          run.parts.push(
+            { type: 'step-start', step: currentStep },
+            { type: 'text', step: currentStep, text: run.content },
+          );
+        }
+        const tools = traceOrder
+          .map((id) => traces.get(id))
+          .filter((trace): trace is AgentToolTrace => Boolean(trace));
+        if (run.parts.length === 0 && !run.content.trim()) return null;
+        const assistant: AgentMessage = {
+          id: assistantId,
+          session_id: active.id,
+          role: 'assistant',
+          content: run.content,
+          created_at: new Date().toISOString(),
+          citations,
+          tools,
+          usage: {
+            tool_calls: tools.length,
+            recall_hits: citations.length,
+            memory_writes: 0,
+            latency_ms: Date.now() - started,
+            total_tokens: totalTokens,
+          },
+          surface_ids: [],
+          parts: run.parts,
+          context_note: contextNote,
+          parent_id: assistantParentId,
+          stop_reason: stopReason,
+        };
+        agentStore.append(assistant);
+        return assistant;
+      };
+
       try {
         const model = await createGatewayModel(router, 'long_context_causal');
+        const latest = agentStore.get(active.id) ?? active;
+        const unit = resolveResearchUnit({ session: latest, dataHome });
         const pageLine = body.pageContext
           ? `当前页面：${body.pageContext.title ?? ''} ${(body.pageContext.facts ?? [])
               .slice(0, 5)
@@ -1298,87 +1640,154 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
             registry: promptRegistry,
             threads,
             repoRoot,
-            promptId: 'summarize',
+            promptId: 'copilot_chat',
             decisionPort,
           },
           {
             unit,
             roleId: 'single',
             question: prompt,
-            abortSignal: c.req.raw.signal,
-            onToolCall: async (name, args) => {
-              await emitTool({
-                id: `t_${++toolSeq}`,
-                name,
-                label: name,
-                status: 'ok',
-                latency_ms: 0,
-                summary: `${name} 已调用`,
-                detail: { input: args },
-              });
+            // 用 run 自己的 controller，而不是请求信号：断连不中止运行。
+            abortSignal: run.controller.signal,
+            // 每个模型 step 开一张过程卡片；前端按 step 分组，不再把所有工具塞进一个按钮。
+            onStepStart: async (step) => {
+              finalizeStep(currentStep);
+              currentStep = step;
+              stepStartedAt = Date.now();
+              run.parts.push({ type: 'step-start', step });
+              setPhase('thinking', '思考中');
+              emit(run, 'step_start', { step });
             },
-            onToolResult: async (name, result) => {
-              const r = result as { handle?: string; summary?: string } | undefined;
-              if (r?.handle && typeof r.handle === 'string') {
-                citations.push({
-                  id: r.handle,
-                  kind: r.handle.startsWith('kb://') ? 'kb' : 'memory',
-                  title: r.summary?.slice(0, 60) ?? name,
-                  excerpt: r.summary?.slice(0, 220),
-                  source: r.handle,
-                  score: null,
-                });
+            // 真流式：模型每吐出一段就下发，前端不必等整轮结束再一次性回放。
+            onTextDelta: async (delta, step) => {
+              appendPartText('text', delta);
+              run.retry = null;
+              setPhase('answering', '生成回答');
+              emit(run, 'text_delta', { delta, step });
+            },
+            // 网关返回 reasoning 时单独下发；不返回则前端不会出现空推理区。
+            onReasoningDelta: async (delta, step) => {
+              appendPartText('reasoning', delta);
+              setPhase('thinking', '思考中');
+              emit(run, 'reasoning_delta', { delta, step });
+            },
+            // 工具生命周期：同一 toolCallId 先 running、后 ok/error，
+            // 前端按 id 原地更新，不会出现重复行或永远转圈。
+            onToolStart: async ({ id, name, input }) => {
+              const traceId = id || `t_${++toolSeq}`;
+              const trace: AgentToolTrace = {
+                id: traceId,
+                name,
+                label: toolLabel(name),
+                status: 'running',
+                latency_ms: 0,
+                summary: '执行中…',
+                detail: { input },
+              };
+              if (!traces.has(traceId)) traceOrder.push(traceId);
+              traces.set(traceId, trace);
+              upsertTracePart(trace);
+              setPhase('tool', `正在调用${trace.label}`);
+              emit(run, 'tool', { ...trace, step: currentStep });
+            },
+            onToolEnd: async ({ id, name, output, ok, durationMs }) => {
+              const traceId = id || `t_${++toolSeq}`;
+              const previous = traces.get(traceId);
+              const summary = summarizeToolOutput(output);
+              const trace: AgentToolTrace = {
+                id: traceId,
+                name,
+                label: toolLabel(name),
+                status: ok ? 'ok' : 'error',
+                latency_ms: Math.max(0, Math.round(durationMs)),
+                summary,
+                detail: { input: previous?.detail?.input, output },
+              };
+              if (!previous) traceOrder.push(traceId);
+              traces.set(traceId, trace);
+              upsertTracePart(trace);
+              setPhase('thinking', '思考中');
+              emit(run, 'tool', { ...trace, step: currentStep });
+              agentStore.appendEvent({
+                ts: new Date().toISOString(),
+                session_id: active.id,
+                kind: 'tool',
+                name,
+                status: trace.status === 'running' ? 'ok' : trace.status,
+                latency_ms: trace.latency_ms,
+                detail: trace.detail,
+              });
+
+              // 引用只收可溯源的证据；同一句柄只保留一次，避免徽标重复。
+              if (ok) {
+                for (const citation of collectCitations(output)) {
+                  if (citationIds.has(citation.id)) continue;
+                  citationIds.add(citation.id);
+                  citations.push(citation);
+                  if (citations.length >= 8) break;
+                }
               }
+            },
+            onRetry: async (progress) => {
+              // 上一次尝试里已开始但未结束的工具不会再收到 End 事件，
+              // 标记为跳过，避免前端留下永远转圈的轨迹。
+              for (const [id, trace] of traces) {
+                if (trace.status !== 'running') continue;
+                const skipped: AgentToolTrace = {
+                  ...trace,
+                  status: 'skipped',
+                  summary: '连接中断，已随重试中止',
+                };
+                traces.set(id, skipped);
+                upsertTracePart(skipped);
+                emit(run, 'tool', { ...skipped, step: currentStep });
+              }
+              run.retry = {
+                attempt: progress.attempt,
+                max_attempts: progress.maxAttempts,
+                delay_ms: progress.delayMs,
+                reason: progress.reason,
+              };
+              setPhase('retry', `网关波动，第 ${progress.attempt}/${progress.maxAttempts} 次重试`);
+              emit(run, 'retry', run.retry);
             },
           },
         );
 
-        fullText = out.text;
-        if (fullText) {
-          // 逐段回放已生成文本，保持前端打字机体验。
-          await stream.writeSSE({ event: 'text_delta', data: JSON.stringify({ delta: fullText }) });
+        totalTokens = out.usage.totalTokens;
+        // 本轮结束：结算最后一步的耗时（含模型推理与工具）。
+        finalizeStep(currentStep);
+        // 空回答不伪造正文：有工具时过程行本身已可核对；完全无输出则显式报错。
+        if (!run.content.trim() && out.toolCalls.length === 0) {
+          throw new Error('模型返回了空回答，请重试或检查模型网关。');
         }
-
-        const assistant: AgentMessage = {
-          id: newMessageId(),
-          session_id: active.id,
-          role: 'assistant',
-          content: fullText,
-          created_at: new Date().toISOString(),
-          citations,
-          tools,
-          usage: {
-            tool_calls: tools.length,
-            recall_hits: citations.length,
-            memory_writes: 0,
-            latency_ms: Date.now() - started,
-            total_tokens: totalTokens,
-          },
-          surface_ids: [],
-          context_note: contextNote,
-        };
-        const updated = agentStore.append(assistant);
+        const assistant = persist('done');
         agentStore.appendEvent({
           ts: new Date().toISOString(),
           session_id: active.id,
           kind: 'message',
           name: 'assistant.reply',
           status: 'ok',
-          latency_ms: assistant.usage?.latency_ms,
+          latency_ms: assistant?.usage?.latency_ms,
           detail: {
             runtime: 'ai-sdk',
-            tools: tools.length,
+            tools: traceOrder.length,
             citations: citations.length,
             ui_template: out.uiTemplate,
             stop: out.stop,
           },
         });
-        await stream.writeSSE({
-          event: 'done',
-          data: JSON.stringify({ message: assistant, session: updated }),
-        });
+        agentStore.setRunStatus(active.id, 'done', { unread: true });
+        run.phase = 'done';
+        run.statusText = '已完成';
+        run.retry = null;
+        emit(run, 'done', { message: assistant, session: agentStore.get(active.id) });
       } catch (err) {
+        const aborted = run.controller.signal.aborted;
         const message = err instanceof Error ? err.message : String(err);
+        const stopReason = aborted ? 'stopped' : 'failed';
+        // 停止/失败保留已产出内容，标注终止原因，便于重试或继续。
+        persist(stopReason);
         agentStore.appendEvent({
           ts: new Date().toISOString(),
           session_id: active.id,
@@ -1386,10 +1795,69 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
           name: 'assistant.reply',
           status: 'error',
           latency_ms: Date.now() - started,
-          detail: { message },
+          detail: { message: aborted ? 'stopped' : message },
         });
-        await stream.writeSSE({ event: 'error', data: JSON.stringify({ message }) });
+        agentStore.setRunStatus(active.id, stopReason, { unread: true });
+        run.phase = stopReason;
+        run.statusText = aborted ? '已停止' : '生成失败';
+        run.retry = null;
+        if (aborted) {
+          emit(run, 'stopped', { message: '已停止', session: agentStore.get(active.id) });
+        } else {
+          run.error = message;
+          emit(run, 'error', { message, session: agentStore.get(active.id) });
+        }
+      } finally {
+        runs.delete(runId);
+        if (sessionRun.get(active.id) === runId) sessionRun.delete(active.id);
+        run.resolveDone();
       }
+    };
+
+    let started = false;
+    return streamSSE(c, async (stream) => {
+      let closed = false;
+      let queue: Promise<void> = Promise.resolve();
+      // 所有 SSE 写入串行化：文本增量、工具状态与重试事件不会互相穿插。
+      const listener = (event: string, data: unknown) => {
+        if (closed) return;
+        queue = queue
+          .catch(() => undefined)
+          .then(() =>
+            stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {
+              // 客户端已断开：只停止转发，run 本身继续。
+              closed = true;
+            }),
+          );
+      };
+      run.listeners.add(listener);
+      await stream
+        .writeSSE({
+          event: 'session',
+          data: JSON.stringify({
+            session: agentStore.get(active.id),
+            run_id: runId,
+            assistant_id: assistantId,
+            user_message: userMessage,
+          }),
+        })
+        .catch(() => {
+          closed = true;
+        });
+
+      const disconnected = new Promise<void>((resolve) => {
+        if (c.req.raw.signal.aborted) resolve();
+        else c.req.raw.signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+      if (!started) {
+        started = true;
+        void execute();
+      }
+      // 连接断开只让本次订阅结束，不等待也不中止 run。
+      await Promise.race([run.done, disconnected]);
+      closed = true;
+      run.listeners.delete(listener);
+      await queue.catch(() => undefined);
     });
   });
 

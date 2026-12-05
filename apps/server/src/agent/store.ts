@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentMessage, AgentSession } from '@cbr-maw/contracts';
-import { AgentSessionSchema } from '@cbr-maw/contracts';
+import { AgentMessageSchema, AgentSessionSchema } from '@cbr-maw/contracts';
 
 /**
  * Agent 会话存储。
@@ -174,17 +174,123 @@ export class AgentStore {
     return true;
   }
 
-  messages(id: string): AgentMessage[] {
+  private readMessages(id: string): AgentMessage[] {
     if (!this.validId(id)) return [];
     try {
-      return fs
-        .readFileSync(this.messageFile(id), 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as AgentMessage);
+      const out: AgentMessage[] = [];
+      const lines = fs.readFileSync(this.messageFile(id), 'utf8').split('\n');
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        // 用契约解析补默认值：parts 等新增字段对历史消息自动回填，避免前端读到 undefined。
+        const parsed = AgentMessageSchema.safeParse(JSON.parse(line));
+        if (parsed.success) out.push(parsed.data);
+      }
+      return out;
     } catch {
       return [];
     }
+  }
+
+  /**
+   * 旧会话（branch 模型上线前）没有 leaf_message_id，也没有显式 parent_id。
+   * 这类文件按写入顺序补一条线性父链；新会话首条消息即写 leaf，不会触发回填。
+   */
+  private normalize(id: string): { all: AgentMessage[]; legacy: boolean } {
+    const all = this.readMessages(id);
+    const session = this.get(id);
+    const legacy = !session?.leaf_message_id && all.length > 1;
+    if (!legacy) return { all, legacy };
+    return {
+      legacy,
+      all: all.map((message, index) =>
+        index === 0 ? { ...message, parent_id: null } : { ...message, parent_id: all[index - 1]?.id ?? null },
+      ),
+    };
+  }
+
+  /** 全量消息（含所有分支），供版本分组与 token 统计。 */
+  messages(id: string): AgentMessage[] {
+    return this.normalize(id).all;
+  }
+
+  /** 当前活动分支：从 leaf 沿 parent_id 回溯到根，再按顺序返回。 */
+  activeMessages(id: string): AgentMessage[] {
+    const { all } = this.normalize(id);
+    if (all.length === 0) return [];
+    const session = this.get(id);
+    const byId = new Map(all.map((m) => [m.id, m]));
+    const leaf =
+      session?.leaf_message_id && byId.has(session.leaf_message_id)
+        ? session.leaf_message_id
+        : all[all.length - 1]?.id;
+    const path: AgentMessage[] = [];
+    const seen = new Set<string>();
+    let cursor = leaf ? byId.get(leaf) : undefined;
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      path.push(cursor);
+      cursor = cursor.parent_id ? byId.get(cursor.parent_id) : undefined;
+    }
+    return path.reverse();
+  }
+
+  /** 同一 parent + 同一角色视为同一位置的不同版本，按创建顺序给出。 */
+  versions(id: string): Record<string, string[]> {
+    const { all } = this.normalize(id);
+    const groups = new Map<string, AgentMessage[]>();
+    for (const message of all) {
+      const key = `${message.parent_id ?? 'root'}:${message.role}`;
+      const bucket = groups.get(key);
+      if (bucket) bucket.push(message);
+      else groups.set(key, [message]);
+    }
+    const map: Record<string, string[]> = {};
+    for (const bucket of groups.values()) {
+      if (bucket.length < 2) continue;
+      const ids = [...bucket].sort((a, b) => a.created_at.localeCompare(b.created_at)).map((m) => m.id);
+      for (const msg of bucket) map[msg.id] = ids;
+    }
+    return map;
+  }
+
+  /** 切换活动分支到指定消息（版本切换、编辑历史后回到某条）。 */
+  setLeaf(id: string, leafMessageId: string): AgentSession | null {
+    const list = this.readIndex();
+    const idx = list.findIndex((s) => s.id === id);
+    if (idx < 0) return null;
+    const copy = [...list];
+    copy[idx] = { ...copy[idx], leaf_message_id: leafMessageId, updated_at: nowIso() };
+    this.writeIndex(copy);
+    return copy[idx];
+  }
+
+  setRunStatus(
+    id: string,
+    status: AgentSession['last_run_status'],
+    opts: { unread?: boolean } = {},
+  ): AgentSession | null {
+    const list = this.readIndex();
+    const idx = list.findIndex((s) => s.id === id);
+    if (idx < 0) return null;
+    const copy = [...list];
+    copy[idx] = {
+      ...copy[idx],
+      last_run_status: status,
+      last_run_at: nowIso(),
+      ...(opts.unread !== undefined ? { unread: opts.unread } : {}),
+    };
+    this.writeIndex(copy);
+    return copy[idx];
+  }
+
+  markSeen(id: string): AgentSession | null {
+    const list = this.readIndex();
+    const idx = list.findIndex((s) => s.id === id);
+    if (idx < 0 || !list[idx].unread) return list[idx] ?? null;
+    const copy = [...list];
+    copy[idx] = { ...copy[idx], unread: false };
+    this.writeIndex(copy);
+    return copy[idx];
   }
 
   append(message: AgentMessage): AgentSession | null {
@@ -198,6 +304,10 @@ export class AgentStore {
       message_count: list[idx].message_count + 1,
       updated_at: message.created_at,
       last_message: message.content.replace(/\s+/g, ' ').slice(0, 80),
+      // 新消息成为活动分支末端；该会话的下一次提问从这里继续。
+      leaf_message_id: message.id,
+      // 助手消息落盘即视为「未读」，除非用户当前就在该会话（由 GET 详情清除）。
+      unread: message.role === 'assistant' ? true : list[idx].unread,
       // 首条用户消息自动成为会话标题，避免一堆「新会话」。
       title:
         list[idx].message_count === 0 && message.role === 'user'
