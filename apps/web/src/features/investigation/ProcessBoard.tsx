@@ -89,22 +89,6 @@ const EventChip: React.FC<{ event: RunEvent }> = ({ event }) => {
   );
 };
 
-const StageStatusIcon: React.FC<{ active: boolean; completed: boolean; hasActivity: boolean }> = ({
-  active,
-  completed,
-  hasActivity,
-}) => {
-  if (active) {
-    return (
-      <Loader2 className="size-3 animate-spin text-[var(--info-ink)]" strokeWidth={1.8} aria-label="进行中" />
-    );
-  }
-  if (completed) {
-    return <CheckCircle2 className="size-3 text-[var(--ok-ink)]" strokeWidth={1.8} aria-label="已完成" />;
-  }
-  return <StatusDot tone={hasActivity ? 'info' : 'neutral'} />;
-};
-
 const StageHead: React.FC<{ stage: string; count: number; active: boolean; completed: boolean }> = ({
   stage,
   count,
@@ -115,12 +99,21 @@ const StageHead: React.FC<{ stage: string; count: number; active: boolean; compl
   return (
     <div className="border-l border-[var(--border-subtle)] px-2 py-1.5 first:border-l-0">
       <div className="flex items-center justify-between gap-1">
-        <span className="truncate text-meta font-medium text-[var(--text-primary)]">
-          {meta?.title ?? stage}
-        </span>
-        <StageStatusIcon active={active} completed={completed} hasActivity={count > 0} />
+        <span className="font-mono-code text-meta font-medium text-[var(--text-primary)]">{stage}</span>
+        {active ? (
+          <Loader2
+            className="size-3 animate-spin text-[var(--info-ink)]"
+            strokeWidth={1.8}
+            aria-label="进行中"
+          />
+        ) : completed ? (
+          <CheckCircle2 className="size-3 text-[var(--ok-ink)]" strokeWidth={1.8} aria-label="已完成" />
+        ) : (
+          <StatusDot tone={count > 0 ? 'info' : 'neutral'} />
+        )}
       </div>
-      <div className="mt-0.5 truncate text-meta text-[var(--text-tertiary)]">{meta?.sub ?? ''}</div>
+      <div className="mt-0.5 truncate text-meta text-[var(--text-secondary)]">{meta?.title ?? stage}</div>
+      <div className="truncate text-meta text-[var(--text-tertiary)]">{meta?.sub ?? ''}</div>
     </div>
   );
 };
@@ -145,21 +138,22 @@ export const ProcessBoard: React.FC<{
 
   const fallbackShared = (stage: (typeof STAGES)[number]): string[] => {
     if (!card) return [];
-    if (stage === 'R1') return [`汇总 ${card.evidence.length} 条证据`];
-    if (stage === 'R2') return [`核验 ${card.semantic_checks.length} 条主张`];
-    if (stage === 'R3') return [`识别 ${card.conflicts.length} 项分歧`];
-    if (stage === 'R4') {
-      return [`已处置 ${card.conflicts.filter((c) => c.resolved).length}/${card.conflicts.length} 项`];
-    }
-    return [`核验${card.verification.passed ? '通过' : '未通过'}`];
+    if (stage === 'R1') return [`汇总 ${card.evidence.length} 条证据（档案摘要）`];
+    if (stage === 'R2') return [`${card.semantic_checks.length} 条主张完成双轨核验（档案摘要）`];
+    if (stage === 'R3') return [`识别 ${card.conflicts.length} 项跨主体分歧（档案摘要）`];
+    if (stage === 'R4')
+      return [
+        `已处置 ${card.conflicts.filter((c) => c.resolved).length} / ${card.conflicts.length} 项（档案摘要）`,
+      ];
+    return [`核验${card.verification.passed ? '通过' : '未通过'}（档案摘要）`];
   };
 
   return (
-    <div className="surface-card flex h-full min-h-[320px] flex-col overflow-hidden">
+    <div className="surface-card flex h-full min-h-[360px] flex-col overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex items-center gap-2">
-          <GitBranch className="size-3.5 text-[var(--text-tertiary)]" strokeWidth={1.6} aria-hidden="true" />
-          <h2 className="text-dense font-medium text-[var(--text-primary)]">协同过程板</h2>
+          <GitBranch className="size-3.5 text-[var(--text-tertiary)]" strokeWidth={1.6} />
+          <span className="text-dense font-medium text-[var(--text-primary)]">R0–R5 过程板</span>
           {hasLiveEvents ? (
             <Badge tone="neutral" pill={false}>
               {events.length} 条事件
@@ -204,31 +198,34 @@ export const ProcessBoard: React.FC<{
         <div className="flex flex-1 items-center justify-center">
           <EmptyState
             icon={<Users className="size-6" strokeWidth={1.5} />}
-            title="暂无过程事件"
-            description="发起研判后展示并行取证与协同核验过程。"
+            title="还没有过程事件"
+            description="点击上方「开始协同研判」。三主体会按 R0–R5 并行取证、交叉核验、处置分歧，过程实时显示在这里。"
           />
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-auto overscroll-contain [scrollbar-gutter:stable]">
-          <div className="grid min-w-[820px] grid-cols-[52px_minmax(180px,0.95fr)_minmax(0,2.7fr)] grid-rows-[auto_repeat(3,minmax(96px,1fr))]">
+        <div className="min-h-0 flex-1 overflow-auto">
+          <div className="grid min-w-[860px] grid-cols-[52px_minmax(180px,0.95fr)_minmax(0,2.7fr)] grid-rows-[auto_repeat(3,minmax(96px,1fr))]">
             <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-1.5 text-meta text-[var(--text-tertiary)]">
               阶段
             </div>
             <div className="border-b border-l border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-1.5">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-meta font-medium text-[var(--text-primary)]">并行取证</span>
-                <StageStatusIcon
-                  active={Boolean(isRunning && activeStage === 'R0')}
-                  completed={completedStages.has('R0')}
-                  hasActivity={events.some((e) => e.stage === 'R0')}
-                />
+                <span className="font-mono-code text-meta font-medium text-[var(--text-primary)]">R0</span>
+                {isRunning && activeStage === 'R0' ? (
+                  <Loader2 className="size-3 animate-spin text-[var(--info-ink)]" strokeWidth={1.8} />
+                ) : completedStages.has('R0') ? (
+                  <CheckCircle2 className="size-3 text-[var(--ok-ink)]" strokeWidth={1.8} />
+                ) : (
+                  <StatusDot tone={events.some((e) => e.stage === 'R0') ? 'info' : 'neutral'} />
+                )}
               </div>
-              <div className="mt-0.5 text-meta text-[var(--text-tertiary)]">三主体独立分析</div>
+              <div className="mt-0.5 text-meta text-[var(--text-secondary)]">独立分析</div>
+              <div className="text-meta text-[var(--text-tertiary)]">三主体并行</div>
             </div>
             <div className="border-b border-l border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-meta font-medium text-[var(--text-primary)]">协同决策带</span>
-                <span className="text-meta text-[var(--text-tertiary)]">汇总 → 终审</span>
+                <span className="text-meta text-[var(--text-tertiary)]">R1 → R5</span>
               </div>
             </div>
 
@@ -245,7 +242,7 @@ export const ProcessBoard: React.FC<{
                     {lane.label}
                   </span>
                 </div>
-                <div className="min-h-0 overflow-y-auto overscroll-y-contain border-b border-l border-[var(--border-subtle)] p-1.5 [contain:layout_style_paint]">
+                <div className="min-h-0 overflow-y-auto border-b border-l border-[var(--border-subtle)] p-1.5">
                   {hasLiveEvents ? (
                     <div className="space-y-1">
                       {laneEvents(lane.id).map((ev, i) => (
@@ -253,7 +250,7 @@ export const ProcessBoard: React.FC<{
                       ))}
                       {laneEvents(lane.id).length === 0 ? (
                         <span className="text-meta text-[var(--text-tertiary)]">
-                          {isRunning ? '等待输出…' : '暂无事件'}
+                          {isRunning ? '等待该主体…' : '无 R0 事件'}
                         </span>
                       ) : null}
                     </div>
@@ -261,7 +258,9 @@ export const ProcessBoard: React.FC<{
                     (() => {
                       const rc = roleCards.find((r) => r.role === lane.id);
                       if (!rc) {
-                        return <span className="text-meta text-[var(--text-tertiary)]">无该主体记录</span>;
+                        return (
+                          <span className="text-meta text-[var(--text-tertiary)]">档案未包含该主体</span>
+                        );
                       }
                       return (
                         <div className="space-y-1">
@@ -277,7 +276,7 @@ export const ProcessBoard: React.FC<{
                             {rc.action_rationale}
                           </p>
                           <div className="text-meta text-[var(--text-tertiary)]">
-                            {rc.claims.length} 条主张 · 证据达标
+                            {rc.claims.length} 条主张 · 证据门槛完成
                           </div>
                         </div>
                       );
@@ -301,7 +300,7 @@ export const ProcessBoard: React.FC<{
                               active={activeStage === stage}
                               completed={completedStages.has(stage)}
                             />
-                            <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-1.5 pb-1.5 [contain:layout_style_paint]">
+                            <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
                               {hasLiveEvents ? (
                                 <div className="space-y-1">
                                   {stageEvents.map((ev, i) => (
@@ -342,7 +341,7 @@ export const ProcessBoard: React.FC<{
             <Users className="size-3" strokeWidth={1.6} />
             跨泳道交互 · {card.conflicts.filter((c) => c.resolved).length}/{card.conflicts.length} 已处置
           </div>
-          <div className="flex gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5">
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
             {card.conflicts.slice(0, 4).map((c) => (
               <div
                 key={c.conflict_id}

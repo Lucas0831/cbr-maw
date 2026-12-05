@@ -2,7 +2,7 @@ import { A2uiSurfaceRenderer, useA2uiStore } from '@cbr-maw/a2ui-react';
 import { Alert, Button, Field, IconButton, riskMeta, Select, Tooltip } from '@cbr-maw/design-system';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { ChevronDown, FileUp, Play, Send, ShieldAlert, X } from 'lucide-react';
+import { FileUp, Play, Send, ShieldAlert, X } from 'lucide-react';
 import React, { useRef, useState } from 'react';
 import {
   addAnnotation,
@@ -28,7 +28,7 @@ import { EvidenceDrawer } from './EvidenceDrawer';
 import { ProcessBoard } from './ProcessBoard';
 
 const MODE_OPTIONS = [
-  { value: 'collaborative', label: '三主体协同' },
+  { value: 'collaborative', label: '三主体协同 (R0–R5)' },
   { value: 'independent', label: '三主体独立对照' },
   { value: 'single', label: '单智能体基准' },
 ] as const;
@@ -69,7 +69,6 @@ export const InvestigationView: React.FC = () => {
   const search = useSearch({ strict: false }) as Partial<Search>;
 
   const [input, setInput] = useState('');
-  const [chatExpanded, setChatExpanded] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [annBusy, setAnnBusy] = useState(false);
@@ -172,7 +171,7 @@ export const InvestigationView: React.FC = () => {
     runAbort.current?.abort();
     runAbort.current = null;
     setIsRunning(false);
-    setRunError('已取消研判，已生成事件已保留');
+    setRunError('已取消本次研判（已产生的事件与证据保留）。');
   };
 
   const handleAddAnnotation = async (text: string): Promise<boolean> => {
@@ -218,7 +217,6 @@ export const InvestigationView: React.FC = () => {
   const handleSendChat = async (questionText?: string) => {
     const q = (questionText ?? input).trim();
     if (!q) return;
-    setChatExpanded(true);
     if (!questionText) setInput('');
     addChatTurn({ id: `u_${Date.now()}`, role: 'user', content: q });
     addChatTurn({ id: `a_${Date.now()}`, role: 'assistant', content: '' });
@@ -259,20 +257,19 @@ export const InvestigationView: React.FC = () => {
     setDragging(false);
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
-    setChatExpanded(true);
-    addChatTurn({ id: `u_file_${Date.now()}`, role: 'user', content: `上传《${file.name}》` });
+    addChatTurn({ id: `u_file_${Date.now()}`, role: 'user', content: `上传资料：《${file.name}》` });
     const res = await uploadDroppedFile(file);
     addChatTurn({
       id: `a_file_${Date.now()}`,
       role: 'assistant',
-      content: res.summary ?? '文件已处理',
+      content: res.summary ?? '文件已处理。',
     });
   };
 
   return (
     <section
       aria-label="研判工作台"
-      className="@container/investigation relative flex h-full w-full flex-col overflow-hidden"
+      className="relative flex h-full w-full flex-col overflow-hidden"
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -283,18 +280,18 @@ export const InvestigationView: React.FC = () => {
       {dragging && (
         <div className="pointer-events-none absolute inset-0 z-[var(--z-overlay)] flex items-center justify-center border-2 border-dashed border-[var(--info-solid)] bg-[var(--surface-sunken)]/90">
           <div className="flex flex-col items-center gap-2 text-center">
-            <FileUp className="size-7 text-[var(--info-ink)]" strokeWidth={1.5} aria-hidden="true" />
-            <span className="text-dense font-medium text-[var(--info-ink)]">松开上传并入库</span>
+            <FileUp className="size-7 text-[var(--info-ink)]" strokeWidth={1.5} />
+            <span className="text-dense font-medium text-[var(--info-ink)]">
+              松开即可交由 Agent 清洗并入库
+            </span>
             <span className="text-meta text-[var(--text-tertiary)]">CSV / Excel / PDF / 文本</span>
           </div>
         </div>
       )}
 
-      {/* 上下文条：标题、时点、模式、唯一主动作 */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-3 py-2">
+      {/* 上下文条：档案、时点、模式、唯一主动作 */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-3 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 className="text-dense font-semibold text-[var(--text-primary)]">协同研判</h1>
-          <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
           <span className="text-meta text-[var(--text-tertiary)]">时点</span>
           <span className="text-dense tabular-nums text-[var(--text-secondary)]">
             {new Date(asOf).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}
@@ -308,12 +305,9 @@ export const InvestigationView: React.FC = () => {
             回到当前
           </Button>
 
-          <span
-            className="mx-0.5 hidden h-4 w-px bg-[var(--border-subtle)] @2xl/investigation:inline-block"
-            aria-hidden="true"
-          />
+          <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" aria-hidden />
 
-          <span className="text-meta text-[var(--text-tertiary)]">模式</span>
+          <span className="text-meta text-[var(--text-tertiary)]">协作模式</span>
           <Select
             value={analysisMode}
             onValueChange={(v) => setAnalysisMode(v as typeof analysisMode)}
@@ -337,10 +331,10 @@ export const InvestigationView: React.FC = () => {
             loading={isRunning}
           >
             {!isRunning && <Play className="size-3" strokeWidth={1.8} />}
-            {isRunning ? '推演中' : '发起研判'}
+            {isRunning ? '协同推演中' : '开始协同研判'}
           </Button>
         </div>
-      </header>
+      </div>
 
       {runError ? (
         <Alert
@@ -356,95 +350,76 @@ export const InvestigationView: React.FC = () => {
         />
       ) : null}
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto overscroll-y-contain [scrollbar-gutter:stable] @5xl/investigation:grid-cols-[minmax(0,1fr)_440px] @5xl/investigation:overflow-hidden">
-        <div className="flex min-h-0 flex-col @5xl/investigation:h-full">
-          <div className="min-h-[360px] shrink-0 p-3 @5xl/investigation:min-h-0 @5xl/investigation:flex-1 @5xl/investigation:overflow-hidden">
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto xl:grid-cols-[minmax(0,1fr)_440px] xl:overflow-hidden">
+        <div className="flex min-h-0 flex-col xl:h-full">
+          <div className="h-[420px] shrink-0 p-3 xl:h-auto xl:min-h-0 xl:flex-1 xl:overflow-hidden">
             <ProcessBoard events={runEvents} card={currentCard} isRunning={isRunning} />
           </div>
 
-          {/* 底部对话：按需展开，空闲时保持紧凑给过程板留足空间 */}
-          <section
-            className={`flex shrink-0 flex-col border-t border-[var(--border-subtle)] bg-[var(--surface-base)] ${
-              chatExpanded ? 'h-[260px]' : ''
-            }`}
-          >
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-1.5">
+          {/* 底部对话：追问与 A2UI 卡片 */}
+          <div className="flex h-[250px] shrink-0 flex-col border-t border-[var(--border-subtle)] bg-[var(--surface-base)]">
+            <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5">
               <div className="flex items-center gap-2">
-                <h2 className="text-meta font-medium text-[var(--text-secondary)]">追问对话</h2>
+                <span className="text-meta font-medium text-[var(--text-secondary)]">对话</span>
                 <span className="text-meta text-[var(--text-tertiary)]">
-                  {chatTurns.length > 0 ? `${Math.ceil(chatTurns.length / 2)} 轮` : '追问结论与证据'}
+                  追问结论与证据，回答会渲染成可交互卡片
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
-                {chatTurns.length === 0 ? (
-                  <div className="flex flex-wrap justify-end gap-1">
-                    {['解释主要分歧', '哪些证据最关键', '给出下一步行动'].map((p) => (
-                      <Button
-                        key={p}
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => void handleSendChat(p)}
-                        className="h-6 rounded-full px-2 text-meta"
-                      >
-                        {p}
-                      </Button>
-                    ))}
-                  </div>
-                ) : (
-                  <IconButton
-                    label={chatExpanded ? '收起对话记录' : '展开对话记录'}
-                    aria-expanded={chatExpanded}
-                    onClick={() => setChatExpanded((v) => !v)}
-                  >
-                    <ChevronDown
-                      className={`size-3.5 transition-transform duration-[var(--dur-fast)] ${
-                        chatExpanded ? '' : 'rotate-180'
-                      }`}
-                      strokeWidth={1.7}
-                    />
-                  </IconButton>
-                )}
-              </div>
+              {chatTurns.length === 0 ? (
+                <div className="flex max-w-[55%] flex-wrap justify-end gap-1">
+                  {['解释主要分歧', '哪些证据最关键', '给出下一步行动'].map((p) => (
+                    <Button
+                      key={p}
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void handleSendChat(p)}
+                      className="h-6 rounded-full px-2 text-meta"
+                    >
+                      {p}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
-            {chatExpanded ? (
-              <div className="scrollbar-on-hover min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pb-2">
-                {chatTurns.length === 0 ? (
-                  <p className="text-dense text-[var(--text-tertiary)]">暂无对话记录</p>
-                ) : (
-                  <div className="space-y-2">
-                    {chatTurns.map((t) => (
-                      <div
-                        key={t.id}
-                        className={
-                          t.role === 'user'
-                            ? 'ml-10 rounded-lg border border-[var(--border-default)] bg-[var(--surface-elevated)] px-2.5 py-2 text-dense leading-relaxed text-[var(--text-primary)]'
-                            : 'mr-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2 text-dense leading-relaxed text-[var(--text-secondary)]'
-                        }
-                      >
-                        <div className="whitespace-pre-wrap text-pretty">{t.content || '…'}</div>
-                        {t.surfaceId ? (
-                          <A2uiSurfaceRenderer
-                            surfaceId={t.surfaceId}
-                            resolveEvidence={makeEvidenceResolver(currentCard)}
-                            onAction={async (actionId, idempotencyKey) => {
-                              const res = await submitA2uiAction(actionId, idempotencyKey);
-                              addChatTurn({
-                                id: `a_act_${Date.now()}`,
-                                role: 'assistant',
-                                content: res?.deduplicated
-                                  ? `已执行 ${actionId}（幂等跳过）`
-                                  : `已执行 ${actionId}`,
-                              });
-                            }}
-                          />
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : null}
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
+              {chatTurns.length === 0 ? (
+                <p className="text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]">
+                  运行研判后，追问与可交互卡片会出现在这里。数字与结论都可以点开证据编号核对来源。
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {chatTurns.map((t) => (
+                    <div
+                      key={t.id}
+                      className={
+                        t.role === 'user'
+                          ? 'ml-10 rounded-lg border border-[var(--border-default)] bg-[var(--surface-elevated)] px-2.5 py-2 text-dense leading-relaxed text-[var(--text-primary)]'
+                          : 'mr-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2 text-dense leading-relaxed text-[var(--text-secondary)]'
+                      }
+                    >
+                      <div className="whitespace-pre-wrap text-pretty">{t.content || '…'}</div>
+                      {t.surfaceId ? (
+                        <A2uiSurfaceRenderer
+                          surfaceId={t.surfaceId}
+                          resolveEvidence={makeEvidenceResolver(currentCard)}
+                          onAction={async (actionId, idempotencyKey) => {
+                            const res = await submitA2uiAction(actionId, idempotencyKey);
+                            addChatTurn({
+                              id: `a_act_${Date.now()}`,
+                              role: 'assistant',
+                              content: res?.deduplicated
+                                ? `动作 ${actionId} 此前已执行（幂等键命中，未重复执行）。`
+                                : `动作 ${actionId} 已执行。`,
+                            });
+                          }}
+                        />
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             <div className="shrink-0 border-t border-[var(--border-subtle)] p-2">
               <div className="flex items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-inset)] py-1 pl-3 pr-1.5 transition-colors duration-[var(--dur-fast)] focus-within:border-[var(--border-strong)] focus-within:ring-1 focus-within:ring-[var(--focus-ring)]">
@@ -458,7 +433,7 @@ export const InvestigationView: React.FC = () => {
                     }
                   }}
                   aria-label="追问研判结论"
-                  placeholder="追问或拖入文件（CSV / Excel / PDF）…"
+                  placeholder="追问结论与证据，或把 Excel / CSV / PDF 拖进窗口…"
                   className="w-full border-0 bg-transparent px-0 py-1.5 focus-visible:outline-none"
                 />
                 <Tooltip content="发送（Enter）" side="top">
@@ -473,7 +448,7 @@ export const InvestigationView: React.FC = () => {
                 </Tooltip>
               </div>
             </div>
-          </section>
+          </div>
         </div>
 
         <DecisionDossier

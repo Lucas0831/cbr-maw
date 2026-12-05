@@ -172,7 +172,7 @@ export const EvidenceDrawer: React.FC<{
               ) : null}
             </dl>
             <p className="mt-2 text-meta leading-relaxed text-[var(--text-tertiary)]">
-              原始参数与切片已随案卷归档。
+              原始参数与切片已随案卷归档，可用「导出案卷」做离线复核。
             </p>
           </section>
         </div>

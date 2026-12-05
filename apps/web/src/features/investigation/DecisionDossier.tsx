@@ -10,7 +10,6 @@ import {
   RiskBadge,
   riskMeta,
   Spinner,
-  StatusDot,
   Tooltip,
 } from '@cbr-maw/design-system';
 import {
@@ -73,14 +72,6 @@ const VERDICT_META: Record<string, { label: string; tone: 'ok' | 'danger' | 'war
   uncertain: { label: '存疑', tone: 'warn' },
 };
 
-const HITL_STATUS_META: Record<string, { label: string; tone: 'warn' | 'danger' | 'ok' | 'neutral' }> = {
-  pending: { label: '待裁决', tone: 'warn' },
-  approved: { label: '已批准', tone: 'ok' },
-  overridden: { label: '已覆盖', tone: 'ok' },
-  rejected: { label: '已驳回', tone: 'danger' },
-  none: { label: '无需裁决', tone: 'neutral' },
-};
-
 function shortId(id: string): string {
   return id.length > 14 ? `${id.slice(0, 12)}…` : id;
 }
@@ -133,7 +124,7 @@ const EvidenceChip: React.FC<{
           </div>
         </dl>
         <Button variant="secondary" size="sm" className="mt-2 w-full" onClick={() => onInspect(item)}>
-          查看溯源
+          打开来源与凭据
         </Button>
       </HoverCardContent>
     </HoverCard>
@@ -146,26 +137,38 @@ const Disclosure: React.FC<{
   defaultOpen?: boolean;
   id?: string;
   children: React.ReactNode;
-}> = ({ title, meta, defaultOpen = false, id, children }) => (
-  <details
-    id={id}
-    open={defaultOpen || undefined}
-    className="group scroll-mt-2 border-b border-[var(--border-subtle)] pb-2.5 last:border-b-0"
-  >
-    <summary className="flex w-full cursor-default list-none items-center justify-between gap-2 rounded-md px-1 py-1.5 text-left transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--surface-inset)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] [&::-webkit-details-marker]:hidden">
-      <span className="flex items-center gap-1.5 text-dense font-medium text-[var(--text-primary)]">
-        <ChevronDown
-          className="size-3.5 shrink-0 text-[var(--text-tertiary)] transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)] -rotate-90 group-open:rotate-0"
-          strokeWidth={1.8}
-          aria-hidden="true"
-        />
-        {title}
-      </span>
-      {meta ? <span className="shrink-0 text-meta text-[var(--text-tertiary)]">{meta}</span> : null}
-    </summary>
-    <div className="pt-2">{children}</div>
-  </details>
-);
+}> = ({ title, meta, defaultOpen = false, id, children }) => {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div id={id} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)]">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--surface-inset)]"
+      >
+        <span className="flex items-center gap-1.5 text-dense font-medium text-[var(--text-primary)]">
+          <ChevronDown
+            className={`size-3.5 shrink-0 text-[var(--text-tertiary)] transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)] ${
+              open ? 'rotate-180' : ''
+            }`}
+            strokeWidth={1.8}
+          />
+          {title}
+        </span>
+        {meta ? <span className="shrink-0 text-meta text-[var(--text-tertiary)]">{meta}</span> : null}
+      </button>
+      <div
+        className="grid transition-[grid-template-rows] duration-[var(--dur-base)] ease-[var(--ease-out)]"
+        style={{ gridTemplateRows: open ? '1fr' : '0fr' }}
+      >
+        <div className="overflow-hidden">
+          <div className="border-t border-[var(--border-subtle)] px-2.5 py-2">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const SectionTitle: React.FC<{ title: string; meta?: React.ReactNode; id?: string }> = ({
   title,
@@ -213,16 +216,14 @@ export const DecisionDossier: React.FC<{
 
   if (!card) {
     return (
-      <aside className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-y-contain border-t border-[var(--border-subtle)] bg-[var(--surface-base)] p-3 @5xl/investigation:border-t-0 @5xl/investigation:border-l">
-        <h2 className="sr-only">决策档案</h2>
+      <aside className="flex h-full min-h-0 flex-col overflow-y-auto border-l border-[var(--border-subtle)] bg-[var(--surface-base)] p-3">
         <EmptyState
-          className="flex-1"
           icon={<ShieldAlert className="size-6" strokeWidth={1.5} />}
-          title="暂无决策档案"
-          description="发起研判后生成决策卡与核验清单。"
+          title="尚无决策档案"
+          description="运行协同研判后，这里会呈现风险定级、三主体行动、冲突仲裁、置信度分解与核验清单。"
           action={
-            <Button variant="secondary" size="sm" onClick={onRerun}>
-              发起研判
+            <Button variant="primary" size="sm" onClick={onRerun}>
+              开始协同研判
             </Button>
           }
         />
@@ -281,7 +282,7 @@ export const DecisionDossier: React.FC<{
       key: 'citation',
       ok: card.verification.citation_ok,
       label: '证据引用完整',
-      detail: card.verification.citation_ok ? '数值主张均已引用证据' : '部分数值主张缺少证据',
+      detail: card.verification.citation_ok ? '所有数值主张已绑定证据' : '存在未绑定证据的数值主张',
     },
     {
       key: 'pit',
@@ -289,14 +290,16 @@ export const DecisionDossier: React.FC<{
       label: '无未来数据泄漏',
       detail:
         card.verification.pit_leakage_count === 0
-          ? '无晚于分析时点的观测'
-          : `${card.verification.pit_leakage_count} 条观测越界`,
+          ? '全部观测均早于或等于分析时点'
+          : `${card.verification.pit_leakage_count} 条观测晚于时点`,
     },
     {
       key: 'numeric',
       ok: card.verification.numeric_consistency_ok,
       label: '数值口径一致',
-      detail: card.verification.numeric_consistency_ok ? '重算与结论一致' : '重算与结论存在偏差',
+      detail: card.verification.numeric_consistency_ok
+        ? '工具重算与结论数值一致'
+        : '结论数值与工具重算不一致',
     },
     {
       key: 'permission',
@@ -304,8 +307,8 @@ export const DecisionDossier: React.FC<{
       label: '无越权访问',
       detail:
         card.verification.permission_violations === 0
-          ? '均在授权域内取证'
-          : `拦截 ${card.verification.permission_violations} 次越权`,
+          ? '三主体均在授权数据域内取证'
+          : `${card.verification.permission_violations} 次越权尝试被拦截`,
     },
     {
       key: 'conflicts',
@@ -313,58 +316,68 @@ export const DecisionDossier: React.FC<{
       label: '无未决冲突',
       detail:
         card.verification.unresolved_conflicts === 0
-          ? '分歧均已处置'
-          : `${card.verification.unresolved_conflicts} 项待裁决`,
+          ? '跨主体分歧均已处置或保留偏好'
+          : `${card.verification.unresolved_conflicts} 项冲突仍需裁决`,
     },
     {
       key: 'budget',
       ok: !card.verification.budget_truncated,
       label: '预算未截断',
-      detail: card.verification.budget_truncated ? '已触发预算截断' : '未触发上下文或调用上限',
+      detail: card.verification.budget_truncated
+        ? '本次运行触发预算截断，结论可能不完整'
+        : '上下文与工具调用均在预算内',
     },
   ];
   const failedChecks = checks.filter((c) => !c.ok);
-  const hitlMeta = HITL_STATUS_META[card.hitl_status] ?? HITL_STATUS_META.none;
 
   return (
-    <aside className="flex h-full min-h-0 flex-col overflow-hidden border-t border-[var(--border-subtle)] bg-[var(--surface-base)] @5xl/investigation:border-t-0 @5xl/investigation:border-l">
-      <h2 className="sr-only">决策档案</h2>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-3 [scrollbar-gutter:stable]">
-        <div className="space-y-3">
-          <header className="border-b border-[var(--border-subtle)] pb-3">
+    <aside className="flex h-full min-h-0 flex-col overflow-hidden border-l border-[var(--border-subtle)] bg-[var(--surface-base)]">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <div className="space-y-2.5">
+          <header className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <RiskBadge level={card.risk_level} />
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <Badge
                   tone={
-                    card.hitl_status === 'pending' || card.hitl_status === 'rejected'
-                      ? hitlMeta.tone
-                      : 'neutral'
+                    card.hitl_status === 'pending'
+                      ? 'warn'
+                      : card.hitl_status === 'rejected'
+                        ? 'danger'
+                        : 'neutral'
                   }
                   pill={false}
                 >
-                  {hitlMeta.label}
+                  {card.hitl_status === 'pending'
+                    ? '待裁决'
+                    : card.hitl_status === 'approved'
+                      ? '已批准'
+                      : card.hitl_status === 'overridden'
+                        ? '已覆盖'
+                        : card.hitl_status === 'rejected'
+                          ? '已驳回'
+                          : '无需裁决'}
                 </Badge>
-                <Tooltip content="六因子加权置信度" side="left">
+                <Tooltip content="置信度由六因子加权得出，可展开查看分解" side="left">
                   <button
                     type="button"
                     onClick={() => scrollTo('dossier-confidence')}
-                    className="rounded-sm font-mono-code text-dense text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="font-mono-code text-dense text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline"
                   >
                     置信度 {card.confidence.toFixed(2)}
                   </button>
                 </Tooltip>
               </div>
             </div>
-            <p className="mt-2 text-dense font-medium leading-snug text-pretty text-[var(--text-primary)]">
+            <p className="mt-1.5 text-dense font-medium leading-snug text-pretty text-[var(--text-primary)]">
               {card.headline}
             </p>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-[var(--text-tertiary)]">
               <span className="font-mono-code">CFSI {card.cfsi_value?.toFixed(1) ?? '—'}</span>
               <span className="font-mono-code">提前期 {card.lead_time_days} 日</span>
-              <span className="font-mono-code">时点 {card.as_of.slice(0, 10)}</span>
+              <span className="font-mono-code">as_of {card.as_of.slice(0, 10)}</span>
             </div>
-            <div className="mt-2.5 grid grid-cols-3 gap-2">
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
               {(
                 [
                   ['5 日', card.horizon_probs.h5],
@@ -372,8 +385,8 @@ export const DecisionDossier: React.FC<{
                   ['20 日', card.horizon_probs.h20],
                 ] as const
               ).map(([label, v]) => (
-                <div key={label} className="rounded-md bg-[var(--surface-inset)] px-2.5 py-1.5">
-                  <div className="text-meta text-[var(--text-tertiary)]">{label}高压</div>
+                <div key={label} className="rounded-md bg-[var(--surface-inset)] px-2 py-1.5">
+                  <div className="text-meta text-[var(--text-tertiary)]">{label}高压概率</div>
                   <div className="mt-0.5 text-dense font-semibold tabular-nums text-[var(--text-primary)]">
                     {typeof v === 'number' ? `${(v * 100).toFixed(1)}%` : '—'}
                   </div>
@@ -385,7 +398,7 @@ export const DecisionDossier: React.FC<{
           {pending.length > 0 ? (
             <section className="rounded-lg border border-[var(--warn-border)] bg-[var(--warn-tint)] p-2.5">
               <div className="flex items-center gap-1.5 text-dense font-medium text-[var(--warn-ink)]">
-                <AlertTriangle className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
+                <AlertTriangle className="size-3.5" strokeWidth={1.7} />
                 待处理 {pending.length}
               </div>
               <ul className="mt-1.5 space-y-1">
@@ -401,14 +414,14 @@ export const DecisionDossier: React.FC<{
               </ul>
             </section>
           ) : (
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2 text-meta text-[var(--text-tertiary)]">
-              <StatusDot tone="ok" label="无待处理项" />
-              <span className="font-mono-code">核验已就绪</span>
+            <div className="flex items-center gap-1.5 rounded-lg border border-[var(--ok-border)] bg-[var(--ok-tint)] px-2.5 py-2 text-dense text-[var(--ok-ink)]">
+              <CheckCircle2 className="size-3.5" strokeWidth={1.7} />
+              本次结论无待处理项
             </div>
           )}
 
           <section className="space-y-1.5">
-            <SectionTitle title="三主体结论" meta={`${card.role_cards.length} 主体`} />
+            <SectionTitle title="三主体结论" meta={`${card.role_cards.length} 个主体`} />
             {card.role_cards.map((rc) => (
               <div
                 key={rc.role}
@@ -514,7 +527,7 @@ export const DecisionDossier: React.FC<{
             meta={card.confidence.toFixed(2)}
           >
             {!factors || !weights ? (
-              <p className="text-dense text-[var(--text-tertiary)]">暂无结构化分解</p>
+              <p className="text-dense text-[var(--text-tertiary)]">本次未返回结构化分解。</p>
             ) : (
               <div className="space-y-1.5">
                 {Object.entries(factors).map(([key, value]) => {
@@ -723,7 +736,7 @@ export const DecisionDossier: React.FC<{
                 <Field
                   value={reviewComment}
                   onChange={(e) => setReviewComment(e.target.value)}
-                  placeholder="复核意见（可选）"
+                  placeholder="复核意见（可选，写入审计链）"
                   aria-label="复核意见"
                   className="mt-2"
                 />
@@ -754,12 +767,12 @@ export const DecisionDossier: React.FC<{
             ) : card.hitl_status !== 'none' ? (
               <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1.5 text-dense text-[var(--text-secondary)]">
                 裁决状态
-                <Badge tone={hitlMeta.tone} pill={false}>
-                  {hitlMeta.label}
+                <Badge tone={card.hitl_status === 'rejected' ? 'danger' : 'ok'} pill={false}>
+                  {card.hitl_status}
                 </Badge>
               </div>
             ) : (
-              <p className="mt-1 px-0.5 text-meta text-[var(--text-tertiary)]">未触发人工裁决</p>
+              <p className="mt-1 px-0.5 text-dense text-[var(--text-tertiary)]">本次结论未触发人工裁决。</p>
             )}
           </section>
 
@@ -778,7 +791,7 @@ export const DecisionDossier: React.FC<{
                   }
                 }}
                 aria-label="添加研判标注"
-                placeholder="添加标注（不影响结论）"
+                placeholder="记录判断与理由（不影响系统结论）"
               />
               <Button
                 size="sm"
@@ -837,7 +850,7 @@ export const DecisionDossier: React.FC<{
               </Button>
               <Button variant="ghost" size="sm" className="ml-auto h-6 px-1.5" onClick={onOpenResearch}>
                 <FlaskConical className="size-3" strokeWidth={1.6} />
-                研究对比
+                在研究页对比
               </Button>
             </div>
             <div className="flex items-center gap-1.5 text-meta text-[var(--text-tertiary)]">
