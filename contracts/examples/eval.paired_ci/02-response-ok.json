@@ -1,0 +1,15 @@
+{
+  "jsonrpc": "2.0",
+  "id": "72",
+  "result": {
+    "statistic": "mean_diff",
+    "estimate": -0.002,
+    "ci_low": -0.024,
+    "ci_high": 0.02,
+    "n": 5,
+    "n_bootstrap": 1000,
+    "seed": 42,
+    "significant": false,
+    "note": "95% 区间跨零，未观察到显著差异"
+  }
+}

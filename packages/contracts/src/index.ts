@@ -164,7 +164,7 @@ export const LossBreakdownSchema = z.object({
 });
 export type LossBreakdown = z.infer<typeof LossBreakdownSchema>;
 
-/** 论文可复现指纹（harness-redesign §13.3）。提前定义，供 DecisionCardSchema 引用。 */
+/** 论文可复现指纹。提前定义，供 DecisionCardSchema 引用。 */
 export const HarnessFingerprintSchema = z.object({
   prompt_registry_hash: z.string(),
   model_slots: z.record(z.string(), z.object({ provider: z.string(), model: z.string() })),
@@ -271,7 +271,7 @@ export const DecisionCardSchema = z.object({
   hitl_required: z.boolean(),
   hitl_reasons: z.array(z.string()),
   hitl_status: z.enum(['none', 'pending', 'approved', 'rejected', 'overridden']).default('none'),
-  /** 论文可复现指纹（harness-redesign §13.3）：锁定同一实验配置跨时间可复现。 */
+  /** 论文可复现指纹：锁定同一实验配置跨时间可复现。 */
   harness_fingerprint: HarnessFingerprintSchema.nullable().default(null),
   limitations: z.array(z.string()),
   total_tokens: z.number(),
@@ -516,7 +516,7 @@ export type AgentUsage = z.infer<typeof AgentUsageSchema>;
 /**
  * 消息分步结构（对齐 AI SDK 的 UIMessage parts 语义）：
  * `step-start` 划步，text / reasoning / tool 按到达顺序排列。
- * 旧的 content + tools 消息在读取侧派生 parts，不丢历史。
+ * content + tools 消息在读取侧派生 parts。
  */
 export const AgentMessagePartSchema = z.discriminatedUnion('type', [
   z.object({
@@ -545,7 +545,7 @@ export const AgentMessageSchema = z.object({
   tools: z.array(AgentToolTraceSchema).default([]),
   usage: AgentUsageSchema.nullable().optional(),
   surface_ids: z.array(z.string()).default([]),
-  /** 分步 parts；为空时由 content + tools 派生（兼容旧消息）。 */
+  /** 分步 parts；为空时由 content + tools 派生（兼容既有消息）。 */
   parts: z.array(AgentMessagePartSchema).default([]),
   /** 该条回答使用的上下文摘要（当前研判 run、提问时点等），便于回溯。 */
   context_note: z.string().optional(),
@@ -560,7 +560,7 @@ export const AgentMessageSchema = z.object({
 export type AgentMessage = z.infer<typeof AgentMessageSchema>;
 
 // ---------------------------------------------------------------------------
-// 研究单元（Harness v2）：会话即研究单元，态势全局只读 + 会话派生切面
+// 研究单元：会话即研究单元，态势全局只读 + 会话派生切面
 // ---------------------------------------------------------------------------
 
 export const SessionScopeSchema = z.object({
@@ -606,7 +606,7 @@ export const AgentSessionSchema = z.object({
   message_count: z.number(),
   last_message: z.string().optional(),
 
-  // 研究单元扩展（v2）。全部带默认值，便于旧调用点渐进迁移。
+  // 研究单元扩展。全部带默认值，兼容既有调用点。
   scope: SessionScopeSchema.default({ kind: 'domain', subjects: [], tags: [] }),
   /** 研究时钟；历史回放/论文模式可 pin。 */
   as_of: z.string().default(() => new Date().toISOString()),
@@ -847,4 +847,49 @@ export interface AgentDreamResult {
   promoted: number;
   notes: string[];
   error?: string;
+}
+
+// ---------------------------------------------------------------------------
+// 预警表现层评估（kernel `eval.prediction` / `eval.paired_ci`）
+// ---------------------------------------------------------------------------
+
+/** 单个期限的预警表现指标；不可计算时为 null，note 说明原因。 */
+export const EvalHorizonMetricSchema = z.object({
+  horizon: z.number(),
+  n: z.number(),
+  positives: z.number(),
+  prevalence: z.number().nullable(),
+  pr_auc: z.number().nullable(),
+  top10_recall: z.number().nullable(),
+  brier: z.number().nullable(),
+  ece: z.number().nullable(),
+  lead_time_days: z.number().nullable(),
+  fallback_days: z.number().optional(),
+  note: z.string().nullable().optional(),
+});
+export type EvalHorizonMetric = z.infer<typeof EvalHorizonMetricSchema>;
+
+export interface EvalPredictionResult {
+  method: 'walk_forward' | 'explicit_input';
+  model_version: string;
+  label_rule: string;
+  label_threshold: number | null;
+  as_of: string | null;
+  eval_dates: string[];
+  n_used: number;
+  n_skipped: number;
+  horizons: Record<string, EvalHorizonMetric>;
+  limitations: string[];
+}
+
+export interface PairedCiResult {
+  statistic: 'mean_diff';
+  estimate: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
+  n: number;
+  n_bootstrap: number;
+  seed: number;
+  significant: boolean | null;
+  note: string | null;
 }

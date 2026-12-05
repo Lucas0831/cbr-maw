@@ -7,6 +7,7 @@ pub mod cfsi;
 pub mod db;
 pub mod embedder;
 pub mod error;
+pub mod eval;
 pub mod features;
 pub mod horizons;
 pub mod ingest;
@@ -30,7 +31,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const CONTRACT_VERSION: &str = "2.0.0";
 
 /// 本内核实现的方法（`initialize.result.capabilities`）。
-pub const CAPABILITIES: [&str; 23] = [
+pub const CAPABILITIES: [&str; 25] = [
     "initialize",
     "shutdown",
     "ping",
@@ -54,6 +55,8 @@ pub const CAPABILITIES: [&str; 23] = [
     "memory.upsert",
     "memory.search",
     "memory.stats",
+    "eval.prediction",
+    "eval.paired_ci",
 ];
 
 /// 运行期上下文。
@@ -267,6 +270,11 @@ impl Kernel {
             "memory.upsert" => self.memory_upsert(params),
             "memory.search" => self.memory_search(params),
             "memory.stats" => self.memory_stats(),
+            "eval.prediction" => {
+                let catalog = self.catalog.clone();
+                eval::prediction(self.workspace()?, &catalog, params)
+            }
+            "eval.paired_ci" => eval::paired_ci(params),
             "kernel.hash" => kernel_hash(params),
             other => Err(KernelError::method_not_found(other)),
         }
@@ -526,7 +534,7 @@ impl Kernel {
         }
         let written = self.memory()?.upsert(&mut rows)?;
         let embedding_ready = self.memory()?.embedding_ready();
-        // HLR 结算：写 LLR 时顺带回填「已走完 horizon 天」的旧记录（docs/24 §D7）。
+        // HLR 结算：写 LLR 时顺带回填「已走完 horizon 天」的已完成 horizon 的记录。
         // 结算失败不影响写入结果，但要如实返回，不能假装结算成功。
         let settled = self
             .settle_hlr()

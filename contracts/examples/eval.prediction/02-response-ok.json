@@ -1,0 +1,53 @@
+{
+  "jsonrpc": "2.0",
+  "id": "71",
+  "result": {
+    "method": "walk_forward",
+    "model_version": "cfsi-deterministic-v1",
+    "label_rule": "cfsi >= tau within horizon",
+    "label_threshold": 62.4,
+    "as_of": "2026-11-25T09:00:00+08:00",
+    "eval_dates": ["2026-09-01", "2026-09-02"],
+    "n_used": 118,
+    "n_skipped": 2,
+    "horizons": {
+      "5": {
+        "horizon": 5,
+        "n": 118,
+        "positives": 9,
+        "prevalence": 0.076271,
+        "pr_auc": 0.412,
+        "top10_recall": 0.333333,
+        "brier": 0.081,
+        "ece": 0.034,
+        "lead_time_days": 3.5,
+        "note": null
+      },
+      "10": {
+        "horizon": 10,
+        "n": 118,
+        "positives": 14,
+        "prevalence": 0.118644,
+        "pr_auc": 0.486,
+        "top10_recall": 0.428571,
+        "brier": 0.104,
+        "ece": 0.041,
+        "lead_time_days": 6.0,
+        "note": null
+      },
+      "20": {
+        "horizon": 20,
+        "n": 118,
+        "positives": 22,
+        "prevalence": 0.186441,
+        "pr_auc": 0.553,
+        "top10_recall": 0.5,
+        "brier": 0.132,
+        "ece": 0.052,
+        "lead_time_days": 9.5,
+        "note": null
+      }
+    },
+    "limitations": ["正样本 9–22 个，PR-AUC 区间较宽"]
+  }
+}

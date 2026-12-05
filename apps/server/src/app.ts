@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -10,6 +11,7 @@ import {
   type CampaignMeta,
   CONTRACT_VERSION,
   type DecisionCard,
+  type EvalPredictionResult,
   type InitStatus,
 } from '@cbr-maw/contracts';
 import {
@@ -105,6 +107,46 @@ function zipRows(columns: string[] = [], rows: unknown[][] = []): Array<Record<s
     });
     return obj;
   });
+}
+
+/** Wilson 95% 区间；n=0 时返回 null，避免把「没有样本」写成 0%–100%。 */
+function wilsonInterval(k: number, n: number): [number, number] | null {
+  if (n <= 0) return null;
+  const z = 1.96;
+  const p = k / n;
+  const denom = 1 + (z * z) / n;
+  const center = (p + (z * z) / (2 * n)) / denom;
+  const margin = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / denom;
+  return [Math.max(0, center - margin), Math.min(1, center + margin)];
+}
+
+interface CrisisCaseResult {
+  campaign_id: string;
+  title: string;
+  as_of: string;
+  baseline: { level: string; cfsi: number } | null;
+  first_warning_day: string | null;
+  lead_time_days: number | null;
+  hit: boolean | null;
+  max_probability: number | null;
+  horizons: Array<{
+    h: number;
+    dayOffset: number;
+    level: string | null;
+    reachedHigh: boolean | null;
+  }>;
+  unavailable_reason?: string;
+}
+
+/** 均值 95% 正态近似区间；n<2 或方差为 0 时返回 null。 */
+function meanInterval(xs: number[]): [number, number] | null {
+  if (xs.length < 2) return null;
+  const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+  const variance = xs.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, xs.length - 1);
+  const sd = Math.sqrt(variance);
+  if (!Number.isFinite(sd) || sd === 0) return null;
+  const margin = (1.96 * sd) / Math.sqrt(xs.length);
+  return [mean - margin, mean + margin];
 }
 
 export function createCbrApp(opts: CreateCbrAppOptions) {
@@ -1047,7 +1089,7 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     return c.json(result);
   });
 
-  /** Brainstorm 群聊：读共享、写沙箱（§9.2）。 */
+  /** Brainstorm 群聊：读共享、写沙箱。 */
   app.post('/api/brainstorm/threads', async (c) => {
     const body = (await c.req.json()) as {
       session_id?: string;
@@ -1981,7 +2023,96 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
         availableDims: Object.keys(cfsi?.dims ?? {}),
         missingDims: Array.isArray(cfsi?.missing_dims) ? cfsi.missing_dims : [],
       });
-      return c.json({ cfsi, history: { rows }, latest, investigations, coverage });
+
+      // 分期限预警概率：来自 kernel signal.compute 的确定性结果。
+      // 缺失即 null（显示「未接入」），绝不复制单一值冒充三个期限。
+      const numOrNull = (v: unknown): number | null =>
+        typeof v === 'number' && Number.isFinite(v) ? v : null;
+      let horizons = { h5: null as number | null, h10: null as number | null, h20: null as number | null };
+      let horizonDiagnostics: unknown = null;
+      try {
+        const signal = await kernel.request<{
+          horizons?: Record<string, unknown>;
+          horizon_diagnostics?: unknown;
+        }>('signal.compute', { as_of: asOf });
+        horizons = {
+          h5: numOrNull(signal?.horizons?.['5']),
+          h10: numOrNull(signal?.horizons?.['10']),
+          h20: numOrNull(signal?.horizons?.['20']),
+        };
+        horizonDiagnostics = signal?.horizon_diagnostics ?? null;
+      } catch {
+        // 信号不可算时保持三个 null，并在诊断里如实标注原因。
+        horizonDiagnostics = [{ reason: 'signal.compute 不可用', fallback_used: false }];
+      }
+
+      // 三主体影响：取最近一次研判的 role_cards；标 run_id/as_of 与陈旧标记。
+      const dayOf = (iso: string | undefined | null) => (iso ? iso.slice(0, 10) : '');
+      const actorSnapshot = latest
+        ? {
+            run_id: latest.run_id,
+            as_of: latest.as_of,
+            stale: dayOf(latest.as_of) !== dayOf(asOf),
+            cards: (latest.role_cards ?? []).map((card) => ({
+              role: card.role,
+              display_name: card.display_name,
+              horizon_days: card.horizon_days,
+              risk_level: card.risk_level,
+              action_label_zh: card.action_label_zh,
+              action_rationale: card.action_rationale,
+              headline: card.headline,
+            })),
+          }
+        : null;
+
+      // 待办聚合：只聚合本接口能确证的来源（复核 / 冲突 / 数据缺口）。
+      const todos: Array<{
+        kind: 'review' | 'conflict' | 'data';
+        title: string;
+        detail: string;
+        run_id?: string;
+      }> = [];
+      if (latest?.hitl_status === 'pending') {
+        todos.push({
+          kind: 'review',
+          title: '待人工复核',
+          detail: latest.headline,
+          run_id: latest.run_id,
+        });
+      }
+      if (latest && latest.verification?.unresolved_conflicts > 0) {
+        todos.push({
+          kind: 'conflict',
+          title: `未解决冲突 ${latest.verification.unresolved_conflicts} 项`,
+          detail: '需在研判冲突矩阵中裁决',
+          run_id: latest.run_id,
+        });
+      }
+      if (coverage && coverage.gaps.length > 0) {
+        todos.push({
+          kind: 'data',
+          title: `数据缺口 ${coverage.gaps.length} 项`,
+          detail: coverage.gaps
+            .slice(0, 3)
+            .map((g) => g.dimension)
+            .join('、'),
+        });
+      }
+
+      const snapshotId = `snap_${dayOf(asOf).replace(/-/g, '')}`;
+
+      return c.json({
+        cfsi,
+        history: { rows },
+        latest,
+        investigations,
+        coverage,
+        horizons,
+        horizon_diagnostics: horizonDiagnostics,
+        actor_snapshot: actorSnapshot,
+        todos,
+        snapshot: { snapshot_id: snapshotId, as_of: asOf, derived_from: snapshotId },
+      });
     } catch (err) {
       return c.json({
         cfsi: null,
@@ -2030,6 +2161,8 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   });
 
   const experimentStore = new Map<string, ExperimentReport>();
+  /** 危机回放结果缓存：同一批情景在 10 分钟内复用，避免每次打开研究页都重算 20 次 CFSI。 */
+  let crisisCache: { key: string; at: number; data: CrisisCaseResult[] } | null = null;
   const a2uiIdempotency = new Set<string>();
 
   app.post('/api/a2ui/action', async (c) => {
@@ -2102,7 +2235,7 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   });
 
   /**
-   * 评测硬门槛：对已落盘的决策卡执行四项一票否决判定（§13.2）。
+   * 评测硬门槛：对已落盘的决策卡执行四项一票否决判定。
    * 默认扫描最近 50 张 trace；可用 ?run= 指定单张。
    */
   app.get('/api/evaluation/gates', async (c) => {
@@ -2569,6 +2702,446 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
           '样本量等于档案数（5），不足以做显著性检验。',
       },
     });
+  });
+
+  // ---- 研究：策略验证聚合-----------------------------------
+  // 三层指标分开报告：预警表现（kernel eval.*，缺失即 null）、结果可信性、决策价值。
+  // 所有比例都带样本量；区间跨零时显式写「未观察到显著差异」。
+  app.get('/api/research/validation', async (c) => {
+    const asOf = c.req.query('as_of') || new Date().toISOString();
+    const traceDir = path.join(dataHome, 'traces');
+    const cards: DecisionCard[] = [];
+    if (fs.existsSync(traceDir)) {
+      const files = fs
+        .readdirSync(traceDir)
+        .filter((f) => f.startsWith('run_') && f.endsWith('.json'))
+        .sort()
+        .reverse()
+        .slice(0, 200);
+      for (const f of files) {
+        try {
+          cards.push(JSON.parse(fs.readFileSync(path.join(traceDir, f), 'utf8')) as DecisionCard);
+        } catch {
+          /* 单张 trace 损坏不阻断聚合。 */
+        }
+      }
+    }
+
+    const manifestPath = path.join(repoRoot, 'data/campaigns/manifest.json');
+    const campaigns: CampaignMeta[] = fs.existsSync(manifestPath)
+      ? (JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as CampaignMeta[])
+      : [];
+    const campaignDays = campaigns.map((x) => (x.date || x.as_of).slice(0, 10)).sort();
+
+    const cfg = router.getConfig();
+    const configuration = {
+      sample_start: campaigns.length ? campaigns.map((x) => x.window_start).sort()[0] : null,
+      sample_end: campaignDays.length ? campaignDays[campaignDays.length - 1] : null,
+      eval_dates: campaignDays,
+      eval_date_count: campaignDays.length,
+      horizons: [5, 10, 20],
+      label_rule: 'CFSI ≥ τ（训练期 q90），未来 N 个交易日内曾达到即记为正样本',
+      threshold_rule: 'τ 由 cfsi.compute 训练期经验分位冻结，按评估日 walk-forward 重估分位桶',
+      model_version: 'cfsi-deterministic-v1',
+      llm_version: `${cfg.provider}/${cfg.model}`,
+      cost_weights: {
+        action_loss: 'loss.weighted_action_loss',
+        conflict_penalty: 'μ · loss.unresolved_conflict_penalty',
+        coordination_cost: 'loss.coordination_cost',
+      },
+    };
+
+    // 第一层：预警表现（kernel Rust eval.prediction，确定性、walk-forward）。
+    let warning: Record<string, unknown> = {
+      status: 'not_connected',
+      reason: '内核 eval.* 不可用（需重建 kernel sidecar）',
+      metrics: [],
+      limitations: [],
+    };
+    try {
+      const ev = await kernel.request<EvalPredictionResult>(
+        'eval.prediction',
+        { as_of: asOf, horizons: [5, 10, 20], max_eval_days: 120 },
+        120000,
+      );
+      const metrics: Array<Record<string, unknown>> = [];
+      const labels: Record<string, string> = {
+        pr_auc: 'PR-AUC',
+        top10_recall: '前 10% 召回',
+        brier: 'Brier',
+        ece: 'ECE',
+        lead_time_days: '事件级提前期（日）',
+      };
+      for (const [h, block] of Object.entries(ev.horizons ?? {})) {
+        for (const [key, label] of Object.entries(labels)) {
+          const value = (block as Record<string, unknown>)[key];
+          metrics.push({
+            key: `${h}.${key}`,
+            label: `${h} 日 · ${label}`,
+            horizon: Number(h),
+            value: typeof value === 'number' ? value : null,
+            ci_low: null,
+            ci_high: null,
+            p_value: null,
+            n: block.n,
+            positives: block.positives,
+            unit: key === 'lead_time_days' ? 'days' : 'score',
+            significant: null,
+            note: block.note ?? null,
+          });
+        }
+      }
+      warning = {
+        status: 'ok',
+        reason: null,
+        method: ev.method,
+        model_version: ev.model_version,
+        label_rule: ev.label_rule,
+        label_threshold: ev.label_threshold,
+        eval_dates_used: ev.n_used,
+        n_skipped: ev.n_skipped,
+        metrics,
+        limitations: ev.limitations ?? [],
+      };
+    } catch (err) {
+      warning = {
+        status: 'not_connected',
+        reason: `kernel eval.prediction 调用失败：${err instanceof Error ? err.message : String(err)}`,
+        metrics: [],
+        limitations: [],
+      };
+    }
+
+    // 第二层：结果可信性（逐 run 聚合已有的核验字段）。
+    const gateReport = evaluateCards(cards);
+    const gate = (id: string) => gateReport.gates.find((g) => g.id === id)?.violations ?? 0;
+    const nCards = cards.length;
+    const totalClaims = cards.reduce(
+      (s, card) => s + card.role_cards.reduce((a, rc) => a + rc.claims.length, 0),
+      0,
+    );
+    const rejectedDrafts = cards.reduce(
+      (s, card) => s + card.role_cards.reduce((a, rc) => a + rc.draft_claims_rejected, 0),
+      0,
+    );
+    const draftTotal = totalClaims + rejectedDrafts;
+    const passedCards = cards.filter((x) => x.verification?.passed).length;
+    const pitLeak = cards.reduce((s, x) => s + (x.verification?.pit_leakage_count ?? 0), 0);
+    const permissionViol = cards.reduce((s, x) => s + (x.verification?.permission_violations ?? 0), 0);
+    const literalViol = gate('llm_literal_numbers');
+    const bindingViol = gate('claim_evidence_binding');
+
+    const rateMetric = (
+      key: string,
+      label: string,
+      k: number,
+      n: number,
+      note?: string,
+    ): Record<string, unknown> => {
+      const ci = wilsonInterval(k, n);
+      return {
+        key,
+        label,
+        value: n > 0 ? k / n : null,
+        ci_low: ci?.[0] ?? null,
+        ci_high: ci?.[1] ?? null,
+        p_value: null,
+        n,
+        unit: 'ratio',
+        significant: null,
+        note: n === 0 ? '暂无决策卡样本' : (note ?? null),
+      };
+    };
+
+    const credibility = {
+      note: `基于最近 ${nCards} 张已落盘决策卡聚合；区间为 Wilson 95%。`,
+      metrics: [
+        {
+          key: 'numeric_unbound',
+          label: 'LLM 自产数值（未绑工具证据）',
+          value: literalViol,
+          ci_low: null,
+          ci_high: null,
+          p_value: null,
+          n: totalClaims,
+          unit: 'count',
+          significant: null,
+          note: '硬门槛要求 = 0',
+        },
+        {
+          key: 'evidence_binding',
+          label: 'claim 证据绑定率',
+          value: totalClaims > 0 ? 1 - bindingViol / totalClaims : null,
+          ci_low:
+            totalClaims > 0 ? (wilsonInterval(totalClaims - bindingViol, totalClaims)?.[0] ?? null) : null,
+          ci_high:
+            totalClaims > 0 ? (wilsonInterval(totalClaims - bindingViol, totalClaims)?.[1] ?? null) : null,
+          p_value: null,
+          n: totalClaims,
+          unit: 'ratio',
+          significant: null,
+          note: '硬门槛要求 = 100%',
+        },
+        rateMetric('draft_rejection', '草稿拒绝率', rejectedDrafts, draftTotal),
+        {
+          key: 'pit_leakage',
+          label: 'PIT 未来泄漏数',
+          value: pitLeak,
+          ci_low: null,
+          ci_high: null,
+          p_value: null,
+          n: nCards,
+          unit: 'count',
+          significant: null,
+          note: '硬门槛要求 = 0',
+        },
+        {
+          key: 'permission_violations',
+          label: '越权访问数',
+          value: permissionViol,
+          ci_low: null,
+          ci_high: null,
+          p_value: null,
+          n: nCards,
+          unit: 'count',
+          significant: null,
+          note: '硬门槛要求 = 0',
+        },
+        rateMetric('structured_failure', '结构化失败率', nCards - passedCards, nCards),
+      ],
+    };
+
+    // 第三层：决策价值（分主体损失、冲突、协同成本、复核触发率）。
+    const meanLoss = (pick: (card: DecisionCard) => number | undefined) =>
+      cards.map((x) => pick(x)).filter((v): v is number => typeof v === 'number');
+    const wLoss = meanLoss((x) => x.loss?.weighted_action_loss);
+    const cCost = meanLoss((x) => x.loss?.coordination_cost);
+    const detectedConflicts = cards.reduce((s, x) => s + (x.conflicts?.length ?? 0), 0);
+    const unresolved = cards.reduce((s, x) => s + (x.verification?.unresolved_conflicts ?? 0), 0);
+    const hitlCards = cards.filter((x) => x.hitl_required).length;
+
+    const meanMetric = (key: string, label: string, xs: number[], note?: string): Record<string, unknown> => {
+      const ci = meanInterval(xs);
+      return {
+        key,
+        label,
+        value: xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null,
+        ci_low: ci?.[0] ?? null,
+        ci_high: ci?.[1] ?? null,
+        p_value: null,
+        n: xs.length,
+        unit: 'score',
+        significant: null,
+        note: xs.length < 2 ? '样本量 < 2，无法估计区间' : (note ?? null),
+      };
+    };
+
+    const decisionValue = {
+      note: `基于最近 ${nCards} 张决策卡；均值区间为 95% 正态近似。`,
+      metrics: [
+        rateMetric('task_completion', '任务完成率（核验通过）', passedCards, nCards),
+        meanMetric('weighted_action_loss', '加权行动损失 L_action', wLoss),
+        meanMetric('coordination_cost', '协同成本 μ·C', cCost),
+        rateMetric(
+          'conflict_resolution',
+          '冲突解决率',
+          Math.max(0, detectedConflicts - unresolved),
+          detectedConflicts,
+          '检出为 0 时不可计算',
+        ),
+        rateMetric('hitl_trigger', '人工复核触发率', hitlCards, nCards),
+      ],
+    };
+
+    // 历史危机回放：与 /api/backtest 同口径，用 cfsi.compute 现场确定性计算。
+    // 不能读 cfsi_history：该表是「算过哪些日」的缓存，缺口期会让旧行被误当成当日基线。
+    const shiftDay = (iso: string, days: number): string => {
+      const d = new Date(iso);
+      d.setDate(d.getDate() + days);
+      return d.toISOString().slice(0, 10);
+    };
+    const rank: Record<string, number> = { low: 0, medium: 1, high: 2, critical: 3 };
+    const cacheKey = campaignDays.join('|');
+    const cachedCrisis =
+      crisisCache && crisisCache.key === cacheKey && Date.now() - crisisCache.at < 10 * 60_000
+        ? crisisCache.data
+        : null;
+    let crises: CrisisCaseResult[];
+    if (cachedCrisis) {
+      crises = cachedCrisis;
+    } else {
+      crises = await Promise.all(
+        campaigns.map(async (camp): Promise<CrisisCaseResult> => {
+          const dayStr = (camp.date || camp.as_of).slice(0, 10);
+          let baseline: { level: string; cfsi: number } | null = null;
+          try {
+            const res = await kernel.request<{ level?: string; cfsi?: number }>(
+              'cfsi.compute',
+              { as_of: camp.as_of },
+              30000,
+            );
+            if (res?.level) baseline = { level: res.level, cfsi: Number(res.cfsi ?? 0) };
+          } catch {
+            baseline = null;
+          }
+          if (!baseline) {
+            return {
+              campaign_id: camp.id,
+              title: camp.title,
+              as_of: dayStr,
+              baseline: null,
+              first_warning_day: null,
+              lead_time_days: null,
+              hit: null,
+              max_probability: null,
+              horizons: [],
+              unavailable_reason: '该时点 CFSI 不可计算（数据不足），不展示替代值',
+            };
+          }
+          const horizons: CrisisCaseResult['horizons'] = [];
+          for (const [h, offset] of [
+            [5, 7],
+            [10, 14],
+            [20, 28],
+          ] as const) {
+            try {
+              const res = await kernel.request<{ level?: string }>(
+                'cfsi.compute',
+                { as_of: shiftDay(camp.as_of, offset) },
+                30000,
+              );
+              const level = res?.level ?? null;
+              horizons.push({
+                h,
+                dayOffset: offset,
+                level,
+                reachedHigh: level ? rank[level] >= 2 : null,
+              });
+            } catch {
+              horizons.push({ h, dayOffset: offset, level: null, reachedHigh: null });
+            }
+          }
+          const firstHigh = horizons.find((x) => x.reachedHigh === true);
+          return {
+            campaign_id: camp.id,
+            title: camp.title,
+            as_of: dayStr,
+            baseline,
+            first_warning_day: firstHigh ? shiftDay(camp.as_of, firstHigh.dayOffset) : null,
+            lead_time_days: firstHigh ? firstHigh.dayOffset : null,
+            hit: rank[baseline.level] >= 2 && horizons.some((x) => x.reachedHigh === true),
+            max_probability: null,
+            horizons,
+          };
+        }),
+      );
+      crisisCache = { key: cacheKey, at: Date.now(), data: crises };
+    }
+    const scored = crises.filter((x) => x.baseline);
+    const predictedHigh = scored.filter((x) => rank[x.baseline?.level ?? ''] >= 2).length;
+    const hits = scored.filter((x) => x.hit).length;
+    const hitCi = wilsonInterval(hits, predictedHigh);
+    const crisisSummary = {
+      total: crises.length,
+      available: scored.length,
+      predicted_high: predictedHigh,
+      hits,
+      hit_rate: predictedHigh > 0 ? hits / predictedHigh : null,
+      hit_rate_ci: hitCi,
+      note:
+        '5 个样本，不足以做显著性检验；命中率只描述这批历史情景，不外推为准确率。' +
+        '最大概率需接通逐日 signal.compute，当前显示「未接入」。',
+    };
+
+    // 基线对比：取最近一次论文实验（若已运行）。
+    const reports = [...experimentStore.values()];
+    const latestReport = reports.length ? reports[reports.length - 1] : null;
+    const baselines = latestReport
+      ? latestReport.results.map((r) => ({
+          group: latestReport.preset,
+          arm: r.arm,
+          metric: 'L_action',
+          value: r.l_action,
+          ci_low: r.ci_95?.[0] ?? null,
+          ci_high: r.ci_95?.[1] ?? null,
+          p_value: r.p_value,
+          n: r.samples,
+          note: r.runs_failed > 0 ? `${r.runs_failed} 轮失败` : null,
+        }))
+      : [];
+
+    const snapshot = {
+      snapshot_id: `snap_${asOf.slice(0, 10).replace(/-/g, '')}`,
+      as_of: asOf,
+      derived_from: 'cfsi_history+decision_cards',
+    };
+
+    const snapshotHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          cards: cards.map((x) => x.run_id).sort(),
+          configuration,
+          warning_status: warning.status,
+        }),
+      )
+      .digest('hex')
+      .slice(0, 16);
+
+    const limitations = [
+      '预警表现层为 cfsi-deterministic-v1 的确定性分位信号，不是训练出的多模态模型概率。',
+      `可信性与决策价值基于最近 ${nCards} 张决策卡${nCards < 30 ? '（样本量偏小，区间较宽）' : ''}，不是论文全量评测。`,
+      '纯数值 vs 多模态、单体 vs 独立 vs 协同的差值区间需在论文实验中运行对应实验臂后给出。',
+      '预训练数据泄漏不可完全排除；所有数值仅在同一冻结配置下可复现。',
+      '预警表现的评估日集合为截至 as_of 的最近 120 个交易日（确定性自动选择），返回体已列出实际使用日期。',
+      ...(Array.isArray(warning.limitations) ? (warning.limitations as string[]) : []),
+    ];
+
+    return c.json({
+      generated_at: new Date().toISOString(),
+      snapshot,
+      snapshot_hash: snapshotHash,
+      configuration,
+      warning_performance: warning,
+      credibility,
+      decision_value: decisionValue,
+      crises,
+      crisis_summary: crisisSummary,
+      baselines,
+      limitations,
+    });
+  });
+
+  // 危机窗口逐日曲线：供研究页展开回放（确定性 cfsi_history，不调 LLM）。
+  app.get('/api/research/crisis/:id/series', async (c) => {
+    const manifestPath = path.join(repoRoot, 'data/campaigns/manifest.json');
+    if (!fs.existsSync(manifestPath)) return c.json({ error: '未找到历史档案清单' }, 404);
+    const campaigns = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as CampaignMeta[];
+    const camp = campaigns.find((x) => x.id === c.req.param('id'));
+    if (!camp) return c.json({ error: '未找到该历史情景' }, 404);
+    const start = camp.window_start;
+    const end = (() => {
+      const d = new Date(camp.as_of);
+      d.setDate(d.getDate() + 28);
+      return d.toISOString().slice(0, 10);
+    })();
+    try {
+      const raw = (await kernel.request('db.query', {
+        view: 'cfsi_history',
+        as_of: `${end}T23:59:59+08:00`,
+        filters: { start, end },
+        limit: 400,
+      })) as { columns?: string[]; rows?: unknown[][] };
+      return c.json({
+        campaign_id: camp.id,
+        title: camp.title,
+        as_of: camp.as_of,
+        window_start: start,
+        window_end: end,
+        rows: zipRows(raw?.columns, raw?.rows),
+      });
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    }
   });
 
   // ---- 上传映射向导 -------------------------------------------------------

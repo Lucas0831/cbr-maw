@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/kernel/eval.paired_ci.response.schema.json",
+  "title": "eval.paired_ci 响应信封",
+  "description": "均值差的 bootstrap 区间。区间跨零时 significant=false 且 note 写「未观察到显著差异」。",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "type": "string" },
+        "result": {
+          "type": "object",
+          "required": ["statistic", "estimate", "n", "n_bootstrap", "seed", "significant"],
+          "additionalProperties": true,
+          "properties": {
+            "statistic": { "const": "mean_diff" },
+            "estimate": { "type": ["number", "null"] },
+            "ci_low": { "type": ["number", "null"] },
+            "ci_high": { "type": ["number", "null"] },
+            "n": { "type": "integer" },
+            "n_bootstrap": { "type": "integer" },
+            "seed": { "type": "integer" },
+            "significant": { "type": ["boolean", "null"] },
+            "note": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["jsonrpc", "id", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "type": "string" },
+        "error": {
+          "type": "object",
+          "required": ["code", "message", "data"],
+          "properties": {
+            "code": { "type": "integer" },
+            "message": { "type": "string" },
+            "data": { "type": "object", "additionalProperties": true }
+          }
+        }
+      }
+    }
+  ]
+}

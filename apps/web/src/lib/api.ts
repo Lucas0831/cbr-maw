@@ -24,8 +24,7 @@ import { resolveTransport } from './bridge.js';
  * 2. 默认 20s 超时；外部 AbortSignal 与超时共同生效，任一触发即中断。
  * 3. SSE 用 eventsource-parser 解析，不再手写 event:/data: 拆行。
  * 4. 传输层由 `lib/bridge.ts` 决定：桌面端走 utilityProcess 的 MessagePort 桥，
- *    只有开发态才回退同源 fetch；生产态无桥显式 `E_BRIDGE_NOT_READY`
- *    （harness-redesign §4 / D12）。
+ *    只有开发态才回退同源 fetch；生产态无桥显式 `E_BRIDGE_NOT_READY`。
  */
 
 export class ApiError extends Error {
@@ -139,13 +138,20 @@ export async function runInvestigationStream(params: {
   campaignId?: string;
   mode: string;
   signal?: AbortSignal;
+  /** 断点续跑线程：同一 threadId 再次提交时从最近检查点继续。 */
+  threadId?: string;
   onEvent: (ev: RunEvent) => void;
   onCard: (card: DecisionCard) => void;
   onError: (msg: string) => void;
 }) {
   await streamSse(
     '/api/investigations/run',
-    { asOf: params.asOf, campaignId: params.campaignId, flags: { mode: params.mode } },
+    {
+      asOf: params.asOf,
+      campaignId: params.campaignId,
+      threadId: params.threadId,
+      flags: { mode: params.mode },
+    },
     params.signal,
     ({ event, data }) => {
       const parsed = parseData<Record<string, unknown>>(data);
@@ -789,6 +795,34 @@ export interface SituationCoverage {
   gaps: Array<{ dimension: string; reason: string; action: 'collect' | 'upload' }>;
 }
 
+export interface SituationHorizons {
+  h5: number | null;
+  h10: number | null;
+  h20: number | null;
+}
+
+export interface SituationActorSnapshot {
+  run_id: string;
+  as_of: string;
+  stale: boolean;
+  cards: Array<{
+    role: string;
+    display_name: string;
+    horizon_days: number;
+    risk_level: string;
+    action_label_zh: string;
+    action_rationale: string;
+    headline: string;
+  }>;
+}
+
+export interface SituationTodo {
+  kind: 'review' | 'conflict' | 'data';
+  title: string;
+  detail: string;
+  run_id?: string;
+}
+
 export interface SituationOverview {
   cfsi?: {
     cfsi?: number;
@@ -803,6 +837,11 @@ export interface SituationOverview {
   latest?: DecisionCard | null;
   investigations?: InvestigationSummary[];
   coverage?: SituationCoverage | null;
+  horizons?: SituationHorizons;
+  horizon_diagnostics?: unknown;
+  actor_snapshot?: SituationActorSnapshot | null;
+  todos?: SituationTodo[];
+  snapshot?: { snapshot_id: string; as_of: string; derived_from: string };
   error?: string;
 }
 
@@ -836,7 +875,7 @@ export interface BrainstormThreadView {
   status: 'open' | 'closed';
 }
 
-/** 开启 Brainstorm 群聊线程（写侧沙箱，§9.2）。 */
+/** 开启 Brainstorm 群聊线程。 */
 export async function openBrainstormThread(input: {
   session_id: string;
   topic: string;
@@ -871,4 +910,131 @@ export async function promoteBrainstormMessage(
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+// ---------------------------------------------------------------------------
+// 研究：策略验证聚合
+// ---------------------------------------------------------------------------
+
+export interface ValidationMetric {
+  key: string;
+  label: string;
+  value: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
+  p_value: number | null;
+  n: number;
+  unit: 'ratio' | 'count' | 'score' | 'days';
+  significant: boolean | null;
+  positives?: number;
+  horizon?: number;
+  note?: string | null;
+}
+
+export interface ValidationGroup {
+  note?: string;
+  metrics: ValidationMetric[];
+}
+
+export interface ResearchWarningPerformance {
+  status: 'ok' | 'not_connected';
+  reason: string | null;
+  method?: string;
+  model_version?: string;
+  label_rule?: string;
+  label_threshold?: number | null;
+  eval_dates_used?: number;
+  n_skipped?: number;
+  metrics: ValidationMetric[];
+  limitations?: string[];
+}
+
+export interface CrisisHorizon {
+  h: number;
+  dayOffset: number;
+  level: string | null;
+  reachedHigh: boolean | null;
+}
+
+export interface CrisisRow {
+  campaign_id: string;
+  title: string;
+  as_of: string;
+  baseline: { level: string; cfsi: number } | null;
+  first_warning_day: string | null;
+  lead_time_days: number | null;
+  hit: boolean | null;
+  max_probability: number | null;
+  horizons: CrisisHorizon[];
+  unavailable_reason?: string;
+}
+
+export interface ResearchValidation {
+  generated_at: string;
+  snapshot: { snapshot_id: string; as_of: string; derived_from: string };
+  snapshot_hash: string;
+  configuration: {
+    sample_start: string | null;
+    sample_end: string | null;
+    eval_dates: string[];
+    eval_date_count: number;
+    horizons: number[];
+    label_rule: string;
+    threshold_rule: string;
+    model_version: string;
+    llm_version: string;
+    cost_weights: Record<string, string>;
+  };
+  warning_performance: ResearchWarningPerformance;
+  credibility: ValidationGroup;
+  decision_value: ValidationGroup;
+  crises: CrisisRow[];
+  crisis_summary: {
+    total: number;
+    available: number;
+    predicted_high: number;
+    hits: number;
+    hit_rate: number | null;
+    hit_rate_ci: [number, number] | null;
+    note: string;
+  };
+  baselines: Array<{
+    group: string;
+    arm: string;
+    metric: string;
+    value: number | null;
+    ci_low: number | null;
+    ci_high: number | null;
+    p_value: number | null;
+    n: number;
+    note: string | null;
+  }>;
+  limitations: string[];
+}
+
+export async function fetchResearchValidation(asOf?: string): Promise<ResearchValidation> {
+  const qs = asOf ? `?as_of=${encodeURIComponent(asOf)}` : '';
+  return request(`/api/research/validation${qs}`, { timeoutMs: 180_000 });
+}
+
+export interface CrisisSeriesRow {
+  as_of?: string;
+  cfsi?: number;
+  level?: string;
+  tau?: number;
+  [key: string]: unknown;
+}
+
+export interface CrisisSeriesResponse {
+  campaign_id: string;
+  title: string;
+  as_of: string;
+  window_start: string;
+  window_end: string;
+  rows: CrisisSeriesRow[];
+  error?: string;
+}
+
+export async function fetchCrisisSeries(id: string): Promise<CrisisSeriesResponse> {
+  return request(`/api/research/crisis/${encodeURIComponent(id)}/series`);
 }
