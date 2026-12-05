@@ -21,8 +21,10 @@
 docs/
 ├── INDEX.md                      # 本页
 ├── architecture/                 # 定稿架构与设计规范
+│   ├── README.md                 # 架构文档导读
 │   ├── final-design.md
-│   ├── harness-redesign.md
+│   ├── harness-redesign.md       # §18 为实施进度（Phase 0–3）
+│   ├── fix.md                    # Harness 评审修订
 │   └── frontend-design-system.md
 ├── guides/                       # 开发、发布、排障
 │   ├── development.md

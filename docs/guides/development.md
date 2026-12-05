@@ -18,7 +18,7 @@ pnpm install
 cp .env.example .env
 ```
 
-`.env` 只被 `apps/server` 读取，键值会注入主进程。至少填一个模型密钥（`DEEPSEEK_API_KEY` 或 `TYPESAFE_API_KEY`）才能跑通研判；不填也能启动，只是模型相关功能不可用。
+`.env` 由服务端应用读取（Web 模式在 `apps/server`，桌面模式在 `utilityProcess`），键值经密钥通道注入。至少填一个模型密钥（`DEEPSEEK_API_KEY` 或 `TYPESAFE_API_KEY`）才能跑通研判；不填也能启动，只是模型相关功能不可用。
 
 ## 编译两个 sidecar
 
@@ -64,7 +64,9 @@ pnpm dev
 pnpm dev:desktop
 ```
 
-Electron 读取 `CBR_DEV_URL`（默认 `http://localhost:5173`）加载页面，接口仍走 Vite 代理。生产打包后页面改由 `cbr-app://local/` 提供，API 在 Electron 主进程内直接调用，不再占用端口。
+Electron 读取 `CBR_DEV_URL`（默认 `http://localhost:5173`）加载页面。桌面端渲染层通过 preload 暴露的 `window.cbrBridge` 与 `utilityProcess` 的 `MessagePort` 直连访问 API（业务数据不经过 Main）；纯浏览器模式下 `/api` 回退 Vite 代理到 3847。生产打包后页面由 `cbr-app://local/` 提供，`/api/*` 在 Main 显式 404，业务只在 `utilityProcess` 内处理。
+
+桌面端产物分三份：`dist/main/index.mjs`（极薄 Main）、`dist/preload/index.cjs`（窄桥接）、`dist/utility/index.mjs`（唯一业务与编排中心）。改这三处的入口都在 `apps/desktop/src/{main,preload,utility}`，端口协议在 `apps/desktop/src/shared/bridge.ts`。
 
 Wayland 会话下 Electron 45 会因 Vulkan 不可用崩溃，`apps/desktop/scripts/dev.mjs` 已自动切到 XWayland。
 
@@ -73,8 +75,11 @@ Wayland 会话下 Electron 45 会因 Vulkan 不可用崩溃，`apps/desktop/scri
 ```bash
 pnpm typecheck        # 全仓 TypeScript
 pnpm check            # Biome 规范与格式
-pnpm test             # Vitest
+pnpm test             # Vitest（含 ViewContext 覆盖门禁与 GEPA/蜂群/桥协议单测）
 pnpm verify:contracts # contracts/ 的 Schema 与示例一致性
+pnpm prompts:lint     # Prompt Registry 结构、片段引用与变量一致性
+pnpm smoke:aci        # ACI 动词、门卫、污点传播与信封落盘冒烟
+pnpm eval:gates       # 决策卡四项硬门槛（PIT/数值/证据绑定/越权）
 ```
 
 提交前至少跑 `typecheck` 与 `check`。`knip` 只用于发现未使用导出，不作为阻断项。
@@ -83,10 +88,10 @@ pnpm verify:contracts # contracts/ 的 Schema 与示例一致性
 
 | 路径 | 职责 |
 | --- | --- |
-| `apps/web` | React 19 + Vite 前端，七个空间共用一套设计系统 |
-| `apps/server` | Hono HTTP + SSE，Web 模式的宿主 |
-| `apps/desktop` | Electron 壳、安全存储与本地协议 |
-| `packages/core` | 编排、R0–R5、权限门卫、数据管线 |
+| `apps/web` | React 19 + Vite 前端，八个空间共用一套设计系统与命令表 |
+| `apps/server` | Hono HTTP + SSE，Web 模式的宿主（桌面模式下由 `utilityProcess` 复用同一份 app） |
+| `apps/desktop` | 极薄 Main、窄 preload、`utilityProcess` 业务中心、安全域 B 与安全存储 |
+| `packages/core` | R0–R5 StateGraph、ACI、JEV、控制点、GEPA、权限门卫、数据管线 |
 | `packages/contracts` | 契约类型与校验 |
 | `packages/design-system` | 设计令牌与基础组件 |
 | `packages/a2ui-catalog` / `a2ui-react` | A2UI 白名单目录与渲染器 |
