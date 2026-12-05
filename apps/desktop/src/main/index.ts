@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createCbrApp } from '@cbr-maw/server';
 import type { MenuItemConstructorOptions, WebContents } from 'electron';
 import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } from 'electron';
+import { BRIDGE_PORT_CHANNEL } from '../shared/bridge.js';
+import { type DesktopBridge, startDesktopBridge } from './bridge.js';
 import { isOsintNavigationAllowed, OSINT_PARTITION, osintPermissionGranted } from './osint-sandbox.js';
 import { SafeStorageSecretStore } from './secure-store.js';
 
@@ -49,7 +50,7 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 let mainWin: BrowserWindow | null = null;
-let cbrApp: ReturnType<typeof createCbrApp> | null = null;
+let bridge: DesktopBridge | null = null;
 
 function resolveResourceRoot(): string {
   // Electron 45 在开发态也可能把 app.isPackaged 报成 true（bundled main 场景），
@@ -103,6 +104,10 @@ function createWindow() {
     } catch {
       /* 窗口已关闭或 frame 已释放。 */
     }
+    // 把业务端口交给渲染层（preload 收到后经 contextBridge 暴露为 cbrBridge）。
+    // 业务数据流由此直连 utilityProcess，不再经过 Main。
+    const frame = mainWin?.webContents.mainFrame;
+    if (frame && bridge) frame.send(BRIDGE_PORT_CHANNEL, bridge.rendererPort);
   });
   mainWin.on('closed', () => {
     mainWin = null;
@@ -135,15 +140,28 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler(() => false);
 
   const secrets = new SafeStorageSecretStore(dataHome);
-  cbrApp = createCbrApp({ repoRoot: resourceHome, dataHome, secretStore: secrets });
+  // 业务中心迁到 utilityProcess：Main 只守护它、代理密钥、转发通知。
+  bridge = startDesktopBridge({
+    repoRoot: resourceHome,
+    dataHome,
+    secrets,
+    onActivate: () => {
+      if (mainWin && !mainWin.isDestroyed()) {
+        mainWin.show();
+        mainWin.focus();
+      }
+    },
+  });
 
   const webDist = path.join(resourceHome, 'apps/web/dist');
   const webRoot = fs.existsSync(webDist) ? fs.realpathSync(webDist) : path.resolve(webDist);
   const insideRoot = (candidate: string) => candidate === webRoot || candidate.startsWith(webRoot + path.sep);
   protocol.handle('cbr-app', async (request) => {
     const url = new URL(request.url);
+    // `/api/*` 不再由 Main 提供：业务请求必须走 Renderer ↔ utilityProcess 的
+    // MessagePort 桥（§4 / D12）。此处显式 404，避免误以为业务仍在 Main。
     if (url.pathname.startsWith('/api/')) {
-      return cbrApp!.app.fetch(request);
+      return new Response('Business API is served by the utilityProcess bridge', { status: 404 });
     }
     const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
     const resolved = path.resolve(webRoot, rel);
@@ -334,5 +352,5 @@ function installContextMenu(contents: WebContents) {
 }
 
 app.on('before-quit', async () => {
-  await cbrApp?.shutdown();
+  await bridge?.shutdown();
 });

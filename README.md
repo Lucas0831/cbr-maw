@@ -58,7 +58,7 @@
 ### 3. 七个工作空间与严格 A2UI
 - **导航即路由**：`AI 工作台`、`态势`、`研判`、`研究`、`资料库`、`诊断`、`设置`。路径是唯一真源，刷新与深链接回到同一视图。
 - **AI 工作台**：会话、记忆与页面感知建议统一在顶部入口，侧栏不重复出现同一功能。支持流式回复、会话沉淀与自动归档。
-- **双端 100% 前端复用**：Web 模式由 [`apps/server`](apps/server)（Hono HTTP + SSE）承载；桌面模式在 Electron 主进程内嵌同一个 Hono 应用，页面走 `cbr-app://local/`，不再占用本地端口。
+- **双端 100% 前端复用**：Web 模式由 [`apps/server`](apps/server)（Hono HTTP + SSE）承载；桌面模式把同一个 Hono 应用放进 Electron `utilityProcess`（唯一业务与编排中心），渲染层经 `MessagePort` 直连、业务数据不经过极薄的 Main（Main 只做窗口、`safeStorage` 密钥代理与系统通知），页面走 `cbr-app://local/`，不占用本地端口。
 - **设计系统与协议门卫**：基于 [`packages/design-system`](packages/design-system)（React 19 + Tailwind CSS v4 原生 OKLCH 灰阶，明暗双套 WCAG 2.2 AA），由 [`packages/a2ui-catalog`](packages/a2ui-catalog) 与 [`packages/a2ui-react`](packages/a2ui-react) 校验生成式界面组件，越权组件不渲染。
 
 ### 4. Agent Harness v2：研究单元 · ACI · 双轨编排
@@ -175,7 +175,7 @@ flowchart LR
     end
 
     W <-->|"HTTP / SSE :3847"| S
-    D -->|"cbr-app://local · 进程内调用"| S
+    D -->|"Main 守护 → utilityProcess · MessagePort 直连"| S
     S <--> C
     C --- K
     C <-->|"stdio NDJSON"| RK
