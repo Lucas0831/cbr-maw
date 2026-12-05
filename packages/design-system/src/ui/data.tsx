@@ -80,17 +80,23 @@ export const TableCell: React.FC<{
   align?: 'left' | 'right';
   mono?: boolean;
   muted?: boolean;
+  rowHeader?: boolean;
   className?: string;
-}> = ({ children, align = 'left', mono = false, muted = false, className }) => (
-  <td
-    className={cn(
-      'px-3 py-2.5 align-top',
-      align === 'right' ? 'text-right' : 'text-left',
-      mono && 'font-mono-code tabular-nums',
-      muted ? 'text-[var(--text-tertiary)]' : 'text-[var(--text-secondary)]',
-      className,
-    )}
-  >
-    {children}
-  </td>
-);
+}> = ({ children, align = 'left', mono = false, muted = false, rowHeader = false, className }) => {
+  const classes = cn(
+    'px-3 py-2.5 align-top',
+    align === 'right' ? 'text-right' : 'text-left',
+    mono && 'font-mono-code tabular-nums',
+    muted ? 'text-[var(--text-tertiary)]' : 'text-[var(--text-secondary)]',
+    rowHeader && 'font-medium text-[var(--text-primary)]',
+    className,
+  );
+  if (rowHeader) {
+    return (
+      <th scope="row" className={classes}>
+        {children}
+      </th>
+    );
+  }
+  return <td className={classes}>{children}</td>;
+};

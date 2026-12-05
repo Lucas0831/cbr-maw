@@ -7,6 +7,7 @@ import type {
   CampaignMeta,
   CardDelta,
   DecisionCard,
+  HarnessFingerprint,
   InitStatus,
   LedgerStats,
   MonitorConfig,
@@ -792,4 +793,98 @@ export async function promoteBrainstormMessage(
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+// ---------------------------------------------------------------------------
+// 研究：消融实验与历史危机回测
+// ---------------------------------------------------------------------------
+
+export interface ExperimentRunPayload {
+  preset: 'P1' | 'P2' | 'P3';
+  arms: Array<'single' | 'independent' | 'collaborative'>;
+  weak_evidence: boolean;
+  enable_mi_memory: boolean;
+  lock_models: boolean;
+  dates: string[];
+}
+
+export interface ExperimentArmRow {
+  arm: string;
+  l_action: number;
+  governance_penalty: number;
+  coordination_cost: number;
+  legacy_signal_loss: number;
+  draft_rejection_rate: number;
+  evidence_gated_completion: number;
+  samples: number;
+  p_value: number | null;
+  ci_95: [number, number] | null;
+  runs_ok: number;
+  runs_failed: number;
+}
+
+export interface ExperimentReportResponse {
+  experiment_id: string;
+  preset: 'P1' | 'P2' | 'P3';
+  backend: 'deterministic_kernel' | 'real_llm' | 'partial';
+  created_at: string;
+  config: ExperimentRunPayload;
+  harness_fingerprint: HarnessFingerprint | null;
+  results: ExperimentArmRow[];
+  honesty_note: string;
+  error?: string;
+}
+
+export async function fetchExperiments(): Promise<ExperimentReportResponse[]> {
+  return request<ExperimentReportResponse[]>('/api/experiments');
+}
+
+export async function runAblation(
+  payload: ExperimentRunPayload,
+  signal?: AbortSignal,
+): Promise<ExperimentReportResponse> {
+  return request<ExperimentReportResponse>('/api/experiments/run', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    signal,
+    timeoutMs: 300_000,
+  });
+}
+
+export function experimentExportUrl(id: string, format: 'md' | 'csv' | 'latex'): string {
+  return `/api/experiments/${encodeURIComponent(id)}/export?format=${format}`;
+}
+
+export interface BacktestHorizon {
+  h: number;
+  dayOffset: number;
+  level: string | null;
+  reachedHigh: boolean | null;
+}
+
+export interface BacktestCase {
+  campaign_id: string;
+  title: string;
+  as_of: string;
+  available: boolean;
+  baseline?: { level: string; cfsi: number };
+  horizons?: BacktestHorizon[];
+  hit?: boolean;
+}
+
+export interface BacktestResponse {
+  cases: BacktestCase[];
+  summary: {
+    total: number;
+    available: number;
+    predicted_high: number;
+    hits: number;
+    hit_rate: number | null;
+    note: string;
+  };
+  error?: string;
+}
+
+export async function fetchBacktest(signal?: AbortSignal): Promise<BacktestResponse> {
+  return request<BacktestResponse>('/api/backtest', { signal, timeoutMs: 120_000 });
 }
