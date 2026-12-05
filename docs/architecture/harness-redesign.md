@@ -650,7 +650,8 @@ export interface RecallHit {
 - ✅ **控制点接入探索轨道运行时循环（§8.1 剩余决策点）**：`harness/explore-agent.ts` 的 `stopWhen` 改为异步停止条件，每步结束后调 `shouldStopExploring` 判断证据是否充分（步数硬上限仍为确定性强制，不消耗决策层）；`fetch` 结果经 `scoreRelevance` 过滤低相关正文（低于阈值只回传「已过滤」句柄，不进主上下文）；`note`/`cite` 两个 L0 写动作接入 `shouldEscalateToHuman` 升级闸门（决策层只能升级、不能降级，未配置或低置信度放行，升级时返回 `E_NEED_LOGIN` 并指向 `ask_human`，且**写动作在闸门拒绝时不落盘**）；收尾经 `chooseUiTemplate` 选动态 UI 模板，判定与模板随线程 JSONL 留痕。服务端 `/api/agent/chat` 已注入 `decisionPort`，并在事件 `detail` 中回传 `ui_template` 与 `stop`。
 - ✅ **论文 R0–R5 迁 LangGraph `StateGraph`（§6.2）**：新增 `agents/paper-graph.ts`，以 `Annotation.Root` 定义 `PaperRunState`（证据池、限制、覆盖度、角色卡、语义核验、冲突、决策卡等全部累加器），拓扑固定为 `mi → memory → r0 → r1 → r2 → r3 → r4 → r5`，全部通道为 LastValue（整体替换，避免累加型 reducer 重复计数）。`InvestigationOrchestrator` 改为实现 `PaperGraphHost`，原 `run()` 的六段逻辑原样拆为 `stageMi`…`stageR5` 节点（**零黑盒 Prompt、阶段语义不变**），其中 R1 从原先与 R2 合并拆为独立的「显式证据共享」节点，R2 节点对角色卡做深拷贝后再写回 claim 的 `status`/`confidence`，避免污染上游状态。`run()` 现直接驱动图执行并返回最终决策卡。
 - ✅ **`utilityProcess` 迁出与 `MessagePort` 直连（§4 / D12）**：新增 `apps/desktop/src/utility/index.ts` 作为唯一业务与编排中心，在 utilityProcess 内运行 Hono app；`apps/desktop/src/main/bridge.ts` 用两条 `MessageChannelMain` 分别建立「Main ↔ utilityProcess」密钥通道与「Renderer ↔ utilityProcess」业务通道，Main 只负责端口分发、`safeStorage` 代理、系统通知转发与优雅退出。`preload` 把业务端口经 `contextBridge` 暴露为 `window.cbrBridge`（含 `send`/`stream`/`cancel`，取消用调用方令牌避开 `AbortSignal` 不可结构化克隆的限制，`FormData` 在 preload 序列化为 base64）。`apps/web/src/lib/bridge.ts` 新增传输层抽象：桌面端走 MessagePort 桥，浏览器/开发态回退同源 fetch；`lib/api.ts` 不再直接 `fetch`，SSE 流式响应经桥逐块下发。Main 的 `/api/*` 显式 404，业务数据流不再经过 Main。新增 `bridge.test.ts` 以 worker `MessageChannel` 覆盖非流式/流式/取消/密钥代理四条链路。
-- ⬜ 多蜂群黑板并发调度、OSINT 抓取执行、GEPA 离线优化闭环、Brainstorm 前端群聊页、全空间 ViewContext 覆盖与 lint 门禁。
+- ✅ **GEPA 离线优化闭环（§13.3 / D19）**：新增 `evaluation/gepa.ts`，以 `@ax-llm/ax`（`AxGEPA` 帕累托演化）为真实优化器，经 `GepaEngine` 播种接口惰性加载、离线可注入确定性替身。确定性层全部可重放、可单测：`gepaMetric`（拒绝字面数值、必须保留 `{{占位符}}`、奖励覆盖失败反馈）、`acceptGepaProposals`（候选硬门槛全过 + 软指标相对基线不显著退化，任一硬门槛失败整批一票否决）、`submitGepaProposals`（验收通过才投进本地收件箱 `gepa_patch`，等人工审批，绝不自动晋升）。GEPA 产物只作候选提案，不直接改 `configs/prompts/`；模块经子路径 `@cbr-maw/core/evaluation/gepa` 暴露，不进桌面/服务端运行包以免拖大体积。
+- ⬜ 多蜂群黑板并发调度、OSINT 抓取执行、Brainstorm 前端群聊页、全空间 ViewContext 覆盖与 lint 门禁。
 
 ### Phase 2 / 3（未开始）
 
@@ -660,4 +661,4 @@ export interface RecallHit {
 - ✅ **JEV 控制点库（§8.1 剩余决策点）**：`llm/control-points.ts` 提供探索停止判定、HITL 升级（L1/L2 静态强制、JEV 只升不降）、OSINT 相关性评分、动态 UI 模板路由；每个都返回 `decided/confidence`，不可用或低置信度走保守确定性默认分支，纯函数可离线重放与消融。
 - ✅ **Brainstorm 半透膜沙箱（§9.2）**：`collab/brainstorm.ts` 实现「读共享（按 PIT 过滤未来证据）· 写沙箱（强制 `hypothesis`，绝不自动晋升）」，硬性最大轮数/token 预算，晋升必须绑定证据并经收件箱人审；`/api/brainstorm/*` 接线。
 - ✅ **Chromium OSINT 沙箱安全基线（§12.3/§14）**：`apps/desktop/src/main/osint-sandbox.ts` 以纯数据固化 `persist:osint` 分区、零 preload、`sandbox/contextIsolation`、`nodeIntegration=false`、权限全拒、导航按源精确比对（拦截 `cbr-app/file/devtools`）；main 进程用 `session.fromPartition` 挂载会话级守卫，单测断言 `webPreferences` 与导航白名单。
-- ⬜ 多蜂群黑板并发调度、OSINT 抓取执行（webRequest/CDP 捕获与登录窗）、GEPA 离线优化闭环、Brainstorm 前端群聊页。
+- ⬜ 多蜂群黑板并发调度、OSINT 抓取执行（webRequest/CDP 捕获与登录窗）、Brainstorm 前端群聊页。

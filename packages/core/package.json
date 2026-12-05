@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./evaluation/gepa": {
+      "types": "./dist/evaluation/gepa.d.ts",
+      "import": "./dist/evaluation/gepa.js"
     }
   },
   "scripts": {
@@ -17,6 +21,7 @@
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.96",
+    "@ax-llm/ax": "25.4.13",
     "@cbr-maw/contracts": "workspace:*",
     "@langchain/langgraph": "1.7.0",
     "ai": "^7.0.183",

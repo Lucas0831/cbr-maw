@@ -20,7 +20,7 @@ import { interpretChoice } from '../llm/decision-port.js';
  * 下 SQLite ABI 风险，并支持崩溃后按行自愈读取。
  */
 
-export type ProposalTarget = 'blackboard' | 'wiki' | 'skill';
+export type ProposalTarget = 'blackboard' | 'wiki' | 'skill' | 'prompt';
 export type ProposalStatus = 'candidate' | 'promoted' | 'conflict_kept' | 'rejected';
 
 export interface ProposalProvenance {
