@@ -91,6 +91,7 @@
 - 开局即载入五大真实历史危机档案：**2024 日元套息逆转**、**2022 美联储加息**、**2020 疫情冲击**、**2019 汇率破 7**、**2018 贸易摩擦**。
 - 内置消融实验、回测对比与可复现基准流水线（[`tools/build_campaigns.mjs`](tools/build_campaigns.mjs)、[`tools/build_demo_db.mjs`](tools/build_demo_db.mjs)）。
 - 新手引导与教程演示库随包分发，首次进入即可跑通全部工具。
+- 首次启动向导分为欢迎、主题与涨跌配色、模型接入、进入方式四步；偏好保存在本地，也可从设置重新打开向导。
 
 ### 7. 桌面端安全基线
 - **双安全域物理隔离**：安全域 A（`cbr-app://local`）承载界面；安全域 B（Chromium `persist:osint`）承载 OSINT 抓取，零 preload、无内部 IPC、永不接触密钥。
