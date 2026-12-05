@@ -676,3 +676,6 @@ export interface RecallHit {
 - ✅ **宿主边界收口**：`apps/server/src/index.ts` 标注为 **dev/debug HTTP 宿主**，生产打包不包含；`final-design.md` 重写为「桌面唯一交付」，运行拓扑统一指向本文 §4。
 - ✅ **前端兜底收敛**：`apps/web/src/lib/desktop.ts` 统一 `desktopBridge()` 判空，`AppShell` / `WindowControls` 共用；`matchMedia` 仅保留 `prefers-reduced-motion`，Hash 路由不变。
 - ✅ **Monitor / Steward 暂不拆第二个 utilityProcess**：二者与交互会话共享受控并发调度器（交互优先、后台可降级），真正的崩溃源已由独立 Rust 侧车隔离；再拆 Node 进程只会增加 IPC、密钥通道与生命周期复杂度。若未来后台任务出现独立 CPU 争抢，再按 `MonitorService` 边界评估。
+- ✅ **真 Electron + 真实 key 端到端 bench（`pnpm smoke:desktop`）**：Xvfb 拉起生产构建，CDP 在渲染层直接调 `window.cbrBridge`，真实激活 `jpy-carry-2024` 并跑 R0–R5，在 R0 阶段 SIGKILL utilityProcess，再同 `threadId` 续跑。最近一次 18/18 通过：握手 252ms、utility 重启恢复到重新握手 505ms、续跑 250.9s、决策卡 26,911 tokens、`quantitative_verified=true`、`harness_fingerprint` 齐全；检查点按 thread 落盘 31,245B，续跑未重跑 MI/MEMORY 且复用同一 `run_id`。该 bench 同时抓出并修复了一个单测无法覆盖的真 bug：`WebFrameMain.send` 只做结构化克隆、不能 transfer `MessagePortMain`，必须改用 `webContents.postMessage(channel, null, [port])`。
+- ✅ **续跑运行期回调重注入**：检查点不序列化函数，`runPaperGraph` 在续跑时于每个节点入口重新注入 `onEvent`，保证重启后的阶段仍能推送过程事件；测试断言续跑只发 `R3/R4/R5` 事件而不重发 `MI/MEMORY`。
+- ✅ **数据根与断点续跑入口**：Main 支持 `CBR_DATA_HOME` 覆盖（与 `resolveDataHome` 同语义）；`/api/investigations/run` 接受可选 `threadId`，桌面端与 dev 宿主走同一条检查点续跑路径。

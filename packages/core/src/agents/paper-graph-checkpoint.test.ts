@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { DecisionCard } from '@cbr-maw/contracts';
+import type { DecisionCard, RunEvent } from '@cbr-maw/contracts';
 import { describe, expect, it } from 'vitest';
 import { JsonlCheckpointSaver } from '../harness/jsonl-checkpointer.js';
 import type { RunInvestigationInput } from './orchestrator.js';
@@ -79,10 +79,28 @@ const input: RunInvestigationInput = {
   },
 };
 
-/** 记录节点调用；`failAt` 命中的节点抛错，用于制造中途失败。 */
+const STAGE: Record<string, RunEvent['stage']> = {
+  mi: 'MI',
+  memory: 'MEMORY',
+  r0: 'R0',
+  r1: 'R1',
+  r2: 'R2',
+  r3: 'R3',
+  r4: 'R4',
+  r5: 'R5',
+};
+
+/** 记录节点调用并发出过程事件；`failAt` 命中的节点抛错，用于制造中途失败。 */
 function hostWithFailure(order: string[], failAt?: string): PaperGraphHost {
   const node = (name: string) => async (state: PaperRunState): Promise<PaperRunState> => {
     order.push(name);
+    state.onEvent?.({
+      ts: new Date().toISOString(),
+      run_id: state.runId,
+      stage: STAGE[name],
+      kind: 'stage_start',
+      message: name,
+    });
     if (name === failAt) throw new Error(`${name} failed`);
     return { ...state, limitations: [...state.limitations, `${name}:ok`] };
   };
@@ -96,6 +114,13 @@ function hostWithFailure(order: string[], failAt?: string): PaperGraphHost {
     stageR4: node('r4'),
     stageR5: async (state) => {
       order.push('r5');
+      state.onEvent?.({
+        ts: new Date().toISOString(),
+        run_id: state.runId,
+        stage: 'R5',
+        kind: 'stage_start',
+        message: 'r5',
+      });
       return { ...state, card: card(state.runId) };
     },
   };
@@ -109,23 +134,33 @@ describe('paper graph JSONL checkpointer', () => {
   it('persists checkpoints and resumes from the failed stage', async () => {
     const dir = tmpDir();
     const firstOrder: string[] = [];
+    const firstEvents: string[] = [];
     await expect(
-      runPaperGraph(hostWithFailure(firstOrder, 'r3'), input, {
-        checkpointer: new JsonlCheckpointSaver({ dir }),
-        threadId: 'paper-t1',
-      }),
+      runPaperGraph(
+        hostWithFailure(firstOrder, 'r3'),
+        { ...input, onEvent: (ev) => firstEvents.push(ev.stage) },
+        { checkpointer: new JsonlCheckpointSaver({ dir }), threadId: 'paper-t1' },
+      ),
     ).rejects.toThrow('r3 failed');
     expect(firstOrder).toEqual(['mi', 'memory', 'r0', 'r1', 'r2', 'r3']);
     expect(fs.existsSync(path.join(dir, 'paper-t1.jsonl'))).toBe(true);
 
     const resumeOrder: string[] = [];
-    const result = await runPaperGraph(hostWithFailure(resumeOrder), input, {
-      // 新实例从 JSONL 回放，证明检查点真的落盘而不是内存残留。
-      checkpointer: new JsonlCheckpointSaver({ dir }),
-      threadId: 'paper-t1',
-    });
+    const resumeEvents: string[] = [];
+    const result = await runPaperGraph(
+      hostWithFailure(resumeOrder),
+      // 续跑时 onEvent 不在检查点里：必须由运行期重新注入，否则过程事件全丢。
+      { ...input, onEvent: (ev) => resumeEvents.push(ev.stage) },
+      {
+        // 新实例从 JSONL 回放，证明检查点真的落盘而不是内存残留。
+        checkpointer: new JsonlCheckpointSaver({ dir }),
+        threadId: 'paper-t1',
+      },
+    );
 
     expect(resumeOrder).toEqual(['r3', 'r4', 'r5']);
+    expect(firstEvents).toEqual(['MI', 'MEMORY', 'R0', 'R1', 'R2', 'R3']);
+    expect(resumeEvents).toEqual(['R3', 'R4', 'R5']);
     expect(result.run_id).toBeTruthy();
   });
 

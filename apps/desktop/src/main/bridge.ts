@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { SecretStore } from '@cbr-maw/core';
-import type { UtilityProcess, WebFrameMain } from 'electron';
+import type { UtilityProcess, WebContents } from 'electron';
 import { MessageChannelMain, Notification, utilityProcess } from 'electron';
 import {
   BRIDGE_PORT_CHANNEL,
@@ -28,7 +28,7 @@ import {
 
 export interface DesktopBridge {
   /** 渲染层请求业务端口（每次调用都新建一条 MessageChannelMain）。 */
-  connectRenderer(frame: WebFrameMain): void;
+  connectRenderer(contents: WebContents): void;
   shutdown(): Promise<void>;
 }
 
@@ -53,18 +53,18 @@ export function startDesktopBridge(opts: DesktopBridgeOptions): DesktopBridge {
   let utility: UtilityProcess | null = null;
   let utilityReady = false;
   let secretServer: SecretServer | null = null;
-  let lastFrame: WebFrameMain | null = null;
+  let lastRenderer: WebContents | null = null;
   let restartTimer: NodeJS.Timeout | null = null;
   let restartAttempt = 0;
   let shuttingDown = false;
 
   const notify = (status: BridgeStatus): void => {
-    const frame = lastFrame;
-    if (!frame) return;
+    const contents = lastRenderer;
+    if (!contents || contents.isDestroyed()) return;
     try {
-      frame.send(BRIDGE_STATUS_CHANNEL, { status });
+      contents.send(BRIDGE_STATUS_CHANNEL, { status });
     } catch {
-      /* 窗口已销毁：下一轮握手会带来新的 frame。 */
+      /* 窗口已销毁：下一轮握手会带来新的 contents。 */
     }
   };
 
@@ -74,20 +74,22 @@ export function startDesktopBridge(opts: DesktopBridgeOptions): DesktopBridge {
    * - `port1` 经 `mainFrame.send` 交给渲染层。
    * 这样 reload / 重启后都不会重复 transfer 已失效的 MessagePortMain。
    */
-  const handshake = (frame: WebFrameMain): void => {
-    if (!utility || !utilityReady || frame.isDestroyed()) return;
+  const handshake = (contents: WebContents): void => {
+    if (!utility || !utilityReady || contents.isDestroyed()) return;
     const business = new MessageChannelMain();
     utility.postMessage({ kind: 'renderer-port' }, [business.port2]);
     try {
-      frame.send(BRIDGE_PORT_CHANNEL, business.port1);
+      // 必须用 `webContents.postMessage` 的 transfer 列表转移 MessagePortMain；
+      // `webFrameMain.send` 只做结构化克隆，会把端口当成不可克隆对象直接抛错。
+      contents.postMessage(BRIDGE_PORT_CHANNEL, null, [business.port1]);
     } catch {
       /* 渲染层正在导航：新页面加载后 preload 会再次请求。 */
     }
   };
 
-  const connectRenderer = (frame: WebFrameMain): void => {
-    lastFrame = frame;
-    handshake(frame);
+  const connectRenderer = (contents: WebContents): void => {
+    lastRenderer = contents;
+    handshake(contents);
   };
 
   const spawn = (): void => {
@@ -116,7 +118,7 @@ export function startDesktopBridge(opts: DesktopBridgeOptions): DesktopBridge {
         // utilityProcess 已挂好 renderer-port 监听：把之前缓存的握手补上。
         utilityReady = true;
         restartAttempt = 0;
-        if (lastFrame) handshake(lastFrame);
+        if (lastRenderer) handshake(lastRenderer);
       }
     });
 

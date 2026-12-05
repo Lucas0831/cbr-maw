@@ -559,13 +559,20 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
   });
 
   app.post('/api/investigations/run', async (c) => {
-    const body = (await c.req.json()) as { asOf: string; campaignId?: string; flags?: unknown };
+    const body = (await c.req.json()) as {
+      asOf: string;
+      campaignId?: string;
+      /** 断点续跑线程：同一 threadId 再次提交时从最近检查点继续。 */
+      threadId?: string;
+      flags?: unknown;
+    };
     const flags = AblationFlagsSchema.parse(body.flags ?? {});
     return streamSSE(c, async (stream) => {
       try {
         const card = await orchestrator.run({
           asOf: body.asOf,
           campaignId: body.campaignId,
+          threadId: body.threadId,
           flags,
           onEvent: async (ev) => {
             // 先落盘再推送：桌面端崩溃/关窗后仍能回放整条过程链。

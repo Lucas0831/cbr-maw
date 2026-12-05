@@ -98,6 +98,31 @@ pnpm smoke:aci        # ACI 动词、门卫、污点传播与信封落盘冒烟
 pnpm eval:gates       # 决策卡四项硬门槛（PIT/数值/证据绑定/越权）
 ```
 
+### 真 Electron 桥 bench
+
+```bash
+pnpm build && pnpm --filter @cbr-maw/desktop build
+pnpm smoke:desktop
+```
+
+前提：`.env` 已有真实模型密钥；本机有 Xvfb（无窗口环境下自动拉起），
+且 `build/bin/cbr-kernel` 与当前契约版本一致（`pnpm verify:contracts` 不会检查二进制，
+升级契约后需 `cargo build --release` 并更新 `build/bin/`）。
+
+它会用生产构建启动 Electron，经 CDP 在渲染层直接调用 `window.cbrBridge`：
+真实激活历史危机档案、跑 R0–R5、在 R0 阶段 SIGKILL utilityProcess、验证自动重启与
+重新握手，再用同一 `threadId` 续跑并断言复用同一 `run_id`、未重跑 MI/MEMORY。
+临时数据复制自 `data/demo`，报告写到 `.local-workspace/smoke/`。
+
+只想验证 Electron / CDP / 桥 / 真实密钥链路而不跑模型时：
+
+```bash
+SMOKE_DRY=1 pnpm smoke:desktop
+```
+
+桌面端数据根可用 `CBR_DATA_HOME` 覆盖（默认 Electron `userData/cbr-maw-data`），
+与 CLI 侧 `resolveDataHome` 语义一致。
+
 提交前至少跑 `typecheck` 与 `check`。`knip` 只用于发现未使用导出，不作为阻断项。
 
 ## 目录速查
