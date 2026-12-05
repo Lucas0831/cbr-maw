@@ -59,7 +59,7 @@ export class AgentStore {
     try {
       const raw = fs.readFileSync(this.indexFile, 'utf8');
       const parsed = JSON.parse(raw) as AgentSession[];
-      // 旧索引可能只有 v1 的 7 个字段：按契约默认值补齐研究单元字段。
+      // 索引缺少研究单元字段时：按契约默认值补齐研究单元字段。
       this.indexCache = Array.isArray(parsed) ? parsed.map((s) => AgentSessionSchema.parse(s)) : [];
     } catch {
       this.indexCache = [];
