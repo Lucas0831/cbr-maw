@@ -1,4 +1,5 @@
 import {
+  ContextMenu as RContextMenu,
   Dialog as RDialog,
   DropdownMenu as RDropdownMenu,
   HoverCard as RHoverCard,
@@ -276,4 +277,53 @@ export const DropdownMenuItem: React.FC<{
 
 export const DropdownMenuSeparator: React.FC = () => (
   <RDropdownMenu.Separator className="-mx-1 my-1 h-px bg-[var(--border-subtle)]" />
+);
+
+// ---------------------------------------------------------------------------
+// ContextMenu —— 桌面端右键菜单，与 DropdownMenu 同一视觉口径
+// ---------------------------------------------------------------------------
+export const ContextMenu = RContextMenu.Root;
+export const ContextMenuTrigger = RContextMenu.Trigger;
+
+export const ContextMenuContent: React.FC<{
+  children: React.ReactNode;
+  className?: string;
+}> = ({ children, className }) => (
+  <RContextMenu.Portal>
+    <RContextMenu.Content
+      className={cn(
+        'z-[var(--z-modal)] min-w-44 overflow-hidden rounded-lg border border-[var(--border-default)]',
+        'bg-[var(--surface-overlay)] p-1 shadow-[var(--shadow-e3)]',
+        'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+        className,
+      )}
+    >
+      {children}
+    </RContextMenu.Content>
+  </RContextMenu.Portal>
+);
+
+export const ContextMenuItem: React.FC<{
+  children: React.ReactNode;
+  onSelect?: (event: Event) => void;
+  disabled?: boolean;
+  className?: string;
+}> = ({ children, onSelect, disabled, className }) => (
+  <RContextMenu.Item
+    onSelect={onSelect}
+    disabled={disabled}
+    className={cn(
+      'flex cursor-default select-none items-center gap-2 rounded-md px-2.5 py-2 text-body outline-none',
+      'text-[var(--text-secondary)]',
+      'data-[highlighted]:bg-[var(--surface-elevated)] data-[highlighted]:text-[var(--text-primary)]',
+      'data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
+      className,
+    )}
+  >
+    {children}
+  </RContextMenu.Item>
+);
+
+export const ContextMenuSeparator: React.FC = () => (
+  <RContextMenu.Separator className="-mx-1 my-1 h-px bg-[var(--border-subtle)]" />
 );

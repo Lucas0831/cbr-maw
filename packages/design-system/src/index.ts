@@ -40,6 +40,24 @@ export const VIZ_PALETTE_LIGHT = [
   '#A21CAF',
 ] as const;
 
+/**
+ * Token 数量的唯一展示口径：过万用「万」，过亿用「亿」，避免 k/M/原始数字混用。
+ * 仅用于展示，不参与计算。
+ */
+export function formatTokenCount(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  const abs = Math.abs(value);
+  if (abs >= 100_000_000) {
+    const text = (value / 100_000_000).toFixed(1).replace(/\.0$/, '');
+    return `${text}亿`;
+  }
+  if (abs >= 10_000) {
+    const text = (value / 10_000).toFixed(1).replace(/\.0$/, '');
+    return `${text}万`;
+  }
+  return String(Math.round(value));
+}
+
 export function formatSignedChange(
   value: number,
   convention: 'cn' | 'intl' | 'mono' = 'cn',
