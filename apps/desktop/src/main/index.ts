@@ -128,7 +128,11 @@ function createWindow() {
 
 app.whenReady().then(() => {
   const resourceHome = resolveResourceRoot();
-  const dataHome = path.join(app.getPath('userData'), 'cbr-maw-data');
+  // 数据根与 `@cbr-maw/core` 的 `resolveDataHome` 保持同一覆盖语义：
+  // 显式 CBR_DATA_HOME 优先，否则落在 Electron userData 下。
+  const dataHome = process.env.CBR_DATA_HOME
+    ? path.resolve(process.env.CBR_DATA_HOME)
+    : path.join(app.getPath('userData'), 'cbr-maw-data');
   fs.mkdirSync(dataHome, { recursive: true });
 
   app.setName('CBR-MAW');
@@ -205,7 +209,7 @@ app.whenReady().then(() => {
   // 渲染层主动请求业务端口：每次请求都新建通道，reload 与 utilityProcess 重启
   // 后都走同一条握手路径，绝不重复 transfer 已失效的 MessagePortMain。
   ipcMain.on(BRIDGE_REQUEST_CHANNEL, (event) => {
-    bridge?.connectRenderer(event.sender.mainFrame);
+    bridge?.connectRenderer(event.sender);
   });
 
   ipcMain.handle('cbr:window:minimize', () => mainWin?.minimize());

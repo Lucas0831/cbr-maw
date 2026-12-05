@@ -297,6 +297,7 @@ CBR-MAW/
 | `pnpm --filter @cbr-maw/desktop package:win` | 打包 Windows 安装包 |
 | `pnpm --filter @cbr-maw/desktop package:mac` | 打包 macOS dmg |
 | `pnpm test` | 运行全仓 Vitest 单元测试 |
+| `pnpm smoke:desktop` | 真 Electron + 真实 key 的桌面桥端到端烟测/bench（`SMOKE_DRY=1` 只验链路） |
 | `pnpm typecheck` | 运行全仓 TypeScript 类型检查 |
 | `pnpm check` | 运行 Biome 代码规范与格式化检查 |
 | `pnpm verify:contracts` | 校验 `contracts/` Schema 与示例一致性 |

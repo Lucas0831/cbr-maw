@@ -177,13 +177,38 @@ export interface RunPaperGraphOptions {
   threadId?: string;
 }
 
+/**
+ * 检查点会丢运行期回调（函数不可序列化）。续跑时在每个节点入口重新注入
+ * `onEvent`，保证重启后的阶段仍然能推送过程事件；`runId` 等可序列化状态
+ * 由检查点恢复，两者互不覆盖。
+ */
+function withRuntimeSink(host: PaperGraphHost, onEvent: RunInvestigationInput['onEvent']): PaperGraphHost {
+  if (!onEvent) return host;
+  const wrap =
+    (stage: (state: PaperRunState) => Promise<PaperRunState>) =>
+    (state: PaperRunState): Promise<PaperRunState> =>
+      stage({ ...state, onEvent });
+  return {
+    stageMi: wrap(host.stageMi.bind(host)),
+    stageMemory: wrap(host.stageMemory.bind(host)),
+    stageR0: wrap(host.stageR0.bind(host)),
+    stageR1: wrap(host.stageR1.bind(host)),
+    stageR2: wrap(host.stageR2.bind(host)),
+    stageR3: wrap(host.stageR3.bind(host)),
+    stageR4: wrap(host.stageR4.bind(host)),
+    stageR5: wrap(host.stageR5.bind(host)),
+  };
+}
+
 /** 运行论文轨道并返回最终决策卡；给定 threadId 时支持按阶段断点续跑。 */
 export async function runPaperGraph(
   host: PaperGraphHost,
   input: RunInvestigationInput,
   options: RunPaperGraphOptions = {},
 ): Promise<DecisionCard> {
-  const graph = buildPaperGraph(host, { checkpointer: options.checkpointer });
+  const graph = buildPaperGraph(withRuntimeSink(host, input.onEvent), {
+    checkpointer: options.checkpointer,
+  });
   const config =
     options.checkpointer && options.threadId ? { configurable: { thread_id: options.threadId } } : undefined;
 
