@@ -1,9 +1,8 @@
 import type { AgentSession } from '@cbr-maw/contracts';
 import { IconButton, Spinner, Tooltip } from '@cbr-maw/design-system';
-import { useGSAP } from '@gsap/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { gsap } from 'gsap';
-import { Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
+import { Loader2, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -62,11 +61,13 @@ export const SessionList: React.FC<SessionListProps> = ({ variant, withSearch, f
   const [search, setSearch] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
-  const listRef = useRef<HTMLDivElement>(null);
-  const barRef = useRef<HTMLSpanElement>(null);
-  const barPlaced = useRef(false);
 
-  const sessionsQuery = useQuery({ queryKey: ['agent-sessions'], queryFn: fetchAgentSessions });
+  const sessionsQuery = useQuery({
+    queryKey: ['agent-sessions'],
+    queryFn: fetchAgentSessions,
+    // 运行中/未读在别处变化时，会话栏要尽快跟上，但不需要高频。
+    refetchInterval: 2_500,
+  });
   const sessions = sessionsQuery.data ?? [];
 
   const filtered = useMemo(() => {
@@ -77,11 +78,15 @@ export const SessionList: React.FC<SessionListProps> = ({ variant, withSearch, f
     );
   }, [sessions, search]);
 
+  const needsAttention = (s: AgentSession) =>
+    s.last_run_status === 'running' || s.last_run_status === 'failed' || s.unread;
+
   const pinned = filtered.filter((s) => s.pinned);
+  const attention = filtered.filter((s) => !s.pinned && needsAttention(s));
   const groups = useMemo(() => {
     const buckets = new Map<string, AgentSession[]>();
     for (const session of filtered) {
-      if (session.pinned) continue;
+      if (session.pinned || needsAttention(session)) continue;
       const key = dayGroup(session.updated_at);
       const bucket = buckets.get(key);
       if (bucket) bucket.push(session);
@@ -146,41 +151,8 @@ export const SessionList: React.FC<SessionListProps> = ({ variant, withSearch, f
     />
   );
 
-  // 当前会话的光斑在列表内滑动，和主导航那条线是同一套动画语言。
-  useGSAP(
-    () => {
-      const bar = barRef.current;
-      const list = listRef.current;
-      if (!bar || !list) return;
-      const target = list.querySelector<HTMLElement>('[data-session-active="true"]');
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (!target) {
-        gsap.to(bar, { autoAlpha: 0, duration: reduce ? 0 : 0.15 });
-        return;
-      }
-      const listRect = list.getBoundingClientRect();
-      const rect = target.getBoundingClientRect();
-      const height = 14;
-      const x = rect.left - listRect.left + list.scrollLeft;
-      const y = rect.top - listRect.top + list.scrollTop + (rect.height - height) / 2;
-      if (!barPlaced.current || reduce) {
-        gsap.set(bar, { x, y, height, autoAlpha: 1 });
-        barPlaced.current = true;
-        return;
-      }
-      gsap.to(bar, {
-        x,
-        y,
-        height,
-        autoAlpha: 1,
-        duration: 0.32,
-        ease: 'power3.out',
-        overwrite: 'auto',
-      });
-    },
-    { dependencies: [activeSessionId, filtered.length, pinned.length], scope: listRef },
-  );
-
+  // 选中条由 motion 的共享布局动画驱动：直接挂在活动行内，
+  // 跨分组/滚动/到顶都由布局投影计算，不再手写 getBoundingClientRect，避免错位。
   return (
     <div className={`flex min-h-0 flex-col ${fill ? 'flex-1' : ''}`}>
       <div className="flex shrink-0 items-center justify-between gap-1 px-1 pb-1.5">
@@ -213,16 +185,10 @@ export const SessionList: React.FC<SessionListProps> = ({ variant, withSearch, f
       ) : null}
 
       <div
-        ref={listRef}
         className={`relative min-h-0 overflow-y-auto overscroll-contain ${
           fill ? 'flex-1' : variant === 'sidebar' ? 'max-h-[34vh] pr-0.5' : 'max-h-[320px]'
         }`}
       >
-        <span
-          ref={barRef}
-          aria-hidden
-          className="pointer-events-none absolute left-0 top-0 z-10 w-0.5 rounded-full bg-[var(--accent-primary)] opacity-0"
-        />
         {sessionsQuery.isLoading ? (
           <div className="flex justify-center py-5">
             <Spinner />
@@ -237,6 +203,12 @@ export const SessionList: React.FC<SessionListProps> = ({ variant, withSearch, f
               <div className="mb-2">
                 <GroupLabel label="置顶" count={pinned.length} />
                 <div className="space-y-1">{pinned.map(renderRow)}</div>
+              </div>
+            ) : null}
+            {attention.length > 0 ? (
+              <div className="mb-2">
+                <GroupLabel label="需关注" count={attention.length} />
+                <div className="space-y-1">{attention.map(renderRow)}</div>
               </div>
             ) : null}
             {groups.map((group) => (
@@ -287,6 +259,7 @@ const SessionRow: React.FC<SessionRowProps> = ({
   onCommit,
 }) => {
   const titleRef = useRef<HTMLInputElement>(null);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
     if (editing) titleRef.current?.focus();
@@ -299,6 +272,23 @@ const SessionRow: React.FC<SessionRowProps> = ({
         active ? 'bg-[var(--surface-elevated)]' : 'hover:bg-[var(--surface-inset)]'
       }`}
     >
+      {active ? (
+        <motion.span
+          layoutId="session-active-indicator"
+          aria-hidden
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={
+            reduceMotion
+              ? { duration: 0 }
+              : {
+                  layout: { type: 'spring', stiffness: 520, damping: 42 },
+                  opacity: { duration: 0.15 },
+                }
+          }
+          className="pointer-events-none absolute bottom-0 left-0 top-0 z-10 my-auto h-3.5 w-0.5 rounded-full bg-[var(--accent-primary)]"
+        />
+      ) : null}
       <button
         type="button"
         onClick={onSelect}
@@ -321,6 +311,25 @@ const SessionRow: React.FC<SessionRowProps> = ({
             <div className="flex items-center gap-1">
               {session.pinned ? (
                 <Pin className="size-2.5 shrink-0 text-[var(--accent-primary)]" strokeWidth={2} />
+              ) : null}
+              {session.last_run_status === 'running' ? (
+                <Loader2
+                  className="size-2.5 shrink-0 animate-spin text-[var(--info-solid)]"
+                  strokeWidth={2}
+                  aria-label="生成中"
+                />
+              ) : session.last_run_status === 'failed' ? (
+                <span
+                  role="img"
+                  aria-label="生成失败"
+                  className="size-1.5 shrink-0 rounded-full bg-[var(--danger-solid)]"
+                />
+              ) : session.unread ? (
+                <span
+                  role="img"
+                  aria-label="未读"
+                  className="size-1.5 shrink-0 rounded-full bg-[var(--accent-primary)]"
+                />
               ) : null}
               <span
                 className={`truncate text-dense leading-snug ${

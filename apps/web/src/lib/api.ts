@@ -252,11 +252,51 @@ export async function createAgentSession(title?: string): Promise<AgentSession> 
 export interface AgentSessionDetail {
   session: AgentSession;
   messages: AgentMessage[];
+  versions: Record<string, string[]>;
   events: Array<Record<string, unknown>>;
 }
 
 export async function fetchAgentSession(id: string): Promise<AgentSessionDetail> {
   return request<AgentSessionDetail>(`/api/agent/sessions/${encodeURIComponent(id)}`);
+}
+
+export async function branchAgentSession(
+  id: string,
+  messageId: string,
+): Promise<{ session: AgentSession; messages: AgentMessage[]; versions: Record<string, string[]> }> {
+  return request(`/api/agent/sessions/${encodeURIComponent(id)}/branch`, {
+    method: 'POST',
+    body: JSON.stringify({ message_id: messageId }),
+  });
+}
+
+export async function stopAgentRun(runId: string): Promise<{ ok: boolean }> {
+  return request(`/api/agent/runs/${encodeURIComponent(runId)}/stop`, { method: 'POST' });
+}
+
+export async function stopAgentSession(sessionId: string): Promise<{ ok: boolean }> {
+  return request(`/api/agent/sessions/${encodeURIComponent(sessionId)}/stop`, { method: 'POST' });
+}
+
+export interface AgentRunSnapshot {
+  run_id: string;
+  session_id: string;
+  phase: 'thinking' | 'tool' | 'answering' | 'retry' | 'done' | 'stopped' | 'failed';
+  status_text: string;
+  started_at: number;
+  user_message: AgentMessage;
+  assistant_id: string;
+  parts: AgentMessage['parts'];
+  content: string;
+  retry: ChatRetryProgress | null;
+  error: string | null;
+}
+
+export async function fetchAgentRuns(sessionId: string): Promise<AgentRunSnapshot[]> {
+  const data = await request<{ runs: AgentRunSnapshot[] }>(
+    `/api/agent/runs?session_id=${encodeURIComponent(sessionId)}`,
+  );
+  return data.runs ?? [];
 }
 
 export async function updateAgentSession(
@@ -320,6 +360,22 @@ export async function fetchAgentSuggestions(params: {
   });
 }
 
+/** 渐进式重试进度（服务端 `retry` 事件）。 */
+export interface ChatRetryProgress {
+  attempt: number;
+  max_attempts: number;
+  delay_ms: number;
+  reason: string;
+}
+
+/** 首帧会话事件：服务端已落盘用户消息，并分配了 run / assistant 标识。 */
+export interface ChatSessionEvent {
+  session: AgentSession;
+  run_id: string;
+  assistant_id: string;
+  user_message: AgentMessage;
+}
+
 export async function streamAgentChat(params: {
   sessionId?: string;
   question: string;
@@ -331,13 +387,23 @@ export async function streamAgentChat(params: {
     facts: Array<{ label: string; value: string }>;
   };
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  /** 编辑某条历史用户消息：在原位置生成新分支。 */
+  editOf?: string;
+  /** 重新生成某条助手消息：在同父节点下追加一个版本。 */
+  regenerateOf?: string;
   signal?: AbortSignal;
-  onSession: (s: AgentSession) => void;
-  onTool: (t: AgentToolTrace) => void;
-  onDelta: (d: string) => void;
+  onSession: (event: ChatSessionEvent) => void;
+  onPhase?: (phase: string, text: string) => void;
+  onStepStart: (step: number) => void;
+  onStepEnd: (step: number, durationMs: number) => void;
+  onTool: (t: AgentToolTrace, step: number) => void;
+  onDelta: (d: string, step: number) => void;
+  onReasoning: (d: string, step: number) => void;
   onA2ui: (m: A2uiMessage) => void;
   onDone: (payload: { message: AgentMessage; session: AgentSession }) => void;
+  onStopped?: (payload: { message: string; session?: AgentSession }) => void;
   onError: (msg: string) => void;
+  onRetry?: (progress: ChatRetryProgress | null) => void;
 }) {
   await streamSse(
     '/api/agent/chat',
@@ -348,17 +414,30 @@ export async function streamAgentChat(params: {
       asOf: params.asOf,
       pageContext: params.pageContext,
       history: params.history,
+      editOf: params.editOf,
+      regenerateOf: params.regenerateOf,
     },
     params.signal,
     ({ event, data }) => {
       const parsed = parseData<Record<string, unknown>>(data);
       if (!parsed) return;
-      if (event === 'session') params.onSession(parsed.session as AgentSession);
-      else if (event === 'tool') params.onTool(parsed as unknown as AgentToolTrace);
-      else if (event === 'text_delta') params.onDelta(String(parsed.delta ?? ''));
+      if (event === 'session') params.onSession(parsed as unknown as ChatSessionEvent);
+      else if (event === 'phase') params.onPhase?.(String(parsed.phase ?? ''), String(parsed.text ?? ''));
+      else if (event === 'step_start') params.onStepStart(Number(parsed.step ?? 0));
+      else if (event === 'step_end')
+        params.onStepEnd(Number(parsed.step ?? 0), Number(parsed.duration_ms ?? 0));
+      else if (event === 'tool') params.onTool(parsed as unknown as AgentToolTrace, Number(parsed.step ?? 0));
+      else if (event === 'text_delta') {
+        params.onRetry?.(null);
+        params.onDelta(String(parsed.delta ?? ''), Number(parsed.step ?? 0));
+      } else if (event === 'reasoning_delta')
+        params.onReasoning(String(parsed.delta ?? ''), Number(parsed.step ?? 0));
+      else if (event === 'retry') params.onRetry?.(parsed as unknown as ChatRetryProgress);
       else if (event === 'a2ui') params.onA2ui(parsed as unknown as A2uiMessage);
       else if (event === 'done')
         params.onDone(parsed as unknown as { message: AgentMessage; session: AgentSession });
+      else if (event === 'stopped')
+        params.onStopped?.(parsed as unknown as { message: string; session?: AgentSession });
       else if (event === 'error') params.onError(String(parsed.message ?? '对话失败'));
     },
   );

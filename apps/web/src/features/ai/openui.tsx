@@ -7,9 +7,11 @@ import {
   useIsStreaming,
   useRenderNode,
 } from '@openuidev/react-lang';
+import { AlertTriangle, Info, ShieldAlert } from 'lucide-react';
 import type React from 'react';
 import { createContext, Fragment, useContext } from 'react';
 import { z } from 'zod/v4';
+import { URI_RE, UriChip } from './UriChip';
 
 /**
  * 工作台的结构化回答组件。
@@ -95,41 +97,66 @@ const Metric = defineComponent({
     value: z.string(),
     note: z.string().optional(),
   }),
-  component: ({ props }) => (
-    <div className="flex items-baseline justify-between gap-3 border-b border-[var(--border-subtle)] py-1 last:border-b-0">
-      <span className="min-w-0 truncate text-dense text-[var(--text-secondary)]">{props.label}</span>
-      <span className="flex shrink-0 items-baseline gap-1.5">
-        <span className="font-mono-code text-dense tabular-nums text-[var(--text-primary)]">
-          {props.value}
+  component: ({ props }) => {
+    // `note` 常写成「证据：series://...」；把句柄从文字里抽出来单独渲染成可悬浮的芯片。
+    const evidenceUri = props.note?.match(URI_RE)?.[0];
+    const noteText = evidenceUri
+      ? props.note
+          ?.replace(evidenceUri, '')
+          .replace(/证据\s*[:：]?\s*/, '')
+          .trim()
+      : props.note;
+    return (
+      <div className="flex items-baseline justify-between gap-3 border-b border-[var(--border-subtle)] py-1 last:border-b-0">
+        <span className="min-w-0 truncate text-dense text-[var(--text-secondary)]">{props.label}</span>
+        <span className="flex shrink-0 items-baseline gap-1.5">
+          <span className="font-mono-code text-dense tabular-nums text-[var(--text-primary)]">
+            {props.value}
+          </span>
+          {evidenceUri ? <UriChip uri={evidenceUri} variant="inline" /> : null}
+          {noteText ? <span className="text-meta text-[var(--text-tertiary)]">{noteText}</span> : null}
         </span>
-        {props.note ? <span className="text-meta text-[var(--text-tertiary)]">{props.note}</span> : null}
-      </span>
-    </div>
-  ),
+      </div>
+    );
+  },
 });
 
 const CALLOUT_TONE = {
-  info: { border: 'var(--info-border)', bg: 'var(--info-tint)', ink: 'var(--info-ink)' },
-  warn: { border: 'var(--warn-border)', bg: 'var(--warn-tint)', ink: 'var(--warn-ink)' },
-  danger: { border: 'var(--danger-border)', bg: 'var(--danger-tint)', ink: 'var(--danger-ink)' },
+  info: { border: 'var(--info-border)', bg: 'var(--info-tint)', ink: 'var(--info-ink)', icon: Info },
+  warn: {
+    border: 'var(--warn-border)',
+    bg: 'var(--warn-tint)',
+    ink: 'var(--warn-ink)',
+    icon: AlertTriangle,
+  },
+  danger: {
+    border: 'var(--danger-border)',
+    bg: 'var(--danger-tint)',
+    ink: 'var(--danger-ink)',
+    icon: ShieldAlert,
+  },
 } as const;
 
 const Callout = defineComponent({
   name: 'Callout',
   description: '提示或风险说明',
   props: z.object({
-    tone: z.enum(['info', 'warn', 'danger']),
+    // 兼容模型常用的 warning / critical 写法，避免整块因一个枚举值校验失败。
+    tone: z.enum(['info', 'warn', 'warning', 'danger', 'critical']),
     title: z.string(),
     body: z.string(),
   }),
   component: ({ props }) => {
-    const tone = CALLOUT_TONE[props.tone] ?? CALLOUT_TONE.info;
+    const normalized = props.tone === 'warning' ? 'warn' : props.tone === 'critical' ? 'danger' : props.tone;
+    const tone = CALLOUT_TONE[normalized as keyof typeof CALLOUT_TONE] ?? CALLOUT_TONE.info;
+    const Icon = tone.icon;
     return (
       <div
         className="rounded-md border px-2.5 py-2"
         style={{ borderColor: tone.border, background: tone.bg }}
       >
-        <div className="text-dense font-medium" style={{ color: tone.ink }}>
+        <div className="flex items-center gap-1.5 text-dense font-medium" style={{ color: tone.ink }}>
+          <Icon className="size-3.5 shrink-0" strokeWidth={1.8} />
           {props.title}
         </div>
         <p className="mt-0.5 text-dense leading-relaxed text-[var(--text-secondary)]">{props.body}</p>
@@ -160,33 +187,61 @@ const SOURCE_KIND: Record<string, string> = {
   judgement: '研判',
 };
 
+const SourceItem = z.union([
+  z.string(),
+  z.object({
+    title: z.string(),
+    kind: z.enum(['memory', 'kb', 'judgement']).optional(),
+    detail: z.string().optional(),
+    uri: z.string().optional(),
+  }),
+]);
+
 const Sources = defineComponent({
   name: 'Sources',
-  description: '证据或资料来源',
-  props: z.object({
-    items: z.array(
-      z.object({
-        title: z.string(),
-        kind: z.enum(['memory', 'kb', 'judgement']),
-        detail: z.string().optional(),
-      }),
-    ),
-  }),
+  description: '证据或资料来源；字符串既可以是标题，也可以是资源句柄',
+  props: z.object({ items: z.array(SourceItem) }),
   component: ({ props }) => (
     <div className="space-y-1.5">
-      {props.items.map((item, i) => (
-        <div key={i} className="flex items-start gap-2">
-          <Badge tone={item.kind === 'memory' ? 'accent' : item.kind === 'kb' ? 'info' : 'neutral'}>
-            {SOURCE_KIND[item.kind] ?? item.kind}
-          </Badge>
-          <div className="min-w-0">
-            <div className="truncate text-dense text-[var(--text-primary)]">{item.title}</div>
-            {item.detail ? (
-              <div className="text-meta leading-relaxed text-[var(--text-tertiary)]">{item.detail}</div>
-            ) : null}
+      {props.items.map((item, i) => {
+        if (typeof item === 'string') {
+          if (item.includes('://')) {
+            return <UriChip key={i} uri={item} variant="inline" />;
+          }
+          return (
+            <div key={i} className="flex items-start gap-2">
+              <Badge tone="neutral">来源</Badge>
+              <span className="min-w-0 text-dense text-[var(--text-primary)]">{item}</span>
+            </div>
+          );
+        }
+        const uri = item.uri ?? (item.title.includes('://') ? item.title : undefined);
+        if (uri) {
+          return (
+            <UriChip
+              key={i}
+              uri={uri}
+              title={item.title.includes('://') ? undefined : item.title}
+              detail={item.detail}
+              kind={item.kind === 'judgement' ? 'card' : item.kind}
+              variant="inline"
+            />
+          );
+        }
+        return (
+          <div key={i} className="flex items-start gap-2">
+            <Badge tone={item.kind === 'memory' ? 'accent' : item.kind === 'kb' ? 'info' : 'neutral'}>
+              {SOURCE_KIND[item.kind ?? 'judgement'] ?? '来源'}
+            </Badge>
+            <div className="min-w-0">
+              <div className="truncate text-dense text-[var(--text-primary)]">{item.title}</div>
+              {item.detail ? (
+                <div className="text-meta leading-relaxed text-[var(--text-tertiary)]">{item.detail}</div>
+              ) : null}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   ),
 });

@@ -1,0 +1,347 @@
+import { A2uiSurfaceRenderer } from '@cbr-maw/a2ui-react';
+import type { AgentMessage } from '@cbr-maw/contracts';
+import { cn } from '@cbr-maw/design-system';
+import type React from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useStickToBottom } from 'use-stick-to-bottom';
+import { submitA2uiAction } from '../../lib/api';
+import { getScrollTop, makeScrollKey, setScrollTop } from '../../lib/scrollMemory';
+import type { ChatSlice } from '../../store/chat';
+import { ActivityTimeline, TimelineEscapeContext } from './ActivityTimeline';
+import { MessageActions, VersionSwitcher } from './MessageControls';
+import { partsOf } from './messageParts';
+import type { OpenUiAction } from './openui';
+import { SelectionActions } from './SelectionActions';
+import { RetryNotice } from './ToolActivity';
+import { UriChip } from './UriChip';
+
+/**
+ * 两套工作台共用的对话视图：消息、活动时间线、版本切换与消息动作完全一致。
+ * 滚动策略集中在这里：切会话还原记忆位置；新提问发出后把该消息钉到顶部，
+ * 回答从下方铺满整屏。做法是给底部留一段会随回答增长自动收缩的空白，
+ * 让最后一条用户消息稳定停在视口顶部，内容真正超过一屏后再跟随底部。
+ */
+
+function uniqueCitations(list: AgentMessage['citations']) {
+  return [...new Map(list.map((citation) => [citation.id, citation])).values()].filter(
+    (citation) => !citation.id.startsWith('view://'),
+  );
+}
+
+const MessageRow: React.FC<{
+  message: AgentMessage;
+  versions: Record<string, string[]>;
+  onSwitchVersion: (messageId: string) => void;
+  onQuote: (text: string) => void;
+  onEdit: (message: AgentMessage) => void;
+  onRegenerate: (message: AgentMessage) => void;
+  onAction: (action: OpenUiAction) => void;
+  busyAction: string | null;
+  disabled: boolean;
+  pinned?: boolean;
+}> = ({
+  message,
+  versions,
+  onSwitchVersion,
+  onQuote,
+  onEdit,
+  onRegenerate,
+  onAction,
+  busyAction,
+  disabled,
+  pinned = false,
+}) => {
+  if (message.role === 'user') {
+    return (
+      <div
+        data-msg-role="user"
+        data-pinned={pinned ? 'true' : undefined}
+        className={cn('group flex flex-col items-end gap-1', pinned && 'pb-0.5')}
+      >
+        <VersionSwitcher
+          messageId={message.id}
+          versions={versions}
+          onSwitch={onSwitchVersion}
+          className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+        />
+        <div className="max-w-[85%] rounded-xl rounded-br-sm border border-[var(--border-default)] bg-[var(--surface-elevated)] px-3 py-2 text-dense leading-relaxed whitespace-pre-wrap text-[var(--text-primary)]">
+          {message.content}
+        </div>
+        <div className="opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover:opacity-100 group-focus-within:opacity-100">
+          <MessageActions message={message} onQuote={onQuote} onEdit={disabled ? undefined : onEdit} />
+        </div>
+      </div>
+    );
+  }
+
+  const citations = uniqueCitations(message.citations);
+  return (
+    <div data-msg-role="assistant" className="group relative">
+      <ActivityTimeline
+        parts={partsOf(message)}
+        streaming={false}
+        stopReason={message.stop_reason}
+        onAction={onAction}
+        busyAction={busyAction}
+      />
+      {message.surface_ids?.length ? (
+        <div className="mt-2 space-y-2">
+          {message.surface_ids.map((id) => (
+            <A2uiSurfaceRenderer
+              key={id}
+              surfaceId={id}
+              onAction={async (actionId, key) => {
+                await submitA2uiAction(actionId, key);
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
+      {citations.length ? (
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {citations.slice(0, 4).map((citation) => (
+            <UriChip
+              key={citation.id}
+              uri={citation.source ?? citation.id}
+              title={citation.title}
+              detail={citation.excerpt}
+              kind={citation.kind}
+              variant="pill"
+            />
+          ))}
+        </div>
+      ) : null}
+      <div className="mt-1.5 flex items-center justify-between gap-2">
+        <VersionSwitcher
+          messageId={message.id}
+          versions={versions}
+          onSwitch={onSwitchVersion}
+          className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+        />
+        <MessageActions
+          message={message}
+          onQuote={onQuote}
+          onRegenerate={disabled ? undefined : onRegenerate}
+          className="opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover:opacity-100 group-focus-within:opacity-100"
+        />
+      </div>
+    </div>
+  );
+};
+
+const LiveAssistant: React.FC<{
+  slice: ChatSlice;
+  onAction: (action: OpenUiAction) => void;
+  busyAction: string | null;
+}> = ({ slice, onAction, busyAction }) => (
+  <div className="space-y-1.5">
+    <ActivityTimeline
+      parts={slice.parts}
+      streaming
+      statusText={slice.statusText}
+      onAction={onAction}
+      busyAction={busyAction}
+    />
+    {slice.retry ? <RetryNotice progress={slice.retry} /> : null}
+  </div>
+);
+
+export const ConversationView: React.FC<{
+  variant: 'dock' | 'stage';
+  sessionId: string | null;
+  slice: ChatSlice | null;
+  empty: React.ReactNode;
+  onAction: (action: OpenUiAction) => void;
+  busyAction: string | null;
+  onQuote: (text: string) => void;
+  onEdit: (message: AgentMessage) => void;
+  onRegenerate: (message: AgentMessage) => void;
+  onSwitchVersion: (messageId: string) => void;
+}> = ({
+  variant,
+  sessionId,
+  slice,
+  empty,
+  onAction,
+  busyAction,
+  onQuote,
+  onEdit,
+  onRegenerate,
+  onSwitchVersion,
+}) => {
+  // 自动跟随交给 use-stick-to-bottom；吸顶靠给回答区一个「至少一屏」的最小高度：
+  // 发出新提问后回答区撑满剩余视口，把用户消息顶在上方留白处，
+  // 回答超过一屏后自然增长，再交由滚动库平滑跟随到底部。
+  const { scrollRef, contentRef, scrollToBottom, stopScroll } = useStickToBottom({
+    initial: 'smooth',
+    resize: 'smooth',
+  });
+  const restoreRef = useRef<string | null>(null);
+  const frameRef = useRef(0);
+
+  const messages = slice?.messages ?? [];
+  const running = slice?.running ?? false;
+  const lastUserIndex = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i]?.role === 'user') return i;
+    }
+    return -1;
+  }, [messages]);
+  const lastUserId = lastUserIndex >= 0 ? (messages[lastUserIndex]?.id ?? null) : null;
+  // 最后一条用户消息之后的那条回答，用来承载钉顶留白。
+  const answerIndex = lastUserIndex >= 0 ? lastUserIndex + 1 : -1;
+
+  // 钉顶时在顶部留一点呼吸位，避免消息直接贴住容器上沿（侧舱尤其明显）。
+  const pinInset = variant === 'dock' ? 14 : 10;
+
+  // 本轮问答是否钉在顶部：发送/生成时开启，切换会话时释放。
+  const [pinHold, setPinHold] = useState(false);
+  // 回答区至少占一屏、把用户消息顶到上方所需的最小高度。
+  const [reserve, setReserve] = useState(0);
+  const pinActive = pinHold && lastUserId != null;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换会话时重置钉顶状态。
+  useEffect(() => {
+    setPinHold(false);
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (running) setPinHold(true);
+  }, [running]);
+
+  // 回答区的最小高度 = 一屏 − 用户消息高 − 间距 − 顶部呼吸位。
+  // 只在视口/消息高度变化时重算，流式过程中保持不变；
+  // 回答比它矮时由它撑住并顶住用户消息，回答超过它后自然交由滚动库跟随。
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+    if (!pinActive || !scroller || !content) {
+      setReserve(0);
+      return;
+    }
+    const measure = () => {
+      const rows = content.querySelectorAll<HTMLElement>('[data-msg-role="user"]');
+      const row = rows[rows.length - 1];
+      if (!row) return;
+      // 扣除 space-y-4 的 1rem 间距、滚动区底部内边距与顶部呼吸位。
+      const paddingBottom = Number.parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+      const next = Math.max(
+        0,
+        Math.round(scroller.clientHeight - row.offsetHeight - 16 - paddingBottom - pinInset),
+      );
+      setReserve((prev) => (Math.abs(prev - next) > 1 ? next : prev));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [pinActive, scrollRef, contentRef, pinInset]);
+
+  // 新提问发出后平滑滑到钉顶位置；后续跟随交给滚动库，避免逐帧强制滚动。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 每条新提问都要重新钉一次。
+  useEffect(() => {
+    if (!pinActive) return;
+    const frame = requestAnimationFrame(() => void scrollToBottom('smooth'));
+    return () => cancelAnimationFrame(frame);
+  }, [pinActive, lastUserId, scrollToBottom]);
+
+  useEffect(() => {
+    if (sessionId) restoreRef.current = sessionId;
+  }, [sessionId]);
+
+  // 手动展开过程时暂停自动跟随：展开只是变高，不应把视图带到内容底部。
+  const escapeFollow = useCallback(() => {
+    stopScroll();
+  }, [stopScroll]);
+
+  useEffect(() => {
+    if (!sessionId || !slice?.loaded || restoreRef.current !== sessionId) return;
+    restoreRef.current = null;
+    const key = makeScrollKey(variant, sessionId);
+    const saved = key ? getScrollTop(key) : null;
+    if (saved == null) {
+      void scrollToBottom('instant');
+    } else {
+      const el = scrollRef.current;
+      if (el) el.scrollTop = saved;
+    }
+  }, [sessionId, slice?.loaded, scrollToBottom, scrollRef, variant]);
+
+  const handleScroll = () => {
+    if (!sessionId) return;
+    const key = makeScrollKey(variant, sessionId);
+    if (!key || frameRef.current) return;
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = 0;
+      const target = scrollRef.current;
+      if (target) setScrollTop(key, target.scrollTop);
+    });
+  };
+
+  useEffect(
+    () => () => {
+      if (frameRef.current) cancelAnimationFrame(frameRef.current);
+    },
+    [],
+  );
+
+  const disabled = running;
+  const showEmpty = messages.length === 0 && !running;
+
+  return (
+    <TimelineEscapeContext.Provider value={escapeFollow}>
+      <div
+        ref={scrollRef as unknown as React.Ref<HTMLDivElement>}
+        onScroll={handleScroll}
+        data-selectable
+        className={`scrollbar-on-hover min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4 ${
+          variant === 'stage' ? 'px-6 pt-5' : 'px-3 pt-3'
+        }`}
+      >
+        <div ref={contentRef as unknown as React.Ref<HTMLDivElement>}>
+          {showEmpty ? (
+            empty
+          ) : (
+            <div className={`space-y-4 ${variant === 'stage' ? 'mx-auto max-w-[760px]' : ''}`}>
+              {messages.map((message, index) => (
+                <div
+                  key={message.id}
+                  style={
+                    pinActive && index === answerIndex && reserve > 0 ? { minHeight: reserve } : undefined
+                  }
+                >
+                  <MessageRow
+                    message={message}
+                    versions={slice?.versions ?? {}}
+                    onSwitchVersion={onSwitchVersion}
+                    onQuote={onQuote}
+                    onEdit={onEdit}
+                    onRegenerate={onRegenerate}
+                    onAction={onAction}
+                    busyAction={busyAction}
+                    disabled={disabled}
+                    pinned={running && message.id === lastUserId}
+                  />
+                </div>
+              ))}
+              {running && slice ? (
+                <div style={pinActive && reserve > 0 ? { minHeight: reserve } : undefined}>
+                  <LiveAssistant slice={slice} onAction={onAction} busyAction={busyAction} />
+                </div>
+              ) : null}
+              {!running && slice?.error ? (
+                <div className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-tint)] px-3 py-2 text-meta leading-relaxed text-[var(--danger-ink)]">
+                  {slice.error}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
+      </div>
+      <SelectionActions
+        containerRef={scrollRef as unknown as React.RefObject<HTMLElement | null>}
+        onQuote={onQuote}
+      />
+    </TimelineEscapeContext.Provider>
+  );
+};

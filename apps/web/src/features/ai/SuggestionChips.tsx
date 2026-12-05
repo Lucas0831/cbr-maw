@@ -1,4 +1,7 @@
+import { Button } from '@cbr-maw/design-system';
+import { gsap } from 'gsap';
 import type React from 'react';
+import { useEffect, useRef } from 'react';
 
 const SKELETON_WIDTHS = ['w-[126px]', 'w-[162px]', 'w-[112px]'];
 
@@ -10,10 +13,29 @@ export const SuggestionChips: React.FC<{
   disabled?: boolean;
   className?: string;
 }> = ({ questions, loading, onPick, disabled, className }) => {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const seen = useRef(0);
+
+  useEffect(() => {
+    const nodes = rootRef.current?.querySelectorAll<HTMLElement>('[data-suggestion]');
+    if (!nodes || nodes.length <= seen.current) {
+      seen.current = nodes?.length ?? 0;
+      return;
+    }
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      gsap.fromTo(
+        nodes,
+        { opacity: 0, y: 6 },
+        { opacity: 1, y: 0, duration: 0.2, ease: 'power2.out', stagger: 0.03 },
+      );
+    }
+    seen.current = nodes.length;
+  }, [questions]);
+
   if (!loading && questions.length === 0) return null;
 
   return (
-    <div className={`flex flex-wrap gap-1.5 ${className ?? ''}`}>
+    <div ref={rootRef} className={`flex flex-wrap gap-1.5 ${className ?? ''}`}>
       {loading
         ? SKELETON_WIDTHS.map((width) => (
             <span
@@ -22,15 +44,18 @@ export const SuggestionChips: React.FC<{
             />
           ))
         : questions.map((question) => (
-            <button
+            <Button
               key={question}
-              type="button"
+              data-suggestion
+              variant="secondary"
+              size="sm"
               disabled={disabled}
+              title={question}
               onClick={() => onPick(question)}
-              className="rounded-full border border-[var(--border-default)] bg-[var(--surface-elevated)] px-2.5 py-1 text-meta leading-relaxed text-[var(--text-secondary)] transition-colors duration-[var(--dur-fast)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-45"
+              className="h-6 max-w-[240px] rounded-full px-2.5 py-0 text-meta font-normal text-[var(--text-secondary)]"
             >
-              {question}
-            </button>
+              <span className="truncate">{question}</span>
+            </Button>
           ))}
     </div>
   );

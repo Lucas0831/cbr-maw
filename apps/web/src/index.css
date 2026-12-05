@@ -37,7 +37,6 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  main,
   [role="dialog"],
   input,
   textarea,
@@ -279,6 +278,31 @@
 @media (prefers-reduced-motion: reduce) {
   .cmdk-overlay-enter,
   .cmdk-content-enter {
+    animation: none;
+  }
+}
+
+/* ── 过程时间线 ──────────────────────────────────────────────────────
+ * 新的「过程 + 正文」组和状态快照切换时轻微上浮显影，
+ * 避免一段段内容直接跳出来造成的撕裂感。
+ */
+.ai-rise-in {
+  animation: ai-rise-in var(--dur-slow) var(--ease-out) both;
+}
+
+@keyframes ai-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-rise-in {
     animation: none;
   }
 }
