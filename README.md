@@ -62,14 +62,14 @@
 - **桌面是唯一交付形态**：业务与编排跑在 Electron `utilityProcess`（唯一业务中心），渲染层经 `MessagePort` 直连、业务数据不经过极薄的 Main（Main 只做窗口、`safeStorage` 密钥代理、utility 守护与系统通知），页面走 `cbr-app://local/`，不占用本地端口。[`apps/server`](apps/server) 的 HTTP/SSE 监听仅作为本地开发与接口调试宿主，生产打包不包含。
 - **设计系统与协议门卫**：基于 [`packages/design-system`](packages/design-system)（React 19 + Tailwind CSS v4 原生 OKLCH 灰阶，明暗双套 WCAG 2.2 AA），由 [`packages/a2ui-catalog`](packages/a2ui-catalog) 与 [`packages/a2ui-react`](packages/a2ui-react) 校验生成式界面组件，越权组件不渲染。
 
-### 4. Agent Harness v2：研究单元 · ACI · 双轨编排
-设计见 [harness-redesign.md](docs/architecture/harness-redesign.md)，评审修订见 [fix.md](docs/architecture/fix.md)。
+### 4. Agent 编排：研究单元 · ACI · 双轨编排
+设计见 [harness-redesign.md](docs/architecture/harness-redesign.md)。
 
 - **会话即研究单元**：会话携带 `scope / as_of / pit_strict / workspace / thread`，前端状态按 `session_id` 隔离（`case` / `run` store 采用「活动切片 + 按会话键快照」，切换会话换入对应切片并持久化）；态势全局唯一只读，会话细化必须带 `derived_from`。
 - **ACI 工具协议**：10 类资源 URI（`series/ev/kb/mem/wiki/bb/ws/web/view/run`）+ **7 个常驻动词**（`find / read / fetch / note / cite / propose / ask_human`）+ `tool_search` 按需激活 9 个确定性工具。没有泛化 `compute` 包装层，领域工具保留原生 JSON Schema 约束。
 - **统一返回信封**：单条工具返回硬限 ≤ 1.5k tokens，超限结果落盘为 `ws://artifacts/<id>` 句柄；报错带 `hint` 与 `suggestions`（序列模糊匹配），模型可自纠错。
 - **双轨编排**：探索轨道用 Vercel AI SDK v7 `ToolLoopAgent`，其运行时循环接入 JEV 控制点（探索停止、HITL 升级、OSINT 相关性过滤、动态 UI 模板路由，缺省走保守确定性分支）；论文 R0–R5 为纯确定性 **LangGraph `StateGraph`**（拓扑 `mi → memory → r0 → r1 → r2 → r3 → r4 → r5`，零黑盒 Prompt），写 `harness_fingerprint`。线程持久化用按 `thread_id` 分片的极薄 JSONL（同线程串行写、崩溃半行自愈、只存句柄）。
-- **JEV 决策层**：`DecisionPort` 适配 `Experimental_DecisionModelV4`，裁判不可用/超时统一回退 `undecided`（不再自动判 `confirmed`）；claim 置信度由语义核验 + 工具证据确定性推导，不采信 LLM 自评；R3 冲突分类在注入 `DecisionPort` 时由 JEV 精细化 `fact/directional/preference`，不可用回退确定性规则。
+- **JEV 决策层**：`DecisionPort` 适配 `Experimental_DecisionModelV4`，裁判不可用/超时统一回退 `undecided`；claim 置信度由语义核验 + 工具证据确定性推导，不采信 LLM 自评；R3 冲突分类在注入 `DecisionPort` 时由 JEV 精细化 `fact/directional/preference`，不可用回退确定性规则。
 - **双模式 PIT**：`as_of` / `pit_strict` 只由 Harness 注入；`pit_strict` 下 `max_source_as_of > as_of` 一律拒绝。内核 `kb.search` / `tools.invoke` 缺 `as_of` 直接报 `E_INVALID_PARAMS`，消灭缺省兜底。
 - **统一召回**：`knowledge.recall` 强制按角色 `info_permissions` 做域过滤（序列按 `series_id` 域前缀、记忆/知识按 `domain` 标签），UI 与 ACI `find` 共用同一条路径。
 - **本地待审收件箱**：跨会话沉淀（L2 Wiki / Skill / 黑板）走「提交 → PIT 硬校验 → JEV 预分拣 → 人工批量审批/驳回/回滚」；低置信度一律 `need_human`，绝不自动晋升。
@@ -314,10 +314,11 @@ CBR-MAW/
 ## 📚 文档索引
 
 - **完整文档导航**：[`docs/INDEX.md`](docs/INDEX.md)
+- **代理硬约束**：[`AGENTS.md`](AGENTS.md)
 - **架构与产品终稿设计**：[`docs/architecture/final-design.md`](docs/architecture/final-design.md)
-- **Agent Harness 重构设计**：[`docs/architecture/harness-redesign.md`](docs/architecture/harness-redesign.md)
-- **Harness 评审修订（6 个架构暗坑）**：[`docs/architecture/fix.md`](docs/architecture/fix.md)
+- **Agent 编排设计**：[`docs/architecture/harness-redesign.md`](docs/architecture/harness-redesign.md)
 - **前端设计系统规范**：[`docs/architecture/frontend-design-system.md`](docs/architecture/frontend-design-system.md)
+- **界面文案规范**：[`docs/architecture/copy-style.md`](docs/architecture/copy-style.md)
 - **开发指南**：[`docs/guides/development.md`](docs/guides/development.md)
 - **发布指南**：[`docs/guides/release.md`](docs/guides/release.md)
 - **排障**：[`docs/guides/troubleshooting.md`](docs/guides/troubleshooting.md)

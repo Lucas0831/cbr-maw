@@ -1,27 +1,12 @@
-# Agent Harness 重构设计 v2（研究单元 · ACI · 双轨编排 · 纯桌面底座）
+# Agent 编排设计（研究单元 · ACI · 双轨编排 · 纯桌面底座）
 
-- 日期：2026-12-05
-- 版本：v2.0（经架构评审修订；取代 v1 草案中的 Deep Agents、`napi-rs` 同进程与全量砍 Go 方案）
-- 状态：已冻结（Phase 0 起按本文实施）；**实施进度见 §18**
-- 取代关系：本文补充 [final-design.md](final-design.md) 的进程划分、交互协议与前端空间设计，不改变 R0–R5 的业务语义、三主体口径与核心硬约束。
+补充 [final-design.md](final-design.md) 的进程划分、交互协议与前端空间设计；R0–R5 的业务语义、三主体口径与硬约束不变。
 
 ---
 
-## 1. 背景与定位
+## 1. 定位
 
-### 1.1 产品演进定位
-
-CBR-MAW 是**纯桌面端（Electron）本地优先应用**，不考虑 Web 端多用户部署。系统从「跨境金融风险研判与学术实验工作台」演进为**通用开源情报（OSINT）与多领域自动化研究底座**，同时将「跨境金融风险研判 + R0–R5 论文消融实验」保留为最高可控性、可审计、可复现的核心垂直轨道。
-
-### 1.2 当前实现的结构性缺口
-
-1. **会话只是聊天线程**。`AgentSession` 仅有基础元数据；[case.ts](../../apps/web/src/store/case.ts)（`asOf`、`analysisMode`、`currentCard`、`inspectedEvidence`）、[run.ts](../../apps/web/src/store/run.ts)（`runEvents`、`chatTurns`）与 [pageContext.ts](../../apps/web/src/store/pageContext.ts) 都是全局单例，切换会话不隔离研究状态。
-2. **态势缺少「统一 + 细化」的表达**。态势页只按全局 `as_of` 查询，缺少会话级研究切面与派生指标溯源。
-3. **Harness 两张皮且工具对 Agent 不友好**。研判走固定流水线，对话走单 Pi Agent（且因网关不解析原生 tool-calling 导致 `<｜｜DSML｜｜...>` 泄漏，被关闭全部原生工具与 skills）；底层 [tools/mod.rs](../../services/kernel/src/tools/mod.rs) 与 [lib.rs](../../services/kernel/src/lib.rs) 存在缺省 `as_of`（默认当前时间或 `9999-12-31`）的 PIT 隐患、缺少序列发现手段、报错不可自纠错、原始大结果直接回传。
-4. **AI 上下文、动态 UI 与决策层割裂**。7 个空间仅 3 个登记了纯文本摘要，无对象 URI 与双向操控能力；A2UI（[a2ui-catalog](../../packages/a2ui-catalog/src/index.ts)）与 OpenUI（[openui.tsx](../../apps/web/src/features/ai/openui.tsx)）两套并存，且 OpenUI 允许 LLM 直接输出字面数字，违反「LLM 不产数值」硬约束；JEV 仅用于 R2 核验且不可用时默认判 `confirmed`。
-5. **Prompt、沉淀与评测缺少闭环**。Prompt 散落在 `configs/prompts/`、`pi-harness.ts`、`chat.ts`、`app.ts` 四处；`/api/agent/dream` 实际运行定量复盘 `reflection.deep`，跨会话沉淀与评测门禁尚未建立。
-
-本文的目标是把系统升级为：**纯桌面端双安全域、会话即研究单元、ACI 工具体验第一优先级、论文/探索双轨解耦、全 App AI-Native Copilot、JEV 统一决策层、半透膜多 Agent 协作与 GEPA 评测优化闭环**。
+CBR-MAW 是纯桌面端（Electron）本地优先应用，不考虑 Web 多用户部署。核心垂直轨道是跨境金融风险研判 + R0–R5 论文消融实验，同一底座复用于通用开源情报（OSINT）与多领域自动化研究。
 
 ---
 
@@ -32,7 +17,7 @@ CBR-MAW 是**纯桌面端（Electron）本地优先应用**，不考虑 Web 端�
 - **会话即研究单元**：承载领域范围、研究时钟与 PIT 模式、研判上下文、工作区与记忆命名空间。
 - **态势全局统一**：全局宏观快照唯一且只读；会话细化仅产出带 `derived_from` 溯源的派生视图。
 - **ACI 工具体验第一优先级**：让 Agent 调用领域工具像使用 `write / grep / edit` 一样正交、可分页、可自纠错、带句柄溯源。
-- **双轨 Harness 解耦**：论文 R0–R5 保持纯确定性引擎（零黑盒 Prompt）；上层开放式研究与 OSINT 采用仓库已有的 **Vercel AI SDK v7 `ToolLoopAgent` + 纯 LangGraph `StateGraph`**，放弃 `deepagents` 黑盒与 Pi。
+- **双轨 Harness 解耦**：论文 R0–R5 保持纯确定性引擎（零黑盒 Prompt）；上层开放式研究与 OSINT 采用 **Vercel AI SDK v7 `ToolLoopAgent` + 纯 LangGraph `StateGraph`**。
 - **全 App AI-Native 与统一动态 UI**：合并 OpenUI 与 A2UI 为一套白名单目录（数值属性仅接受证据引用 `ref()`）；全部空间接入结构化 `ViewContext` 并与 `Cmd+K` 共用命令表。
 - **JEV 统一决策层**：封装为 `ai@7` `DecisionModelV4` Provider，接管全部离散控制流决策并可重放消融。
 - **多 Agent 协作 + 半透膜 Brainstorm**：生产链路走结构化委派与强类型黑板；独立群聊页实现「上下文读共享、产出写沙箱」。
@@ -45,7 +30,7 @@ CBR-MAW 是**纯桌面端（Electron）本地优先应用**，不考虑 Web 端�
 - 不改变 R0–R5 的裁决语义、三主体口径与 FR-11 行动映射损失计算规则。
 - 不允许 LLM 直接产出数值；数值仍由确定性工具计算并经证据句柄回填（含动态 UI）。
 - 不考虑 Web 多用户部署；不为了 Web 兼容而在桌面端维持双套前端业务传输层。
-- 不把 `cbr-core` 用 `napi-rs` 塞入 Node 同进程，也不重写现有 7,013 行稳定 Go 采集器。
+- `cbr-core` 保持独立进程；Go 采集器保留，不重写。
 - 不引入云端强制存储依赖；桌面端保持本地优先。
 
 ---
@@ -57,25 +42,25 @@ CBR-MAW 是**纯桌面端（Electron）本地优先应用**，不考虑 Web 端�
 | D0 | 产品形态 | 纯 Electron 桌面应用；通用 OSINT 与多领域自动化研究底座 + 金融风控/论文高可控垂直轨道 |
 | D1 | 会话本体 | 会话 = 研究单元（`scope / as_of / pit_strict / workspace / thread`） |
 | D2 | 态势边界 | 全局快照唯一只读（`as_of + data_version`），会话切面强制带 `derived_from` |
-| D3 | Harness 底座 | **双轨解耦**：`ai@7` `ToolLoopAgent` + 纯 LangGraph `StateGraph` + 薄 JSONL Checkpointer；弃 `deepagents` 与 Pi |
+| D3 | Harness 底座 | **双轨解耦**：`ai@7` `ToolLoopAgent` + 纯 LangGraph `StateGraph` + 薄 JSONL Checkpointer |
 | D4 | 会话内拓扑 | 论文轨道走纯确定性 R0–R5 图；探索轨道走 Supervisor + `task(brief)` 结构化委派 |
 | D4b | 会话间拓扑 | 生产链路走多蜂群 + 强类型黑板；独立 **Brainstorm 群聊页**采用「读共享、写沙箱」半透膜模型 |
 | D4c | 黑板与晋升 | 提案制 + JEV 预分拣 + 桌面端本地收件箱批量审核；冲突并列保留；态势永只读 |
 | D5 | Prompt / Skill 管理 | Registry 数据化 + 片段固定序组合 + lint/快照；Skills 按 Agent Skills 标准渐进加载 |
 | D6 | 沉淀分层与 PIT | L0–L3 + Skills；拆名定量复盘 `reflection` 与沉淀 `consolidate`；强锁双模式 PIT（`max_source_as_of <= as_of`） |
 | D7 | 统一召回 | 统一 `knowledge.recall`（ACI `find` 底座），UI 与 Agent 共用，强制 PIT 与 `info_permissions` 过滤 |
-| D7b | 原生与采集层 | `cbr-core` 保留独立 Rust Sidecar（真崩溃隔离 + 只读并发池）；`cbr-net` 保留并演进现有 Go 进程，**不做 `napi-rs`，不砍 Go** |
+| D7b | 原生与采集层 | `cbr-core` 保留独立 Rust Sidecar（真崩溃隔离 + 只读并发池）；`cbr-net` 直接复用现有 Go 采集器 |
 | D8 | 前端状态边界 | 完整会话态按 `session_id` 隔离；全局态势快照、收件箱、导航/偏好、监控通知保持全局 |
 | D11 | Sidecar IPC | 复用 JSON-RPC 2.0（stdio / UDS 均可）；若未来确有大表瓶颈，在 UDS 上扩展二进制 Arrow 帧 |
 | D12 | 桌面进程拓扑 | `Main` 极薄；`utilityProcess` 承载唯一业务中心（含 Agent、Monitor、Steward），经 `MessagePort` 直连 Renderer |
 | D13 | 首个切片 | 研究单元骨架 + ACI 8 动词与网关 Function Calling 实测闭环 |
-| D14 | Chromium 沙箱层 | 利用 Electron 内置 Chromium 独立分区（零 preload）做 JS 渲染、XHR 捕获与 `need_login` 登录态；渐进演进为内嵌分屏 `WebContentsView` |
+| D14 | Chromium 沙箱层 | 利用 Electron 内置 Chromium 独立分区（零 preload）做 JS 渲染、XHR 捕获与 `need_login` 登录态；可扩展为内嵌分屏 `WebContentsView` |
 | D15 | ACI 协议 | 8 个常驻正交动词 + 统一资源 URI + `toolSearch` 按需加载领域计算；`as_of`/权限由 Harness 强制注入；句柄分页 + 自纠错报错 |
 | D16 | JEV 决策层 | 封装为 `ai@7` `DecisionModelV4` Provider 接管全部离散控制流；不可用回退 `undecided`；全量留痕可重放 |
 | D17 | 动态 UI 统一 | 以 OpenUI（`@openuidev/react-lang`）为统一渲染器承接 A2UI 白名单目录；数值属性只接受 `ref("ev_xxx")` |
 | D18 | 全 App Copilot | 全视图 `useViewContext`（lint 门禁防漏）+ ~150 token 摘要推送 + `read view://current` 按需拉取 + 与 `Cmd+K` 共用命令表 |
 | D19 | 优化与评测闭环 | 轨迹录制离线重放 + 硬门槛一票否决 + `@ax-llm/ax`（TS GEPA/DSPy）离线生成优化提案 + 决策卡写入 `harness_fingerprint` |
-| D20 | 契约版本与网关兼容 | 契约直升 **`2.0.0`**（破坏性清理旧接口，不做旧会话/历史 trace 自动迁移）；网关原生 `tool_calls` 优先，对内网网关挂 `ai@7` `wrapLanguageModel` 轻量 DSML 解析中间件兼容 |
+| D20 | 契约版本与网关兼容 | 契约版本 **`2.0.0`**（不迁移历史会话与 trace）；网关原生 `tool_calls` 优先，对内网网关挂 `ai@7` `wrapLanguageModel` 轻量 DSML 解析中间件兼容 |
 
 ---
 
@@ -104,13 +89,13 @@ CBR-MAW 是**纯桌面端（Electron）本地优先应用**，不考虑 Web 端�
 │  ├─ 群聊轨道：Brainstorm（读共享 · 写沙箱）     │  │ · 后台无头 JS 渲染 / DOM 提取     │
 │  ├─ JEV 决策层（DecisionModelV4 Provider）     │  │ · webRequest / CDP XHR JSON 捕获 │
 │  ├─ ACI 门卫（8 动词 / URI / default_deny / PIT）│ · need_login 弹出隔离登录窗       │
-│  ├─ JSONL Checkpointer + 轨迹录制器            │  │ · 后续演进：内嵌分屏 WebContentsView│
+│  ├─ JSONL Checkpointer + 轨迹录制器            │  │ · 后续：内嵌分屏 WebContentsView │
 │  └─ 后台常驻：MonitorService + Data Steward    │  └──────────────────────────────────┘
 │       （低优先级队列：交互优先，后台可降级）     │
 └──────────┬─────────────────────────┬──────────┘
            │ JSON-RPC 2.0 (stdio/UDS)│ JSON-RPC 2.0 (stdio/UDS)
 ┌──────────▼────────────────────┐  ┌─▼────────────────────────────────────────┐
-│ cbr-core（独立 Rust Sidecar）  │  │ cbr-net（独立 Go Sidecar，演进现有采集器） │
+│ cbr-core（独立 Rust Sidecar）  │  │ cbr-net（独立 Go Sidecar，复用现有采集器） │
 │ DuckDB + LanceDB + fastembed  │  │ 35 金融源台账 · 五态探测 · Inbox 清洗      │
 │ 9 确定性工具 · PIT · 黄金哈希  │  │ 静态 OSINT 抓取 · 代理 · 脱敏 · 规则引擎   │
 │ 内部只读并发池 · 唯一写者      │  │ --selfupdate 自更新 · 零密钥 · 不写业务库  │
@@ -122,7 +107,7 @@ CBR-MAW 是**纯桌面端（Electron）本地优先应用**，不考虑 Web 端�
 - **Main 极薄**：仅管窗口、原生菜单、`safeStorage`、`utilityProcess` 守护、系统通知与安全域 B 的生命周期；启动时建立 `MessageChannelMain` 将两端口分别交给 Renderer 与 `utilityProcess`，业务数据流不经过 Main。
 - **Renderer 永不直连 Sidecar 或外部网**：所有工具调用、证据、审批、UI 命令回执全部经 `MessagePort` 与 `utilityProcess` 交互；权限门卫仅此一处。
 - **`cbr-core` 保持独立进程（真崩溃隔离）**：DuckDB（C++ bundled）与 fastembed（ONNX Runtime C++）的 segfault / `abort()` / OOM 无法被 Rust `catch_unwind` 截获；独立进程确保内核异常绝不拖垮多路复用的 `utilityProcess`，并保留干净的 `switchWorkspace`（教程演示库 ↔ 真实工作区）与 WAL checkpoint 释放能力。
-- **`cbr-net` 保持独立 Go 进程**：保留并直接演进现有 7,013 行经过回归验证的 Go 采集器（含中文脏表清洗与 `--selfupdate`），避免无产品增量的全量重写；它只处理不可信网络/文件输入，返回脱敏结构化结果，绝不接触 LLM 密钥，绝不写 DuckDB。
+- **`cbr-net` 保持独立 Go 进程**：直接复用现有 Go 采集器（含中文脏表清洗与 `--selfupdate`），不重写；它只处理不可信网络/文件输入，返回脱敏结构化结果，绝不接触 LLM 密钥，绝不写 DuckDB。
 - **安全域 B（Chromium OSINT Sandbox）硬隔离**：使用独立 `session.fromPartition('persist:osint')`，**零 preload**、`sandbox: true`、`contextIsolation: true`、`nodeIntegration: false`、权限全拒；与安全域 A（`cbr-app://local`）物理隔离。抓取到的页面文本、DOM、XHR 响应一律视为不可信数据，先经脱敏与 prompt-injection 隔离边界包装，再落盘为 `web://snap/<id>` 句柄供 Agent 读取。
 
 ---
@@ -176,7 +161,7 @@ export interface AgentSession {
   - 自动屏蔽实时全局黑板，硬拒绝一切 `max_source_as_of > session.as_of` 的 L2 Wiki、Skill、黑板条目与记忆（宁缺勿泄）；
   - 默认 `recall_scope = 'session'`，仅可检索时点前静态知识语料与当前会话产生的工作区证据。
 - **实时研究模式（`pit_strict = false`，`as_of = now`）**：
-  - 允许读取全局只读态势、正式黑板、演进式 L2 Wiki 与 Skills，并向黑板与沉淀收件箱提交提案。
+  - 允许读取全局只读态势、正式黑板、L2 Wiki 与 Skills，并向黑板与沉淀收件箱提交提案。
 
 ---
 
@@ -188,7 +173,7 @@ export interface AgentSession {
 - **全仓统一一套 LLM SDK + 图调度**：
   - **模型与 Agent 循环**：直接复用仓库已安装的 **Vercel AI SDK v7（`ai@^7`）** + 现有 [SlotRouter](../../packages/core/src/llm/slot-router.ts)，使用 `ToolLoopAgent`（`prepareStep` 动态鉴权/裁剪、`stopWhen`、原生工具审批、`pruneMessages` 上下文压缩、`toolSearch` 渐进工具发现）。
   - **有状态图与持久恢复**：仅引入 **`@langchain/langgraph`** 的 `StateGraph` 与 `interrupt` 原语，编排 R0–R5 确定性研究图与跨会话多蜂群 DAG；**自定义极薄 JSONL `BaseCheckpointSaver`**（沿用 [store.ts](../../apps/server/src/agent/store.ts) 纯文本原子落盘思路，规避 `better-sqlite3` 的 Electron C++ ABI 重建与 `node:sqlite` 版本风险）。
-  - **网关兼容策略**：优先使用标准 OpenAI 原生 `tool_calls`；Phase 0 实测当前内网兼容网关（`DEEPSEEK_BASE_URL`），若网关仍透出 `<｜｜DSML｜｜...>` 原始标记，则在 `ai@7` `wrapLanguageModel` 中挂载一层轻量 DSML 解析中间件将其规整为标准 `tool-call` 流，既兼容现有内网网关不阻塞开发，又对标准官方接口零额外损耗。
+  - **网关兼容策略**：优先使用标准 OpenAI 原生 `tool_calls`；当前内网兼容网关（`DEEPSEEK_BASE_URL`）已实测，若仍透出 `<｜｜DSML｜｜...>` 原始标记，则在 `ai@7` `wrapLanguageModel` 中挂载一层轻量 DSML 解析中间件将其规整为标准 `tool-call` 流。
 
 ### 6.2 双轨编排拓扑
 
@@ -430,7 +415,7 @@ configs/
 
 ### 11.2 沉淀分层与本地收件箱闸门（D6）
 
-将现有定量绩效复盘（Rust `reflection.deep`，对应旧 `/api/agent/dream`）与新的跨会话知识沉淀正式拆名为 **`reflection`** 与 **`consolidate`**：
+将现有定量绩效复盘（Rust `reflection.deep`）与跨会话知识沉淀拆名为 **`reflection`** 与 **`consolidate`**：
 
 | 层级 | 内容 | 写入与闸门 | PIT 属性 |
 | --- | --- | --- | --- |
@@ -482,9 +467,9 @@ export interface RecallHit {
 - **契约加固**：`kb.search` 与 `tools.invoke` 缺失 `as_of` 时显式返回 `E_INVALID_PARAMS`；新增序列目录模糊匹配（供 `AciErr.suggestions` 使用）与 `db.query` 聚合/分页参数。
 - **可选扩展**：若未来真出现超大规模矩阵/行情传输瓶颈，在 UDS 通道上增加二进制 Arrow IPC 帧，无需放弃进程隔离。
 
-### 12.2 `cbr-net`（独立 Go Sidecar，演进现有采集器）
+### 12.2 `cbr-net`（独立 Go Sidecar，复用现有采集器）
 
-- 保留并直接演进 [services/collector](../../services/collector/README.md) 的 7,013 行 Go 代码（35 源台账、五态探测、编码探测、多表 XLSX/ZIP Inbox 清洗、AKShare 公开端点重写、`--selfupdate` 自更新）。
+- 直接复用 [services/collector](../../services/collector/README.md) 的 Go 代码（35 源台账、五态探测、编码探测、多表 XLSX/ZIP Inbox 清洗、AKShare 公开端点重写、`--selfupdate` 自更新）。
 - 在现有进程架构内增量扩展静态 OSINT 抓取、多源并发限流、代理转发、不可信 HTML/PDF/Feed 解析、敏感字段脱敏与规则引擎。
 - 维持独立进程，零接触 LLM 密钥，不直接写业务库。
 
@@ -492,12 +477,12 @@ export interface RecallHit {
 
 充分释放纯桌面端内置 Chromium 红利，补齐 Go 静态抓取无法覆盖的现代 Web 情报与登录态金融站点：
 
-- **Phase 1–2（后台无头捕获 + 隔离登录窗）**：
+- **阶段一（后台无头捕获 + 隔离登录窗）**：
   - 在 Main 管理独立 `session.fromPartition('persist:osint')` 的无头 `BrowserWindow` / `WebContents`，**零 preload**、全拒浏览器权限、与主工作台完全隔离；
   - 通过 Chromium `webRequest` 与 DevTools Protocol（`Network` / `Page` / `DOM` 域）捕获 SPA 渲染后 DOM、Readability Markdown、真实 XHR/JSON 响应与关键图表截图——覆盖大多数动态站点，大幅减少安装系统根证书做外部 MITM 代理的脆弱性；
   - 遇到 `need_login` 站点或需人工核查页面时，由 `ask_human` 弹出该隔离分区的可见子窗让用户亲自登录，Cookie 仅保留在 `persist:osint` 分区内供后续抓取复用。
-- **Phase 3（内嵌分屏协同浏览）**：
-  - 将隔离分区演进为工作台内嵌 `WebContentsView` 分屏，用户与 Agent 共享同一沙箱页面视图，选中网页段落即可直接转为 `web://snap/...` 证据句柄并进入研判或 Brainstorm。
+- **阶段二（内嵌分屏协同浏览）**：
+  - 将隔离分区升级为工作台内嵌 `WebContentsView` 分屏，用户与 Agent 共享同一沙箱页面视图，选中网页段落即可直接转为 `web://snap/...` 证据句柄并进入研判或 Brainstorm。
 
 ---
 
@@ -550,67 +535,7 @@ export interface RecallHit {
 
 ---
 
-## 15. 迁移阶段与验收标准
-
-### Phase 0：契约 v2.0.0、网关实测、Prompt 抽取与 Rust 小加固
-
-- **契约直升 `2.0.0`（破坏性清理）**：将 `contracts/VERSION` 升级至 `2.0.0`；在 `contracts/` 与 `packages/contracts` 新增 `AgentSession` 研究单元扩展字段、`SituationSnapshot`、`SituationFocus`、`AciOk/AciErr`、`ViewContext`、`BlackboardEntry`、`RecallRequest/Hit`、`HarnessFingerprint`、`PromptManifest`；**直接下线旧 `/api/chat/stream` 等历史兼容接口，旧会话与历史 trace 不做自动迁移**，清零历史包袱。
-- **内网网关 Function Calling 实测与兼容中间件**：在当前内网网关上实测并行 `tool_calls` 与流式中断；若原生通则直走，若仍透出 `<｜｜DSML｜｜...>`，在 `ai@7` `wrapLanguageModel` 落地轻量 DSML 解析中间件，并建立自动化冒烟用例。
-- **Prompt Registry 抽取**：建立 `configs/prompts/registry.yaml` 与分层片段，移除 `pi-harness.ts`、`chat.ts`、`app.ts` 内联 prompt；落地 `pnpm prompts:lint`。
-- **Rust 内核小改动（`dev` profile 编译验证）**：在 `services/kernel` 封堵 `kb.search` 与 `tools.invoke` 缺省 `as_of` 兜底（缺省直接报 `E_INVALID_PARAMS`），新增序列目录模糊匹配建议（供 `AciErr.suggestions` 使用）；同步升级 `contracts` 版本握手为 `2.0.0` 并通过 `cargo test`；只读并发连接池留到 Phase 1。
-- **JEV 决策适配准备**：改造 [jev.ts](../../packages/core/src/llm/jev.ts) 不可用回退为 `undecided`，起草 `ai@7` `DecisionModelV4` Provider 适配层与单测。
-
-**验收**：`pnpm verify:contracts && pnpm typecheck && pnpm check && pnpm test` 与 `cargo test` 全绿；当前网关（含必要时的 DSML 中间件）并行工具调用冒烟 100% 通过且无原始标记泄漏。
-
-### Phase 1：研究单元骨架、ACI 8 动词与 `utilityProcess` 迁出
-
-- **进程迁出**：将业务编排、MonitorService、Data Steward 迁入 Electron `utilityProcess`，经 `MessagePort` 直连 Renderer，Main 瘦身为纯壳与守护。
-- **ACI 与双轨上线**：实现 ACI 8 动词 + URI 路由 + `toolSearch` 按需加载 + 句柄分页/自纠错报错；`cbr-core` 保持独立 Sidecar 并启用只读并发池；探索轨道接入 `ai@7` `ToolLoopAgent` + JSONL Checkpointer，论文 R0–R5 保持确定性引擎并写入 `harness_fingerprint`。
-- **动态 UI 与 Copilot 统一**：以 OpenUI 统一渲染 A2UI 12 组件并强制 `ref("ev_xxx")` 数值引用拦截；全 7 空间接入 `useViewContext`（含 lint 门禁）与统一 `Cmd+K` 命令表。
-- **前端会话态隔离**：按 `session_id` 迁移全部会话态；态势页固定读全局只读 `SituationSnapshot`；统一 `knowledge.recall` 包装 `memory.search + kb.search + series_catalog`。
-
-**验收**：
-- 两个不同领域/不同 `as_of` 的研究单元并行切换，研判卡、对话、草稿、选区互不串台；
-- OpenUI 中注入字面数字会被校验器拦截或降级标注，合法 `ref("ev_xxx")` 正常渲染并可点击溯源；
-- 全空间 Copilot 可读懂当前页面选区并通过 `Cmd+K` 命令表执行导航/高亮，写动作触发审批卡；
-- 现有全部单元测试与消融实验回归不退化。
-
-### Phase 2：JEV 决策层、多蜂群黑板、Brainstorm 与 Chromium 沙箱
-
-- **JEV `DecisionModelV4` 接入**：统一接管 R2/R3 分类、蜂群分派、黑板预分拣、停止判定、相关性评分、UI 模板与群聊主持；废弃 LLM 自评 `confidence`。
-- **论文 R0–R5 迁纯 LangGraph `StateGraph`**：并行 R0、R3/R4 固定回合辩论线程、R5 `interrupt` HITL 与断点恢复。
-- **多蜂群 + 强类型黑板 + Brainstorm 群聊页**：上线「读共享、写沙箱」群聊页（配反方角色与轮数/预算上限）及本地待审收件箱（批量采纳/驳回/回滚）。
-- **双模式 PIT 沉淀与 `consolidate`**：上线 L2 Wiki/Skills 目录、拆名 `reflection` 与 `consolidate`、全链路强校验 `max_source_as_of <= as_of`；实现会话态势切面 `SituationFocus`。
-- **Chromium OSINT 沙箱（阶段一）**：独立 `persist:osint` 分区无头 JS 渲染抓取 + XHR JSON 捕获 + `need_login` 隔离登录窗；Go `cbr-net` 增量补齐静态 OSINT 与脱敏规则。
-
-**验收**：
-- `pit_strict = true` 的 2020 历史回放会话无法召回任何 2024–2026 实时黑板或后验 Wiki；
-- Brainstorm 群聊角色可读取所属研究单元上下文，但产出仅落沙箱，经绑定 `ev://` + JEV 预分拣 + 收件箱人审后方进入正式黑板；
-- Chromium 沙箱可稳定捕获动态 SPA 页面与 XHR，且隔离分区内确认零 preload、无法访问内部 IPC 与密钥。
-
-### Phase 3：GEPA 优化闭环、内嵌协同浏览与收口
-
-- **轨迹录制与离线评测门禁**：补齐四类评测集、离线重放 CI 流水线与四项硬门槛一票否决机制。
-- **GEPA / DSPy 离线优化**：接入 `@ax-llm/ax` GEPA 离线跑 Prompt/Skill 帕累托优化提案流，纳入评测闸门与收件箱审定。
-- **Chromium 分屏演进**：将隔离分区升级为工作台内嵌分屏 `WebContentsView` 协同浏览。
-- **彻底收口**：移除 Pi 运行时、旧内联模板与旧单一 HTTP/SSE 桥接代码；完成跨平台打包与性能压测。
-
----
-
-## 16. 风险与应对
-
-| 风险 | 影响 | 应对 |
-| --- | --- | --- |
-| 生产模型网关 tool-calling 不稳定 | `ToolLoopAgent` 与 ACI 8 动词失效 | 原生 `tool_calls` 优先，同时对内网兼容网关通过 `ai@7` `wrapLanguageModel` 挂轻量 DSML 解析中间件；入出参强校验并保留确定性错误回传 |
-| Chromium 隔离分区安全配置遗漏 | 外部网页越权访问内部能力或注入恶意指令 | 独立 `persist:osint` 分区 + 零 preload + 单元测试断言 `webPreferences`；所有网页输出强制 `untrusted: true` 与注入分隔包装 |
-| JEV 服务不可达或延迟抖动 | 控制流卡顿或误判 | 超时快速回退 `undecided` 交人工或保守路径；按输入哈希缓存并支持单步降级开关 |
-| Brainstorm 群聊发散烧 token | 预算失控、产生低质噪音 | 硬性轮数与 token 上限 + JEV 主持收敛 + 必须绑定证据才能转提案 |
-| OpenUI 数值引用约束误杀合理文字描述 | 流式回答可读性下降 | 仅对结构化数值组件字段强制 `ref()`，正文文字遵循既有 claim 证据核验体系 |
-| `@ax-llm/ax` GEPA 离线优化过拟合评测集 | 泛化能力下降 | 拆分 train/val 历史危机集，硬门槛一票否决 + 仅产候选提案由人工把关 |
-
----
-
-## 17. 参考
+## 15. 参考
 
 - [Anthropic: Building effective agents](https://www.anthropic.com/research/building-effective-agents)
 - [Vercel AI SDK v7 (`ToolLoopAgent` / `DecisionModel`)](https://ai-sdk.dev/docs)
@@ -620,68 +545,3 @@ export interface RecallHit {
 - [Electron Process Model (`utilityProcess` / `MessagePortMain`)](https://www.electronjs.org/docs/latest/tutorial/process-model)
 - [Electron Security & Session Partitions](https://www.electronjs.org/docs/latest/tutorial/security)
 - [DeepSeek Function Calling](https://api-docs.deepseek.com/news/news0725/)
-
----
-
-## 18. 实施进度（滚动更新）
-
-> 口径：✅ 已落地并有测试；🟡 部分落地；⬜ 未开始。
-
-### Phase 0（已完成）
-
-- ✅ 契约 `2.0.0`：研究单元、`SituationSnapshot/Focus`、`AciOk/AciErr`、`ViewContext`、`BlackboardEntry`、`RecallRequest/Hit`、`HarnessFingerprint`、`PromptManifest`。
-- ✅ Prompt Registry 数据化（`configs/prompts/registry.yaml` + 片段 + `prompts:lint/test`），移除内联 system prompt。
-- ✅ 网关 Function Calling 冒烟与可选 DSML 中间件（`llm/dsml-middleware.ts`）。
-- ✅ Rust 内核：`kb.search` / `tools.invoke` 缺 `as_of` 显式 `E_INVALID_PARAMS`；`series.suggest` 模糊匹配。
-- ✅ JEV 回退修正：不可用一律 `undecided`，绝不因「证据非空」判 `confirmed`。
-
-### Phase 1（ACI + 研究单元 + 决策/治理核心，部分完成）
-
-- ✅ ACI 7 常驻动词 + `tool_search` 按需加载 9 领域工具；统一 URI、句柄分页、可自纠错信封（`aci/*`）。
-- ✅ 研究单元骨架（`harness/session.ts`）、JSONL 线程 Checkpointer（按 thread 分片 + 半行自愈）、可复现指纹（`harness/fingerprint.ts`）。
-- ✅ 探索轨道 `ai@7 ToolLoopAgent` 闭环（`harness/explore-agent.ts`）。
-- ✅ **统一召回 `knowledge.recall` 的 `info_permissions` 域过滤**（本次补齐，此前声明未使用）：序列按 `series_id` 域前缀、记忆/知识按回填 `domain` 过滤；`AciGate.allowedDomains` 供 `find` 复用。
-- ✅ **本地待审收件箱 `ProposalInbox`**（本次新增，`collab/inbox.ts`）：提交即做 PIT 硬校验（`max_source_as_of > as_of` 拒绝）、JEV 预分拣（`approve_candidate/conflict_keep/reject/need_human`，低置信度→`need_human` 绝不自动晋升）、批量采纳/驳回/回滚 + JSONL 审计；ACI `propose` 已接线，服务端 `/api/inbox*` 提供管理入口；`read bb://<id>` 仅对已晋升条目可见，候选态显式 `E_PERMISSION_DENIED`。
-- ✅ **JEV 决策层接入 R3 冲突分类**（本次新增，`agents/conflict-classifier.ts`）：确定性规则优先，注入 `DecisionPort` 时由 JEV 精细化 `fact/directional/preference`，不可用回退确定性分类。
-- ✅ **R2 语义核验统一走 DecisionPort**：`verifyClaims` 一次 `decide` 批量核验全部主张（降低串行延迟），缓存/trace/离线重放由决策层统一负责；不可用或低置信度统一 `undecided`，未配置决策层时回退 `JevJudgeClient`。
-- ✅ **每张 `DecisionCard` 写入 `harness_fingerprint`**，消融报告锁定首个成功样本的指纹（本次补齐 §13.3）。
-- ✅ **前端会话态隔离（Phase 1A）**：`case` / `run` 两个 store 改为「活动切片 + 按会话键快照」，切换会话换入对应切片（研判卡、时点、对话、流式事件互不串台），`agentSession` 切换时同步 `bindSession`，并按会话从后端拉取研究时钟灌回 `as_of`；切片持久化到 localStorage，刷新后按会话恢复。
-- ✅ **动态 UI 数值引用拦截（Phase 1B 协议层）**：A2UI 结构化数值字段（`MetricCard.value`）只接受 `ref("ev_xxx")`；`checkNumericRef` 区分 `streaming_pending`（流式未闭合，渲染骨架态）/ `literal_violation`（字面数字或未核验文本，降级灰标）；渲染器经 `makeEvidenceResolver` 从当前决策卡证据池解析确定性工具数值，非工具证据解析为 null 并降级「未核验」。
-- ✅ **统一命令表（Phase 1B）**：`lib/commands.ts` 把 Cmd+K 的导航与动作收敛为带风险等级（`L0`/`L1`/`L2`）的纯数据表，`requiresApproval` 供 Copilot 判定写操作/外部动作必须先走 `ask_human`；命令面板改为消费该表，不再硬编码。
-- ✅ **结构化 `ViewContext` 登记（Phase 1B）**：`pageContext` 在原有 facts 之上新增 `resources / selection / visible_range`，`composeViewContext` 组装契约化 `ViewContext`（动作取自统一命令表）；研判页已登记 `run://` 资源与选中证据，供 Copilot 精准引用。
-- ✅ **控制点接入探索轨道运行时循环（§8.1 剩余决策点）**：`harness/explore-agent.ts` 的 `stopWhen` 改为异步停止条件，每步结束后调 `shouldStopExploring` 判断证据是否充分（步数硬上限仍为确定性强制，不消耗决策层）；`fetch` 结果经 `scoreRelevance` 过滤低相关正文（低于阈值只回传「已过滤」句柄，不进主上下文）；`note`/`cite` 两个 L0 写动作接入 `shouldEscalateToHuman` 升级闸门（决策层只能升级、不能降级，未配置或低置信度放行，升级时返回 `E_NEED_LOGIN` 并指向 `ask_human`，且**写动作在闸门拒绝时不落盘**）；收尾经 `chooseUiTemplate` 选动态 UI 模板，判定与模板随线程 JSONL 留痕。服务端 `/api/agent/chat` 已注入 `decisionPort`，并在事件 `detail` 中回传 `ui_template` 与 `stop`。
-- ✅ **论文 R0–R5 迁 LangGraph `StateGraph`（§6.2）**：新增 `agents/paper-graph.ts`（依赖 `@langchain/langgraph@1.7.0`），以 `Annotation.Root` 定义 `PaperRunState`（证据池、限制、覆盖度、角色卡、语义核验、冲突、决策卡等全部累加器），拓扑固定为 `mi → memory → r0 → r1 → r2 → r3 → r4 → r5`，全部通道为 LastValue（整体替换，避免累加型 reducer 重复计数）。`InvestigationOrchestrator` 改为实现 `PaperGraphHost`，原 `run()` 的六段逻辑原样拆为 `stageMi`…`stageR5` 节点（**零黑盒 Prompt、阶段语义不变**），其中 R1 从原先与 R2 合并拆为独立的「显式证据共享」节点，R2 节点对角色卡做深拷贝后再写回 claim 的 `status`/`confidence`，避免污染上游状态。`run()` 现直接驱动图执行并返回最终决策卡。
-- ✅ **`utilityProcess` 迁出与 `MessagePort` 直连（§4 / D12）**：新增 `apps/desktop/src/utility/index.ts` 作为唯一业务与编排中心，在 utilityProcess 内运行 Hono app；`apps/desktop/src/main/bridge.ts` 用两条 `MessageChannelMain` 分别建立「Main ↔ utilityProcess」密钥通道与「Renderer ↔ utilityProcess」业务通道，Main 只负责端口分发、`safeStorage` 代理、系统通知转发与优雅退出。`preload` 把业务端口经 `contextBridge` 暴露为 `window.cbrBridge`（含 `send`/`stream`/`cancel`，取消用调用方令牌避开 `AbortSignal` 不可结构化克隆的限制，`FormData` 在 preload 序列化为 base64）。`apps/web/src/lib/bridge.ts` 新增传输层抽象：桌面端走 MessagePort 桥，浏览器/开发态回退同源 fetch；`lib/api.ts` 不再直接 `fetch`，SSE 流式响应经桥逐块下发。Main 的 `/api/*` 显式 404，业务数据流不再经过 Main。新增 `bridge.test.ts` 以 worker `MessageChannel` 覆盖非流式/流式/取消/密钥代理四条链路。
-- ✅ **GEPA 离线优化闭环（§13.3 / D19）**：新增 `evaluation/gepa.ts`，以 `@ax-llm/ax@25.4.13`（`AxGEPA` 帕累托演化）为真实优化器，经 `GepaEngine` 播种接口惰性加载、离线可注入确定性替身。确定性层全部可重放、可单测：`gepaMetric`（拒绝字面数值、必须保留 `{{占位符}}`、奖励覆盖失败反馈）、`acceptGepaProposals`（候选硬门槛全过 + 软指标相对基线不显著退化，任一硬门槛失败整批一票否决）、`submitGepaProposals`（验收通过才投进本地收件箱 `gepa_patch`，等人工审批，绝不自动晋升）。GEPA 产物只作候选提案，不直接改 `configs/prompts/`；模块经子路径 `@cbr-maw/core/evaluation/gepa` 暴露，不进桌面/服务端运行包以免拖大体积。
-- ✅ **多蜂群黑板并发调度（§9 / D4b / D4c）**：新增 `collab/swarm.ts` 的 `runSwarms(...)`，用 `p-limit` 限制在飞任务数；无论完成先后，提案都按 `task.id` 排序后合并与提交，保证同输入同输出；与既有条目冲突时标记 `conflict` 并列保留；重复内容去重；PIT 严格模式仍走 `ProposalInbox.submit` 的 `max_source_as_of <= as_of` 硬校验；单任务失败只进 `errors`，不拖垮整批。新增 `swarm.test.ts` 覆盖确定性顺序、并发上限、冲突并列、去重、失败隔离与 PIT 跳过。
-- ✅ **OSINT 抓取执行（§4 / §12.3 / D14）**：Main 新增 `osint-capture.ts`（安全域 B 的 `BrowserWindow` 只能由 Main 创建）：后台 `offscreen` 渲染 + `executeJavaScript` 取 `document.body.innerText`；CDP `Network.responseReceived` + `Network.getResponseBody` 捕获 XHR JSON；撞上登录墙返回 `need_login`，并由 `openOsintLogin` 弹出同 `persist:osint` 分区的隔离登录窗。正文一律经 `osint-sanitize.ts`（纯函数、单测锁定）脱敏并夹入 `<untrusted_extract>` 边界后才可进入上下文。通过 `cbr:osint:*` IPC 与 preload `cbrDesktop` 暴露。
-- ✅ **Brainstorm 前端群聊页（§9.2）**：新增独立空间 `/brainstorm`（`features/brainstorm/BrainstormView.tsx`）承载「读共享 · 写沙箱」：开启线程、按角色发言（恒为 `hypothesis`）、绑定证据后「提为提案」进收件箱人审；页面登记 `useRegisterPageContext` 与 `useRegisterViewContext`。服务端 `/post`、`/promote` 统一返回 200 由 `ok` 表达业务结果，避免把「沙箱收敛关闭」错当 HTTP 错误。
-- ✅ **全空间 ViewContext 覆盖与门禁（§10.2）**：`AppShell` 对所有空间登记基线 ViewContext（`space://<space>`，页面已登记 resources 则不覆盖），`composeViewContext` 负责组装 `resources / selection / visible_range / actions`；新增 `store/pageContext.test.ts` 作为覆盖门禁——遍历 `SPACES`，任一空间缺少合法上下文或动作为空即失败。
-
-### Phase 2 / 3（已完成）
-
-- ✅ **评测硬门槛（Phase 3 核心）**：`evaluation/gates.ts` 对决策卡执行四项一票否决判定（PIT 泄漏 = 0、LLM 自产数值 = 0、claim 证据绑定率 = 100%、越权访问 = 0），纯函数零网络；`pnpm eval:gates` 扫描 traces 目录，任一卡不通过即退出码 1，可直接接入 CI 作为「新方法不退步」门禁；服务端 `/api/evaluation/gates` 同口径暴露。
-- ✅ **轨迹录制与离线确定性重放（§13.1）**：`evaluation/trajectory.ts` 按 `kind+稳定输入哈希+调用序号` 录制 LLM/工具/JEV 外部调用为 JSONL，离线 `TrajectoryReplayer` 零网络零费用重放；未命中显式 `ReplayMissError`，绝不伪造输出；录制/重放通道可无缝切换，支撑评测与消融复现。
-- ✅ **跨会话沉淀 `consolidate`**：与 `reflection` 拆名，把候选结论去重、冲突检测（并列保留）后经收件箱闸门进入待审提案，PIT 严格模式下直接跳过未来证据；`/api/consolidate` 接线，绝不直接写正式知识库。
-- ✅ **JEV 控制点库（§8.1 剩余决策点）**：`llm/control-points.ts` 提供探索停止判定、HITL 升级（L1/L2 静态强制、JEV 只升不降）、OSINT 相关性评分、动态 UI 模板路由；每个都返回 `decided/confidence`，不可用或低置信度走保守确定性默认分支，纯函数可离线重放与消融。
-- ✅ **Brainstorm 半透膜沙箱（§9.2）**：`collab/brainstorm.ts` 实现「读共享（按 PIT 过滤未来证据）· 写沙箱（强制 `hypothesis`，绝不自动晋升）」，硬性最大轮数/token 预算，晋升必须绑定证据并经收件箱人审；`/api/brainstorm/*` 接线。
-- ✅ **Chromium OSINT 沙箱安全基线（§12.3/§14）**：`apps/desktop/src/main/osint-sandbox.ts` 以纯数据固化 `persist:osint` 分区、零 preload、`sandbox/contextIsolation`、`nodeIntegration=false`、权限全拒、导航按源精确比对（拦截 `cbr-app/file/devtools`）；main 进程用 `session.fromPartition` 挂载会话级守卫，单测断言 `webPreferences` 与导航白名单。
-- ✅ 多蜂群黑板并发调度（`collab/swarm.ts`）、OSINT 抓取执行（`osint-capture.ts` webRequest/CDP 捕获与登录窗）、Brainstorm 前端群聊页（`/brainstorm`）。
-
-### 运行稳定性收口（2026-12-05）
-
-- ✅ **桥显式握手（§4 / D12）**：preload 加载后主动发 `cbr:bridge:request`；Main 每次新建一条 `MessageChannelMain`，渲染层端口经 `mainFrame.send` 下发，另一端经控制通道交给 utilityProcess；utility 收到 `renderer-port` 后关闭旧 server 并重建。reload / 崩溃重启不再复用失效端口，首屏请求 `await` 就绪而不是先走 HTTP。
-- ✅ **utilityProcess 守护**：`main/bridge.ts` 监听 `exit`，按 250ms → 5s 指数退避重启；重启后重建密钥通道、重新 `hello`、等 utility 发 `ready` 后对当前窗口重新握手；Renderer 顶部显示「业务中心重启中」。
-- ✅ **生产态禁止 HTTP 兜底**：`apps/web/src/lib/bridge.ts` 仅在 `import.meta.env.DEV` 下回退同源 `fetch`；生产态无桥显式 `E_BRIDGE_NOT_READY`，界面提示业务中心未就绪。
-- ✅ **桥分块与密钥缓存**：非流式响应也统一按 64 KiB 分块下发（`maxChunk` 兜底），避免超大结构化克隆；`createSecretProxyStore` 增加写穿透内存缓存，`set` / `delete` 成功后更新，失败清空，密钥仍只在 Main 的 `safeStorage` 落盘。
-- ✅ **R0–R5 JSONL Checkpointer**：`harness/jsonl-checkpointer.ts` 继承 `MemorySaver`，只把 `put` / `putWrites` 追加到按 `thread_id` 分片的 JSONL，构造时回放并对损毁尾行自愈；`runPaperGraph(..., { threadId, checkpointer })` 在存在检查点时用 `invoke(null, config)` 从失败阶段续跑（测试覆盖 `r3` 失败后只重跑 `r3 → r4 → r5`）。
-- ✅ **宿主边界收口**：`apps/server/src/index.ts` 标注为 **dev/debug HTTP 宿主**，生产打包不包含；`final-design.md` 重写为「桌面唯一交付」，运行拓扑统一指向本文 §4。
-- ✅ **前端兜底收敛**：`apps/web/src/lib/desktop.ts` 统一 `desktopBridge()` 判空，`AppShell` / `WindowControls` 共用；`matchMedia` 仅保留 `prefers-reduced-motion`，Hash 路由不变。
-- ✅ **Monitor / Steward 暂不拆第二个 utilityProcess**：二者与交互会话共享受控并发调度器（交互优先、后台可降级），真正的崩溃源已由独立 Rust 侧车隔离；再拆 Node 进程只会增加 IPC、密钥通道与生命周期复杂度。若未来后台任务出现独立 CPU 争抢，再按 `MonitorService` 边界评估。
-- ✅ **真 Electron + 真实 key 端到端 bench（`pnpm smoke:desktop`）**：Xvfb 拉起生产构建，CDP 在渲染层直接调 `window.cbrBridge`，真实激活 `jpy-carry-2024` 并跑 R0–R5，在 R0 阶段 SIGKILL utilityProcess，再同 `threadId` 续跑。最近一次 18/18 通过：握手 252ms、utility 重启恢复到重新握手 505ms、续跑 250.9s、决策卡 26,911 tokens、`quantitative_verified=true`、`harness_fingerprint` 齐全；检查点按 thread 落盘 31,245B，续跑未重跑 MI/MEMORY 且复用同一 `run_id`。该 bench 同时抓出并修复了一个单测无法覆盖的真 bug：`WebFrameMain.send` 只做结构化克隆、不能 transfer `MessagePortMain`，必须改用 `webContents.postMessage(channel, null, [port])`。
-- ✅ **续跑运行期回调重注入**：检查点不序列化函数，`runPaperGraph` 在续跑时于每个节点入口重新注入 `onEvent`，保证重启后的阶段仍能推送过程事件；测试断言续跑只发 `R3/R4/R5` 事件而不重发 `MI/MEMORY`。
-- ✅ **数据根与断点续跑入口**：Main 支持 `CBR_DATA_HOME` 覆盖（与 `resolveDataHome` 同语义）；`/api/investigations/run` 接受可选 `threadId`，桌面端与 dev 宿主走同一条检查点续跑路径。
-- ✅ **对话流式与工具适配（2026-12-05）**：探索轨道由 `agent.generate` 改为 `agent.stream`，正文按增量 SSE 下发；工具轨迹改为 `onToolExecutionStart/End` 生命周期，同一 `toolCallId` 先 `running` 后 `ok/error` 原地更新，前端在气泡内展示工具活动。对话改用独立的 `copilot_chat` prompt（此前误复用 `summarize` 的 JSON 摘要模板）；`prepareStep` 保留原始问题并修掉首步空消息覆盖。`find.hits[]` 与 `handle` 双路生成引用并按 URI 去重，过滤 `view://current` 等页面上下文；模型完全没有输出时不伪造正文占位（有工具时过程行可核对，无输出则下发 `error` 事件提示重试）。
-- ✅ **渐进式重试（2026-12-05）**：`llm/progressive-retry.ts` 统一错误分类（429/408/5xx/网络瞬断可重试，401/403/参数/中止不重试），指数退避 + 抖动 + `Retry-After`，等待可被 `AbortSignal` 立即打断；`maxRetries: 0` 关闭 SDK 默认重试，避免双层退避。只在尚未输出正文时整轮重试，避免流式内容重复；重试进度经 `retry` SSE 事件在对话内提示。
-- ✅ **分步消息模型（2026-12-05）**：`AgentMessage` 增加 `parts`（`step-start / text / reasoning / tool`），对齐 AI SDK `UIMessage.parts` 语义；core 从 `start-step / reasoning-delta / text-delta` 事件按步回调，server 按 step 落盘并下发 `step_start / reasoning_delta / text_delta / tool`。每步墙钟耗时（含模型推理与工具）由 server 在下一步开始或本轮结束时结算，回填 `step-start.duration_ms` 并下发 `step_end`。前端按步内嵌展示：每步一行低调的「用时 X ›」（运行中为「进行中…」），点击就地展开推理与工具，正文按段落紧随其后，最后一段即回答；不再把所有步骤收进一个折叠大盒，也不再单独抽出最终回答区。只有含工具或推理的步骤才显示这一行，纯正文步骤直接输出；空正文不渲染任何占位。旧 `content + tools` 消息在读取侧派生 parts（无整步耗时时回退为工具耗时之和）。新增块只做一次 180–240ms fade + 6px 上浮，历史回放不动。
-- ✅ **对话交互层升级（2026-12-05）**：资源句柄统一经 `features/ai/uri.ts` 人话化（`series://` 映射中文名、合成 id 只留类型），正文内联句柄剥反引号后替换为可读文本；`UriChip` 悬浮 120ms 出快速预览、点击打开共用 `ResourceDetail` 侧栏（句柄/入参/结果全量展示）。工具调用按 step 收拢；选中文字浮出「复制 / 引用到对话」，右键菜单提供复制回答 / 引用到对话 / 查看执行过程（ContextMenu 已入设计系统）。全站 token 数统一 `formatTokenCount`（过万用「万」）；`as_of` 改「研究时点」、`ev_*` 按钮改「[证据]」；按下反馈去掉缩放与位移动效，选择范围收敛为对话正文（`[data-selectable]`）、输入框、弹层与代码块；追问选项统一 10–24 字、最多 3 条、单行截断。

@@ -2,7 +2,6 @@
 
 > 契约版本见 `VERSION`（语义化）。**任何方法、字段、错误码的变更必须先改这里，再改 schema，再改三语言实现。**
 > 架构与进程划分见 [docs/architecture/final-design.md](../docs/architecture/final-design.md)，版本与发布流程见 [docs/guides/release.md](../docs/guides/release.md)。
-> 旧版 Python 参考实现在 `legacy/python` 分支（**只读语义参考，不迁代码**）。
 
 ## 1. 传输
 
@@ -73,11 +72,11 @@ sidecar.exe --workspace <path> --data-home <path> --resource-home <path> --log-l
 
 `data.detail` 至少含：`reason`（中文短句）、`source_id`（如有）、`retryable`（bool）。
 
-## 3. 方法清单（v2.0.0，18 个）
+## 3. 方法清单（内核实现 25 项能力）
 
 | 域 | 方法 | 归属 | 请求要点 | 响应要点 |
 |---|---|---|---|---|
-| 核心 | `initialize` / `shutdown` / `ping` | 两者 | 见 §1 | `sidecar/version/contract_version/schema_version/capabilities` |
+| 核心 | `initialize` / `shutdown` / `ping` | 两者 | 见第 1 节 | `sidecar/version/contract_version/schema_version/capabilities` |
 | 采集 | `sources.list` | Go | `{"include_disabled":false}` | `{"sources":[SourceLedgerEntry]}` |
 | 采集 | `sources.probe` | Go | `{"source_id":"em_csi300","timeout_s":20}` | `{"state":"reachable|need_auth|need_login|restricted|unreachable","detail":...}` |
 | 采集 | `sources.health` | Go | `{}` | `{"entries":[{source_id,last_success_at,stale,coverage_start,coverage_end,failure_reason,state}]}` |
@@ -97,8 +96,10 @@ sidecar.exe --workspace <path> --data-home <path> --resource-home <path> --log-l
 | 内核 | `cfsi.compute` | Rust | `{"as_of":"..."}` | `{"cfsi","level","tau","dims":{"equity":{...}},"missing_dims":[...],"limitations":[...],"provenance":{...}}` |
 | 内核 | `tools.invoke` | Rust | `{"tool":"risk_measure","params":{"as_of":"..."},"idempotency_key":"..."}`（`as_of` 必填） | `{"evidence":{"evidence_id","tool","version","inputs_hash","hash","value","unit","as_of","params"}}` |
 | 内核 | `kernel.hash` | Rust | `{"payload":{...},"kind":"inputs_hash\|evidence_id\|evidence_hash"}` | `{"hash":"..."}` |
+| 内核 | `eval.prediction` | Rust | `{"as_of":"...","horizons":[5,10,20],"eval_dates?":[...],"max_eval_days?":120}` 或 `{"eval_dates":[...],"probabilities":{"5":[...]},"labels":{"5":[0,1,...]}}` | `{"method","model_version","label_rule","eval_dates","n_used","horizons":{"5":{pr_auc,top10_recall,brier,ece,lead_time_days,n,positives,note}},"limitations"}` |
+| 内核 | `eval.paired_ci` | Rust | `{"a":[..],"b":[..],"n_bootstrap?":1000,"seed?":42}` | `{"statistic":"mean_diff","estimate","ci_low","ci_high","n","significant","note"}` |
 
-> **v2 追加**（本轮不实现，schema 先留位）：`hmm.fit`、`dtw.neighbors`、`crps`、`dm.test`、`pit.calibrate`、`awlp`、`pca`。
+> **预留方法**（schema 已留位，暂不实现）：`hmm.fit`、`dtw.neighbors`、`crps`、`dm.test`、`pit.calibrate`、`awlp`、`pca`。
 
 ### `db.query` 安全约束
 
@@ -108,12 +109,12 @@ sidecar.exe --workspace <path> --data-home <path> --resource-home <path> --log-l
 {"view":"market_daily","filters":{"series_id":"market.cn_equity.csi300","start":"2024-01-01","end":"2024-06-30"},"as_of":"2024-06-30T18:00:00+08:00","limit":1000}
 ```
 
-- `as_of` 由 kernel **强制注入**过滤，Dart 无法绕过时点过滤。
+- `as_of` 由 kernel **强制注入**过滤，客户端无法绕过时点过滤。
 - 视图白名单：`market_daily`、`macro_monthly`、`pit_observations`、`data_cards`、`documents`、`signals`、`cfsi_history`、`series_catalog`、`ingest_batches`、`audit_events`。
 
 ## 4. 工具注册表（真源：`contracts/tools/tools.json`）
 
-由 `contracts/tools/tools.json` **生成**成 Dart 常量与 Rust 常量（同一真源，不手抄两遍）。每条含：
+由 `contracts/tools/tools.json` **生成**成 TypeScript 常量与 Rust 常量（同一真源，不手抄两遍）。每条含：
 
 ```jsonc
 {
@@ -144,7 +145,7 @@ sidecar.exe --workspace <path> --data-home <path> --resource-home <path> --log-l
 
 ## 5.1 滚动经验分位的 tie-break（必须逐字复刻）
 
-CFSI 六维的"压力分"是**滚动经验分位**，其并列处理直接决定 2902 行里少数日期的取值。旧版实现（`commorcial/src/cbr/data/labels.py::_rolling_percentile`）的口径是：
+CFSI 六维的"压力分"是**滚动经验分位**，其并列处理直接决定 2902 行里少数日期的取值。口径：
 
 ```
 p_t = count(valid <= x_t) / n_valid        # 窗口 [t-1249, t] 内，min_periods=252
@@ -156,7 +157,7 @@ p_t = count(valid <= x_t) / n_valid        # 窗口 [t-1249, t] 内，min_period
 3. 有效样本 < `min_periods` 或当前值非有限 → `NaN`（**不是 0**）。
 4. 训练期 winsorize（1%/99%）在分位之前做，边界只用训练期数据。
 
-**为什么必须写死**：真实数据里并列极多（`dim_credit` 有 323 个并列值、涉及 743 天）。tie-break 差一格就会让极少数日期的分位偏移，进而让 CFSI 出现 ~0.06 的差异。
+**必须写死**：真实数据里并列极多（`dim_credit` 有 323 个并列值、涉及 743 天）。tie-break 差一格就会让极少数日期的分位偏移，进而让 CFSI 出现 ~0.06 的差异。
 
 **回归判据（三层）**：
 
@@ -166,13 +167,13 @@ p_t = count(valid <= x_t) / n_valid        # 窗口 [t-1249, t] 内，min_period
 | L2 CFSI 主值 | 严格 1e-8 **或** 落在「经验 CDF 的相邻秩」上 | SVD 实现不同（LAPACK gesdd vs 手写 Jacobi）会让近并列得分换序 |
 | L3 换序对 | 允许**成对互换**：若 A、B 两日的 CFSI 互换了对方的值，且 `|CFSI_A − CFSI_B| ≤ 1/n_train`，判为通过（记录但不失败） | 这两日的主成分得分差值小于 CDF 分辨率，排名本就不可辨 |
 
-**已知的 4 行换序对**（2026-11-25 实测）：`2018-09-04 ↔ 2018-11-15`（差 0.0586）、`2024-02-28 ↔ 2025-12-18`（差 0.0586）。二者都属 L3：得分差值在 CDF 分辨率以下。
+**回归基线中的换序对**：`2018-09-04 ↔ 2018-11-15`（差 0.0586）、`2024-02-28 ↔ 2025-12-18`（差 0.0586）。二者都属 L3：得分差值在 CDF 分辨率以下。
 
 **任何超出 L3 的偏差 = 实现错误**，必须修实现而不是放宽判据。
 
-## 6. 哈希规范（与旧版逐字节一致）
+## 6. 哈希规范
 
-旧实现：`sha256(json.dumps(obj, sort_keys=True, separators=(",",":"), ensure_ascii=False))`，浮点先过 `to_native`（NaN/Inf→null、date→isoformat）。
+规范化输入：`sha256(json.dumps(obj, sort_keys=True, separators=(",",":"), ensure_ascii=False))`，浮点先过 `to_native`（NaN/Inf→null、date→isoformat）。
 
 **Rust 侧必须实现 Python `repr(float)` 兼容的序列化器**（`1e16` vs `1e+16`、`1e-05` vs `1e-5` 都要对齐），而不是改验收标准。
 
@@ -182,7 +183,7 @@ p_t = count(valid <= x_t) / n_valid        # 窗口 [t-1249, t] 内，min_period
 | `evidence_id` | `{tool, version, inputs_hash}` | `"ev_" + 前 16 位 hex` |
 | `evidence_hash` | 证据载荷（value/unit/as_of/来源证据） | 64 位小写 hex |
 
-黄金向量：由旧 Python 项目生成，入库 `contracts/golden-vectors/*.json`；Rust 测试与 Dart 契约测试读**同一批**向量。
+黄金向量：入库 `contracts/golden-vectors/*.json`；Rust 测试与 TypeScript 契约测试读**同一批**向量。
 
 ## 7. 目录约定
 

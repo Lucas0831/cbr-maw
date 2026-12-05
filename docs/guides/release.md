@@ -56,10 +56,6 @@ git tag -d v1.0.0
 
 代码本身有问题就回滚 `main` 后重新打 tag，不要复用已发布的版本号。
 
-## 旧版本清理
-
-历史 Python 架构的 `v0.8.0`、`v1.0.0`、`v2.0.0` 已从 Releases 与远端 tag 移除，代码保留在 `legacy/python` 分支。需要查阅时切到该分支，不要再基于它发版。
-
 ## 日常 CI
 
 不带 tag 的 push 与 PR 只跑 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)：依赖安装、类型检查、Biome、单测、契约校验，加上 Rust/Go 的编译与测试。CI 失败时不进入发布环节。

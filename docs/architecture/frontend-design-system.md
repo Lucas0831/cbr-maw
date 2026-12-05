@@ -27,12 +27,12 @@
 | 状态 | `--{ok,info,warn,danger,idle}-{solid,ink,tint,border}` | solid 只给点/线/图标；ink 只给文字；tint/border 只给底与描边 |
 | 角色 | `--role-{regulator,institution,investor}-{ink,tint}` | 与状态色隔离，避免“谁”和“多严重”撞色 |
 | 层级 | `--shadow-e1 / e2 / e3` | 浮起卡 / 弹层 / 模态 |
-| 动效 | `--ease-out`、`--dur-fast 140ms / base 180ms / slow 260ms` | 反馈 ≤ 180ms |
+| 动效 | `--ease-out`、`--dur-fast 140ms / base 180ms / slow 260ms / reveal 320ms` | 反馈 ≤ 180ms；reveal 只用于切会话显影 |
 | 层级 | `--z-sticky 10 / overlay 40 / modal 50 / toast 60` | 禁止任意 z 值 |
 
 字号只用六档，通过 Tailwind 工具类消费：`text-meta` 12（元信息）、`text-dense` 13（表格与密集区）、`text-body` 14（正文）、`text-subtitle` 16（区块标题）、`text-title` 20（页面标题）、`text-display` 30（仅引导页）。禁止 `text-[13px]` 这类任意值。
 
-字体：正文 Geist Sans，编号/时间/数值 Geist Mono。Inter 与 JetBrains Mono 已退役。
+字体：正文 Geist Sans，编号/时间/数值 Geist Mono。
 
 Token 数量只有一个展示口径：`formatTokenCount`（过万用「万」、过亿用「亿」），禁止页面各自写 k / M / 原始数字。
 
@@ -122,7 +122,7 @@ Token 数量只有一个展示口径：`formatTokenCount`（过万用「万」�
 - 面板：AI 侧舱与过程抽屉左缘可拖动改宽（带最小/最大钳制），拖动时关闭宽度过渡、悬停加粗边界并显示 `col-resize`；宽度与聊天滚动位置持久化到 `localStorage`。
 - Electron：`sandbox` + `contextIsolation` 常开、`nodeIntegration` 关闭、权限请求全拒、导航按 URL 源精确比对（防前缀绕过）、`window.open` 仅 https 外链交给系统浏览器、右键菜单只保留编辑能力。
 - 本地 API 只接受 `cbr-app://local` 与 localhost 来源，并拒绝 `Sec-Fetch-Site: cross-site`；上传文件名取 basename 并过滤字符，单文件上限 50MB，ZIP 单成员解压上限 256MB。
-- 依赖安全以 `pnpm audit --prod` 为准，必须 0 漏洞；未使用且存在公告的依赖直接删除（如旧版 `xlsx`）。
+- 依赖安全以 `pnpm audit --prod` 为准，必须 0 漏洞；未使用且存在公告的依赖直接删除。
 
 ## 7. 验收
 

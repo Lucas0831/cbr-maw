@@ -27,7 +27,7 @@ go build -o bin/collector ./cmd/collector
 2. `<resource_home>/configs/sources.json`（安装包只读）
 3. `<repo>/configs/sources.json`
 4. `<repo>/services/collector/configs/sources.json`（本服务自带的迁移产物）
-5. `<repo>/docs/legacy-configs/sources.yaml`（旧 YAML 兼容回退，会写一条 warning）
+5. `<repo>/docs/legacy-configs/sources.yaml`（兼容回退，命中时写一条 warning）
 
 条目格式：
 
@@ -135,7 +135,7 @@ go build -o bin/collector ./cmd/collector
 southbound/credit/repo/usdcny 最新 2025-09-30、vix/sp500 最新 2026-10-27。
 
 ## 错误码
-严格按 `contracts/README.md §2`：`E_INVALID_PARAMS`(-32602)、`E_NOT_INITIALIZED`(-32008)、
+严格按 `contracts/README.md` 的错误码表：`E_INVALID_PARAMS`(-32602)、`E_NOT_INITIALIZED`(-32008)、
 `E_CONTRACT_MISMATCH`(-32005)、`E_NOT_AUTHORIZED`(-32002)、`E_SOURCE_UNAVAILABLE`(-32003)、
 `E_DATA_MISSING`(-32004)、`E_RATE_LIMITED`(-32006)。所有错误 `data.detail.reason` 必填。
 

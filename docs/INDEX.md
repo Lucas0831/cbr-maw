@@ -1,16 +1,17 @@
 # 文档索引
 
-仓库文档分两层：根目录的 `README.md` 负责「是什么、怎么跑」，`docs/` 负责「为什么这么设计、怎么改、怎么发」。代码模块的契约与内部约定写在各自目录的 README 里，不进 `docs/`。
+根目录 [AGENTS.md](../AGENTS.md) 是唯一强制入口。本页只负责导航：`README.md` 讲「是什么、怎么跑」，`docs/` 讲「为什么这么设计、怎么改、怎么发」。
 
 ## 该看哪一篇
 
 | 你的目的 | 去看 |
 | --- | --- |
 | 第一次跑起来 | [README 快速开始](../README.md#-快速开始) 与 [开发指南](guides/development.md) |
-| 改 UI、加组件 | [前端设计规范](architecture/frontend-design-system.md) |
-| 理解进程划分、R0–R5 与 A2UI | [终稿架构](architecture/final-design.md) |
-| 理解会话、ACI、双轨 Harness、Copilot 与桌面端架构重构 | [Agent Harness 重构设计](architecture/harness-redesign.md) |
-| 查 Phase 0 前的 6 个架构暗坑与 Phase 1A/1B 切分 | [Harness 评审修订](architecture/fix.md) |
+| 改 UI、加组件 | [DESIGN.md](../DESIGN.md) 与 [前端设计规范](architecture/frontend-design-system.md) |
+| 写界面文案、术语取舍 | [界面文案规范](architecture/copy-style.md) |
+| 理解进程划分与 R0–R5 | [产品与业务架构](architecture/final-design.md) |
+| 理解会话、ACI、双轨编排、Copilot 与桌面拓扑 | [Agent 编排设计](architecture/harness-redesign.md) |
+| 改态势 / 研判 / 研究三个核心空间 | [三大核心空间产品设计](architecture/core-spaces-product-design.md) |
 | 打 tag、发版本、看产物命名 | [发布指南](guides/release.md) |
 | 编译失败、端口占用、窗口打不开 | [排障](guides/troubleshooting.md) |
 | 找历史论文、PRD、汇报投影 | [归档说明](archive/README.md) |
@@ -23,8 +24,9 @@ docs/
 ├── architecture/                 # 定稿架构与设计规范
 │   ├── README.md                 # 架构文档导读
 │   ├── final-design.md
-│   ├── harness-redesign.md       # §18 为实施进度（Phase 0–3）
-│   ├── fix.md                    # Harness 评审修订
+│   ├── harness-redesign.md
+│   ├── core-spaces-product-design.md
+│   ├── copy-style.md             # 界面文案与术语规范
 │   └── frontend-design-system.md
 ├── guides/                       # 开发、发布、排障
 │   ├── development.md
@@ -50,6 +52,6 @@ docs/
 ## 维护约定
 
 - 新文档先判断归属：设计决策进 `architecture/`，操作步骤进 `guides/`，一次性材料进 `archive/`。
-- 移动文件时同步改引用。合并前跑一次 `grep -rn "docs/" --include='*.md'` 检查残留旧路径。
-- 界面截图统一放 `assets/screenshots/`，文件名用 `feat-<space>.png` 形式；同页明暗两版加 `-dark` 后缀。
+- 移动文件时同步改引用。合并前跑一次 `grep -rn "docs/" --include='*.md'` 检查残留。
+- 界面截图统一放 `assets/screenshots/`，文件名用 `feat-<space>.png`；同页明暗两版加 `-dark` 后缀。
 - 归档材料不修改内容，只补一句来源与时间的说明。

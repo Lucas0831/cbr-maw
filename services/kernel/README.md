@@ -69,6 +69,8 @@ printf '%s\n' \
 | `cfsi.compute` | `as_of` | `{cfsi, level, tau, dims, missing_dims, limitations, provenance}` |
 | `tools.invoke` | `tool` `params` `idempotency_key` | `{evidence}` |
 | `kernel.hash` | `payload` `kind` | `{hash}` |
+| `eval.prediction` | `as_of` `horizons?` `eval_dates?` `max_eval_days?`（或 `eval_dates` `probabilities` `labels`） | `{method, model_version, label_rule, eval_dates, n_used, horizons{5,10,20}, limitations}` |
+| `eval.paired_ci` | `a` `b` `n_bootstrap?` `seed?` | `{statistic, estimate, ci_low, ci_high, n, significant, note}` |
 | `contract.capabilities`（扩展） | `{}` | 同 `initialize.result`（无需握手） |
 | `tools.describe`（扩展） | `{}` | 七工具元信息与默认参数 |
 
@@ -88,7 +90,7 @@ printf '%s\n' \
 | `ingest_batches` | `created_at` | `source` `batch_id` `start` `end` |
 | `audit_events` | `ts` | `event_type` `role` `tool_name` `start` `end` |
 
-- `as_of` 一律由内核拼进 `WHERE`（`release_time <= as_of 23:59:59`），**Dart 无法绕过**。
+- `as_of` 一律由内核拼进 `WHERE`（`release_time <= as_of 23:59:59`），**客户端无法绕过**。
 - 未知视图或未知过滤字段 → `E_INVALID_PARAMS`，附 `allowed` 清单。
 - `limit` 上限 100000；多取一行判定 `truncated`。
 
@@ -111,7 +113,7 @@ printf '%s\n' \
 
 ### 2.4 `cfsi.compute` — 六维压力指数
 
-口径对齐旧版 `data/labels.py::build_stress_labels('stress_pca_q90')`：
+口径对齐参考实现 `data/labels.py::build_stress_labels('stress_pca_q90')`：
 
 1. 子指标方向统一 → 训练期 winsorize（1%/99%，边界冻结）→ 滚动经验分位（窗口 1250，min 252）；
 2. 维度分位 = 维度内子指标分位等权（有效成员 ≥ `ceil(n/2)`）；
@@ -131,7 +133,7 @@ printf '%s\n' \
 **这是确定性压力分位映射，不是训练出的多模态模型概率** —— `limitations` 里明写，
 需要模型结论请用 `forecast` 工具读取 P1 产物。结果写入 `signals` 表并附 `evidence_id`。
 
-### 2.6 `kernel.hash` — 与旧版 Python 逐字节一致
+### 2.6 `kernel.hash` — 与 Python 序列化逐字节一致
 
 ```jsonc
 {"payload": {"tool":"risk_measure","version":"1.0.0","as_of":"2026-06-30","params":{"lookback":252}},
@@ -207,11 +209,11 @@ NaN/Inf → `null`。实现见 `src/canon.rs`，黄金向量见 `contracts/golde
    - `default_params()` 加该工具的默认参数（与 schema 逐项一致）；
    - `invoke()` 的 `match tool` 加分支。
 4. **测试**：在 `src/tools/<tool>.rs` 或 `mod.rs` 加单测——同参数两次调用 `evidence_id` 相同；
-   缺数据时返回 `E_DATA_MISSING`；关键数值与旧版 Python 对拍（用 `tests/` 里的黄金向量模式）。
+   缺数据时返回 `E_DATA_MISSING`；关键数值与黄金向量对拍（用 `tests/` 里的向量模式）。
 5. **门禁**：`cargo fmt --check && cargo clippy -- -D warnings && cargo test`。
-6. Dart 门卫的权限矩阵由 `contracts/tools/tools.json` **生成**，不需要手抄。
+6. TypeScript 门卫的权限矩阵由 `contracts/tools/tools.json` **生成**，不需要手抄。
 
-> 工具**绝不调用 LLM**。需要模型判断的能力属于 Agent 层（Dart），不属于内核。
+> 工具**绝不调用 LLM**。需要模型判断的能力属于 Agent 层（TypeScript），不属于内核。
 
 ---
 

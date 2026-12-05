@@ -1,9 +1,8 @@
 # CBR-MAW 产品与业务架构（终稿）
 
-- 日期：2026-12-05
-- 状态：已定稿；实现进度见 [harness-redesign.md](harness-redesign.md) §18
+- 状态：定稿
 - 交付形态：**纯 Electron 桌面应用（本地优先）**
-- 运行拓扑：见 [harness-redesign.md](harness-redesign.md) §4（本文不重复进程图）
+- 运行拓扑：见 [Agent 编排设计](harness-redesign.md)（本文不重复进程图）
 
 > **边界声明**：CBR-MAW 只交付桌面端。`apps/web` 是桌面渲染层，`apps/server`
 > 的 HTTP/SSE 监听仅用于本地开发与接口调试，不是产品形态，也不承诺多用户部署。
@@ -39,7 +38,7 @@ OSINT 研究能力沉淀为通用底座。核心价值是**可审计、可复现
 
 跨主体另设 `crossValidator`。**FR-11 行动映射损失**：R4 的事实 / 方向裁决触发
 受影响主体重新评估离散行动，保留偏好分歧；分主体核算 `L_action`，并分项报告
-治理与协同成本（`μ·C`），同时保留旧 CBR 信号级损失对照列。
+治理与协同成本（`μ·C`），同时保留信号级损失对照列。
 
 ### 2.3 R0–R5 论文与风控轨道
 
@@ -80,11 +79,11 @@ JSONL 检查点断点续跑。论文消融实验直调该轨道，锁定模型�
 - **Brainstorm 半透膜**：读共享、写沙箱；发言恒为 `hypothesis`，绑定证据后
   提为提案，经 JEV 预分拣与本地收件箱人审后才可能晋升。
 
-## 4. 运行拓扑（指向 §4）
+## 4. 运行拓扑
 
 桌面端进程划分、安全域 A/B、`utilityProcess` 与 `MessagePort` 握手、侧车
 JSON-RPC 通道、崩溃隔离与权限边界，统一以
-[harness-redesign.md](harness-redesign.md) §4 为准。这里只保留三条产品级结论：
+[Agent 编排设计](harness-redesign.md) 为准。这里只保留三条产品级结论：
 
 1. **Main 极薄**：只做窗口、菜单、`safeStorage`、utilityProcess 守护、
    系统通知与安全域 B 生命周期；业务数据流不经过 Main。
@@ -101,7 +100,7 @@ JSON-RPC 通道、崩溃隔离与权限边界，统一以
 
 | 文档 | 内容 |
 | --- | --- |
-| [harness-redesign.md](harness-redesign.md) | Harness v2 的完整设计与实施进度（含运行拓扑 §4） |
+| [harness-redesign.md](harness-redesign.md) | 编排、ACI、JEV 与运行拓扑的完整设计 |
 | [frontend-design-system.md](frontend-design-system.md) | 设计令牌、组件边界与交互规范 |
 | [../guides/development.md](../guides/development.md) | 安装、编译、启动与校验 |
 | [../guides/release.md](../guides/release.md) | 版本与发布流程 |

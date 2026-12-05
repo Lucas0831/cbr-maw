@@ -2,7 +2,7 @@
 
 本目录是 **Prompt 的唯一真源**。prompt 是数据，不是代码：运行时由
 [`packages/core/src/prompts/registry.ts`](../../packages/core/src/prompts/registry.ts)
-按 `registry.yaml` 组合，不再有任何内联 system prompt。
+按 `registry.yaml` 组合，所有 system prompt 都来自本目录。
 
 ## 结构
 
