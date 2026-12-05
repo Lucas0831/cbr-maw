@@ -15,6 +15,10 @@ contextBridge.exposeInMainWorld('cbrDesktop', {
   maximize: () => ipcRenderer.invoke('cbr:window:maximize'),
   close: () => ipcRenderer.invoke('cbr:window:close'),
   hasKey: () => ipcRenderer.invoke('cbr:secrets:hasKey'),
+  // OSINT 抓取执行（安全域 B，只能由 Main 创建 BrowserWindow）。
+  captureOsint: (url: string) => ipcRenderer.invoke('cbr:osint:capture', url),
+  captureOsintXhr: (url: string) => ipcRenderer.invoke('cbr:osint:xhr', url),
+  loginOsint: (url: string) => ipcRenderer.invoke('cbr:osint:login', url),
 });
 
 // 原生菜单动作转成普通 DOM 事件，渲染层用 addEventListener 订阅即可。

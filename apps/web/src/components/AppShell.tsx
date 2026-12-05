@@ -19,6 +19,7 @@ import {
   Settings,
   Stethoscope,
   Sun,
+  Users,
 } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useRef } from 'react';
@@ -56,6 +57,7 @@ const NAV_ICONS: Record<SpaceId, React.FC<{ className?: string; strokeWidth?: nu
   investigation: MessageSquarePlus,
   experiments: FlaskConical,
   library: Database,
+  brainstorm: Users,
   doctor: Stethoscope,
   settings: Settings,
 };
@@ -179,6 +181,12 @@ export const AppShell: React.FC = () => {
         },
       ],
     });
+    // 全空间 ViewContext 兜底（§10.2）：页面自身没登记结构化视图时，
+    // 至少让 Copilot 知道当前在哪个空间；页面已登记 resources 则不覆盖。
+    const current = store.view;
+    if (!current.resources || current.resources.length === 0) {
+      store.setViewContext({ resources: [`space://${space}`], selection: null });
+    }
   }, [space, asOf]);
 
   const clearChat = useRunStore((s) => s.clearChat);

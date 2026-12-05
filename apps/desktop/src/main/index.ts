@@ -4,6 +4,7 @@ import type { MenuItemConstructorOptions, WebContents } from 'electron';
 import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } from 'electron';
 import { BRIDGE_PORT_CHANNEL } from '../shared/bridge.js';
 import { type DesktopBridge, startDesktopBridge } from './bridge.js';
+import { captureOsintPage, captureOsintXhr, openOsintLogin } from './osint-capture.js';
 import { isOsintNavigationAllowed, OSINT_PARTITION, osintPermissionGranted } from './osint-sandbox.js';
 import { SafeStorageSecretStore } from './secure-store.js';
 
@@ -210,6 +211,10 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('cbr:window:close', () => mainWin?.close());
   ipcMain.handle('cbr:secrets:hasKey', async () => Boolean(await secrets.get('DEEPSEEK_API_KEY')));
+  // OSINT 抓取执行：安全域 B 的 BrowserWindow 只能由 Main 创建（§4 / D14）。
+  ipcMain.handle('cbr:osint:capture', (_event, url: string) => captureOsintPage(url));
+  ipcMain.handle('cbr:osint:xhr', (_event, url: string) => captureOsintXhr(url));
+  ipcMain.handle('cbr:osint:login', (_event, url: string) => openOsintLogin(url));
 
   // 安全域 B（OSINT 沙箱）：独立分区、零 preload、权限全拒、导航按源精确比对。
   setupOsintSandbox();

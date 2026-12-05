@@ -5,6 +5,7 @@ export * from './collab/annotations.js';
 export * from './collab/brainstorm.js';
 export * from './collab/consolidate.js';
 export * from './collab/inbox.js';
+export * from './collab/swarm.js';
 export * from './config/paths.js';
 export * from './evaluation/gates.js';
 export * from './evaluation/trajectory.js';

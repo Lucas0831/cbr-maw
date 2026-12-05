@@ -969,7 +969,8 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       content: String(body.content ?? ''),
       evidence_uris: Array.isArray(body.evidence_uris) ? body.evidence_uris : [],
     });
-    return c.json(res, res.ok ? 200 : 400);
+    // 统一 200：`ok` 表达业务结果，避免把「沙箱收敛关闭」错当 HTTP 错误。
+    return c.json(res, 200);
   });
 
   app.post('/api/brainstorm/threads/:id/promote', async (c) => {
@@ -977,7 +978,7 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     const res = brainstorm.promoteToProposal(c.req.param('id'), String(body.message_id ?? ''), {
       role: body.role ?? 'single',
     });
-    return c.json(res, res.ok ? 200 : 400);
+    return c.json(res, 200);
   });
 
   /** 记忆检索：与资料库共用同一份 kernel 记忆，单独接口便于工作台按会话时点查询。 */

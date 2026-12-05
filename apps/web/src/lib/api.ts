@@ -729,3 +729,66 @@ export interface SituationOverview {
 export async function fetchSituationOverview(asOf: string): Promise<SituationOverview> {
   return request(`/api/situation/overview?as_of=${encodeURIComponent(asOf)}`);
 }
+
+export type BrainstormRole = 'proposer' | 'challenger' | 'devils_advocate' | 'moderator';
+
+export interface BrainstormMessageView {
+  id: string;
+  thread_id: string;
+  role: BrainstormRole;
+  source_session: string;
+  content: string;
+  level: 'hypothesis';
+  evidence_uris: string[];
+  created_at: string;
+}
+
+export interface BrainstormThreadView {
+  id: string;
+  topic: string;
+  as_of: string;
+  pit_strict: boolean;
+  max_turns: number;
+  max_tokens: number;
+  turns: number;
+  tokens_used: number;
+  messages: BrainstormMessageView[];
+  status: 'open' | 'closed';
+}
+
+/** 开启 Brainstorm 群聊线程（写侧沙箱，§9.2）。 */
+export async function openBrainstormThread(input: {
+  session_id: string;
+  topic: string;
+  max_turns?: number;
+  max_tokens?: number;
+}): Promise<{ thread: BrainstormThreadView }> {
+  return request('/api/brainstorm/threads', { method: 'POST', body: JSON.stringify(input) });
+}
+
+/** 追加一条沙箱发言（level 恒为 hypothesis，绝不自动晋升）。 */
+export async function postBrainstormMessage(
+  threadId: string,
+  input: {
+    role: BrainstormRole;
+    source_session: string;
+    content: string;
+    evidence_uris?: string[];
+  },
+): Promise<{ ok: boolean; message?: BrainstormMessageView; reason?: string }> {
+  return request(`/api/brainstorm/threads/${encodeURIComponent(threadId)}/post`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/** 半透膜晋升：把某条沙箱发言提为正式提案（进收件箱人审）。 */
+export async function promoteBrainstormMessage(
+  threadId: string,
+  input: { message_id: string; role?: string },
+): Promise<{ ok: boolean; proposal_id?: string; reason?: string }> {
+  return request(`/api/brainstorm/threads/${encodeURIComponent(threadId)}/promote`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
