@@ -6,10 +6,8 @@ import {
   Dialog,
   DialogContent,
   DialogHiddenTitle,
-  Divider,
   Field,
   IconButton,
-  Kbd,
   Label,
   Select,
 } from '@cbr-maw/design-system';
@@ -25,13 +23,10 @@ import { type ThemePreference, useUiStore } from '../../store/ui';
 /**
  * 首次启动多步骤向导。
  *
- * 四步节奏：
- * 1. welcome    —— 定位与核心能力概览
- * 2. appearance —— 主题预览卡片（暗色 / 浅色 / 跟随系统）与涨跌配色约定
- * 3. key        —— 模型密钥接入与连通性校验
- * 4. branch     —— 选择进入方式（任务闭环引导 / 直接开始）
- *
- * 动效仅用于步骤切换时的轻微显影；prefers-reduced-motion 下完全静态。
+ * 1. welcome    —— 欢迎页
+ * 2. appearance —— 主题与涨跌配色
+ * 3. key        —— 模型密钥配置
+ * 4. branch     —— 选择进入方式
  */
 
 type StepId = 'welcome' | 'appearance' | 'key' | 'branch';
@@ -60,7 +55,7 @@ const CONVENTION_OPTIONS: ReadonlyArray<{
 }> = [
   { value: 'cn', label: '红涨绿跌', hint: '中国惯例' },
   { value: 'intl', label: '绿涨红跌', hint: '国际惯例' },
-  { value: 'mono', label: '单色', hint: '色觉无障碍' },
+  { value: 'mono', label: '单色', hint: '无障碍' },
 ];
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -75,13 +70,12 @@ const item = {
   show: { opacity: 1, y: 0, transition: { duration: 0.26, ease: EASE } },
 };
 
-/** 主题缩略窗格：完全由 tokens.css 的 `[data-theme-preview]` 驱动，不写死色值。 */
+/** 主题缩略窗格：由 tokens.css 的 `[data-theme-preview]` 驱动。 */
 const MiniWorkspaceWindow: React.FC<{ previewTheme: 'dark' | 'light' }> = ({ previewTheme }) => (
   <div
     data-theme-preview={previewTheme}
     className="flex h-full w-full overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--surface-sunken)] text-[var(--text-primary)]"
   >
-    {/* 左侧导航栏缩略 */}
     <div className="flex w-[28%] shrink-0 flex-col gap-1.5 border-r border-[var(--border-subtle)] bg-[var(--surface-base)] p-2">
       <div className="h-1.5 w-8 rounded-full bg-[var(--border-strong)]" />
       <div className="mt-1 h-1 w-9 rounded-full bg-[var(--border-default)]" />
@@ -89,7 +83,6 @@ const MiniWorkspaceWindow: React.FC<{ previewTheme: 'dark' | 'light' }> = ({ pre
       <div className="h-1 w-8 rounded-full bg-[var(--border-subtle)]" />
     </div>
 
-    {/* 右侧研判工作区缩略 */}
     <div className="flex min-w-0 flex-1 flex-col justify-between bg-[var(--surface-inset)] p-2">
       <div className="flex items-center justify-end gap-1">
         <span className="size-1.5 rounded-full bg-[var(--ok-solid)]" />
@@ -170,7 +163,7 @@ const ThemePreviewCard: React.FC<{
 const BranchOptionCard: React.FC<{
   icon: React.ReactNode;
   title: string;
-  badge: React.ReactNode;
+  badge?: React.ReactNode;
   description: string;
   selected: boolean;
   onSelect: () => void;
@@ -254,16 +247,16 @@ export const WelcomeOverlay: React.FC = () => {
       if (apiKey.trim()) {
         const res = await verifyLlmKey({ apiKey: apiKey.trim() });
         if (res.ok) {
-          setVerifyMsg({ ok: true, text: `连通成功 · ${res.model} · ${res.latencyMs}ms` });
+          setVerifyMsg({ ok: true, text: `已连通 · ${res.model} (${res.latencyMs}ms)` });
           setTimeout(() => setStep('branch'), 380);
         } else {
           setVerifyMsg({ ok: false, text: res.error ?? '密钥校验失败' });
         }
       } else if (await hasKeyFromEnv()) {
-        setVerifyMsg({ ok: true, text: '已检测到环境中的密钥，可直接继续' });
+        setVerifyMsg({ ok: true, text: '已检测到本地密钥' });
         setTimeout(() => setStep('branch'), 280);
       } else {
-        setVerifyMsg({ ok: false, text: '请填入模型密钥，或在 .env 中配置 DEEPSEEK_API_KEY' });
+        setVerifyMsg({ ok: false, text: '请输入 API 密钥，或在 .env 中配置 DEEPSEEK_API_KEY' });
       }
     } catch (err) {
       setVerifyMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
@@ -319,7 +312,6 @@ export const WelcomeOverlay: React.FC = () => {
               <span className="text-body font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
                 CBR-MAW
               </span>
-              <span className="meta">跨境金融风险协同预警工作台</span>
             </motion.div>
 
             {/* ── 第 1 步：欢迎页 ─────────────────────────────────────────── */}
@@ -331,36 +323,10 @@ export const WelcomeOverlay: React.FC = () => {
                 >
                   跨境金融风险
                   <br />
-                  <span className="text-[var(--text-tertiary)]">每天盯住变化。</span>
+                  <span className="text-[var(--text-tertiary)]">盯住每天的变化</span>
                 </motion.h1>
 
-                <motion.p
-                  variants={item}
-                  className="mt-3 max-w-[44ch] text-body leading-relaxed text-pretty text-[var(--text-secondary)]"
-                >
-                  三主体协同研判，量化内核给出可追溯的证据。系统每天固定时刻巡检，只有出现
-                  <strong className="font-medium text-[var(--text-primary)]">实质变化</strong>时才提醒你。
-                </motion.p>
-
-                <motion.div variants={item} className="mt-7 w-full">
-                  <Divider />
-                  <dl className="mt-4 grid grid-cols-3 gap-4 text-left">
-                    {[
-                      { k: '内核', v: 'DuckDB + 9 个确定性工具' },
-                      { k: '协同', v: '监管 / 机构 / 投资者' },
-                      { k: '成本', v: '1 秒闸门，跨档才跑完整协同' },
-                    ].map((x) => (
-                      <div key={x.k}>
-                        <dt className="text-meta font-medium text-[var(--text-tertiary)]">{x.k}</dt>
-                        <dd className="mt-0.5 text-dense leading-snug text-pretty text-[var(--text-secondary)]">
-                          {x.v}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </motion.div>
-
-                <motion.div variants={item} className="mt-8 flex w-full flex-col items-center gap-2.5">
+                <motion.div variants={item} className="mt-10 flex w-full flex-col items-center">
                   <Button
                     variant="primary"
                     size="lg"
@@ -370,26 +336,25 @@ export const WelcomeOverlay: React.FC = () => {
                     开始配置
                     <ArrowRight className="size-3.5" strokeWidth={1.8} />
                   </Button>
-                  <span className="meta">数据全部保存在本地 ~/.cbr</span>
                 </motion.div>
               </>
             ) : null}
 
-            {/* ── 第 2 步：选择主题与配色（对标居中卡片 + 分割下拉） ─────────── */}
+            {/* ── 第 2 步：选择主题与配色 ───────────────────────────────────── */}
             {step === 'appearance' ? (
               <>
                 <motion.h1
                   variants={item}
                   className="mt-7 text-display font-semibold tracking-[-0.02em] text-balance text-[var(--text-primary)]"
                 >
-                  选择您的主题
+                  选择主题
                 </motion.h1>
 
                 <motion.p
                   variants={item}
                   className="mt-1.5 text-dense text-pretty text-[var(--text-tertiary)]"
                 >
-                  您可以通过顶栏按钮或设置随时更改您的主题
+                  可随时在设置中更改
                 </motion.p>
 
                 <motion.div
@@ -412,7 +377,7 @@ export const WelcomeOverlay: React.FC = () => {
                 <motion.div variants={item} className="mt-6 w-full">
                   <div className="flex items-center gap-3">
                     <div className="h-px flex-1 bg-[var(--border-subtle)]" />
-                    <span className="text-meta text-[var(--text-tertiary)]">选择涨跌配色</span>
+                    <span className="text-meta text-[var(--text-tertiary)]">涨跌配色</span>
                     <div className="h-px flex-1 bg-[var(--border-subtle)]" />
                   </div>
 
@@ -427,7 +392,7 @@ export const WelcomeOverlay: React.FC = () => {
                   </div>
                 </motion.div>
 
-                <motion.div variants={item} className="mt-7 flex w-full flex-col items-center gap-2">
+                <motion.div variants={item} className="mt-7 flex w-full flex-col items-center">
                   <Button
                     variant="primary"
                     size="lg"
@@ -450,16 +415,9 @@ export const WelcomeOverlay: React.FC = () => {
                   接入模型
                 </motion.h1>
 
-                <motion.p
-                  variants={item}
-                  className="mt-1.5 max-w-[44ch] text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]"
-                >
-                  研判结论由三主体模型生成，需要你的密钥授权。密钥经系统钥匙串加密后只存在本地。
-                </motion.p>
-
                 <motion.form
                   variants={item}
-                  className="mt-7 w-full max-w-[440px] text-left"
+                  className="mt-8 w-full max-w-[440px] text-left"
                   onSubmit={(e) => {
                     e.preventDefault();
                     void handleVerify();
@@ -498,7 +456,7 @@ export const WelcomeOverlay: React.FC = () => {
                       验证并继续
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => setStep('branch')}>
-                      稍后配置，先看看界面
+                      暂不配置
                     </Button>
                   </div>
                 </motion.form>
@@ -512,15 +470,8 @@ export const WelcomeOverlay: React.FC = () => {
                   variants={item}
                   className="mt-7 text-display font-semibold tracking-[-0.02em] text-balance text-[var(--text-primary)]"
                 >
-                  怎么开始？
+                  准备就绪
                 </motion.h1>
-
-                <motion.p
-                  variants={item}
-                  className="mt-1.5 text-dense text-pretty text-[var(--text-tertiary)]"
-                >
-                  两种方式都会进入同一个工作台，区别只在是否开启任务闭环引导。
-                </motion.p>
 
                 <motion.div
                   variants={item}
@@ -530,23 +481,22 @@ export const WelcomeOverlay: React.FC = () => {
                 >
                   <BranchOptionCard
                     icon={<Sparkles className="size-3.5" strokeWidth={1.8} />}
-                    title="任务闭环引导"
+                    title="新手引导"
                     badge={<Badge tone="info">推荐</Badge>}
-                    description="六步完成一次完整研判：看六维、发现异常、发起研判、看过程板、核对证据、给出结论。"
+                    description="按步骤带你走完一次风险研判。"
                     selected={startMode === 'tutorial'}
                     onSelect={() => setStartMode('tutorial')}
                   />
                   <BranchOptionCard
                     icon={<Play className="size-3.5" strokeWidth={1.8} />}
-                    title="直接开始"
-                    badge={<Badge tone="neutral">真实数据</Badge>}
-                    description="直接进入市场态势。覆盖不全时标为参考级，不出正式告警。"
+                    title="直接进入"
+                    description="跳过引导，直接打开工作台。"
                     selected={startMode === 'skip'}
                     onSelect={() => setStartMode('skip')}
                   />
                 </motion.div>
 
-                <motion.div variants={item} className="mt-7 flex w-full flex-col items-center gap-2.5">
+                <motion.div variants={item} className="mt-7 flex w-full flex-col items-center">
                   <Button
                     variant="primary"
                     size="lg"
@@ -555,9 +505,6 @@ export const WelcomeOverlay: React.FC = () => {
                   >
                     进入工作台
                   </Button>
-                  <p className="text-meta text-[var(--text-tertiary)]">
-                    之后可在顶部指南针按钮重看引导 <Kbd className="ml-1">Esc</Kbd>
-                  </p>
                 </motion.div>
               </>
             ) : null}
