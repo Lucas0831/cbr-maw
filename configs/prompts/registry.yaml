@@ -134,6 +134,14 @@ prompts:
     compose:
       - task:suggest
 
+  - id: copilot_chat
+    version: "1"
+    owner: copilot
+    target: harness.explore.chat
+    variables: []
+    compose:
+      - task:chat
+
   - id: summarize
     version: "1"
     owner: copilot

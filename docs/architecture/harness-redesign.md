@@ -160,6 +160,8 @@ export interface AgentSession {
 | **随会话走（按 `session_id` 隔离）** | `as_of`、`pit_strict`、`analysisMode`、`currentCard`、`inspectedEvidence`、标注与复核筛选、对话 turns、run events、流式态、输入草稿、会话工作区（`ws://`）、LangGraph `thread_id` 与 checkpoint、`recall_scope`、态势细化切面 `focus`、最近一次 `ViewContext` 快照 |
 | **保持全局** | `SituationSnapshot`（只读）、正式黑板与本地待审收件箱（Inbox）、Brainstorm 群聊线程列表、导航/主题/侧舱开关与窗口布局、Monitor 告警通知、数据源健康与教程状态 |
 
+对话运行时（turns / 流式 parts / 草稿 / 运行相位）由 `store/chat.ts` 按 `session_id` 切成全局切片，不再挂在工作台组件内：切换会话或侧舱/全屏互切只更换活动切片，不中断写入；服务端 run 与 HTTP 连接解耦（连接只做订阅），断开后继续跑完并落盘，刷新后前端通过 `GET /api/agent/runs` 快照 + 1.5s 轮询接续。消息带 `parent_id / stop_reason`，`leaf_message_id` 标记活动分支，`versions` 提供 `‹ n/m ›` 版本切换。
+
 ### 5.3 态势统一与会话细化
 
 - **`SituationSnapshot`**：`snapshot_id / as_of / data_version / cfsi / dims / missing_dims / coverage / level / computed_at`。全局唯一，任何会话或 Agent 不可修改。
@@ -679,3 +681,7 @@ export interface RecallHit {
 - ✅ **真 Electron + 真实 key 端到端 bench（`pnpm smoke:desktop`）**：Xvfb 拉起生产构建，CDP 在渲染层直接调 `window.cbrBridge`，真实激活 `jpy-carry-2024` 并跑 R0–R5，在 R0 阶段 SIGKILL utilityProcess，再同 `threadId` 续跑。最近一次 18/18 通过：握手 252ms、utility 重启恢复到重新握手 505ms、续跑 250.9s、决策卡 26,911 tokens、`quantitative_verified=true`、`harness_fingerprint` 齐全；检查点按 thread 落盘 31,245B，续跑未重跑 MI/MEMORY 且复用同一 `run_id`。该 bench 同时抓出并修复了一个单测无法覆盖的真 bug：`WebFrameMain.send` 只做结构化克隆、不能 transfer `MessagePortMain`，必须改用 `webContents.postMessage(channel, null, [port])`。
 - ✅ **续跑运行期回调重注入**：检查点不序列化函数，`runPaperGraph` 在续跑时于每个节点入口重新注入 `onEvent`，保证重启后的阶段仍能推送过程事件；测试断言续跑只发 `R3/R4/R5` 事件而不重发 `MI/MEMORY`。
 - ✅ **数据根与断点续跑入口**：Main 支持 `CBR_DATA_HOME` 覆盖（与 `resolveDataHome` 同语义）；`/api/investigations/run` 接受可选 `threadId`，桌面端与 dev 宿主走同一条检查点续跑路径。
+- ✅ **对话流式与工具适配（2026-12-05）**：探索轨道由 `agent.generate` 改为 `agent.stream`，正文按增量 SSE 下发；工具轨迹改为 `onToolExecutionStart/End` 生命周期，同一 `toolCallId` 先 `running` 后 `ok/error` 原地更新，前端在气泡内展示工具活动。对话改用独立的 `copilot_chat` prompt（此前误复用 `summarize` 的 JSON 摘要模板）；`prepareStep` 保留原始问题并修掉首步空消息覆盖。`find.hits[]` 与 `handle` 双路生成引用并按 URI 去重，过滤 `view://current` 等页面上下文；模型完全没有输出时不伪造正文占位（有工具时过程行可核对，无输出则下发 `error` 事件提示重试）。
+- ✅ **渐进式重试（2026-12-05）**：`llm/progressive-retry.ts` 统一错误分类（429/408/5xx/网络瞬断可重试，401/403/参数/中止不重试），指数退避 + 抖动 + `Retry-After`，等待可被 `AbortSignal` 立即打断；`maxRetries: 0` 关闭 SDK 默认重试，避免双层退避。只在尚未输出正文时整轮重试，避免流式内容重复；重试进度经 `retry` SSE 事件在对话内提示。
+- ✅ **分步消息模型（2026-12-05）**：`AgentMessage` 增加 `parts`（`step-start / text / reasoning / tool`），对齐 AI SDK `UIMessage.parts` 语义；core 从 `start-step / reasoning-delta / text-delta` 事件按步回调，server 按 step 落盘并下发 `step_start / reasoning_delta / text_delta / tool`。每步墙钟耗时（含模型推理与工具）由 server 在下一步开始或本轮结束时结算，回填 `step-start.duration_ms` 并下发 `step_end`。前端按步内嵌展示：每步一行低调的「用时 X ›」（运行中为「进行中…」），点击就地展开推理与工具，正文按段落紧随其后，最后一段即回答；不再把所有步骤收进一个折叠大盒，也不再单独抽出最终回答区。只有含工具或推理的步骤才显示这一行，纯正文步骤直接输出；空正文不渲染任何占位。旧 `content + tools` 消息在读取侧派生 parts（无整步耗时时回退为工具耗时之和）。新增块只做一次 180–240ms fade + 6px 上浮，历史回放不动。
+- ✅ **对话交互层升级（2026-12-05）**：资源句柄统一经 `features/ai/uri.ts` 人话化（`series://` 映射中文名、合成 id 只留类型），正文内联句柄剥反引号后替换为可读文本；`UriChip` 悬浮 120ms 出快速预览、点击打开共用 `ResourceDetail` 侧栏（句柄/入参/结果全量展示）。工具调用按 step 收拢；选中文字浮出「复制 / 引用到对话」，右键菜单提供复制回答 / 引用到对话 / 查看执行过程（ContextMenu 已入设计系统）。全站 token 数统一 `formatTokenCount`（过万用「万」）；`as_of` 改「研究时点」、`ev_*` 按钮改「[证据]」；按下反馈去掉缩放与位移动效，选择范围收敛为对话正文（`[data-selectable]`）、输入框、弹层与代码块；追问选项统一 10–24 字、最多 3 条、单行截断。

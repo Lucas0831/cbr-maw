@@ -22,6 +22,7 @@ import {
   type UiTemplate,
 } from '../llm/control-points.js';
 import type { DecisionPort } from '../llm/decision-port.js';
+import { type RetryProgress, withProgressiveRetry } from '../llm/progressive-retry.js';
 import type { PromptRegistry } from '../prompts/registry.js';
 import type { SidecarSupervisor } from '../sidecar/supervisor.js';
 import type { ResearchUnit } from './session.js';
@@ -65,8 +66,24 @@ export interface ExploreTurnInput {
   /** 可选：上一轮被污染的上下文标记（由调用方维护）。 */
   tainted?: boolean;
   abortSignal?: AbortSignal;
-  onToolCall?: (name: string, args: unknown) => void;
-  onToolResult?: (name: string, result: unknown) => void;
+  /** 每开始一个模型 step 就回调，前端据此开启一张新的过程卡片。 */
+  onStepStart?: (step: number) => void | Promise<void>;
+  /** 每收到一段增量正文就回调，供 SSE 逐块下发（真流式，而非收尾一次性回放）。 */
+  onTextDelta?: (delta: string, step: number) => void | Promise<void>;
+  /** 模型可见推理增量（网关不返回 reasoning 时不会触发）。 */
+  onReasoningDelta?: (delta: string, step: number) => void | Promise<void>;
+  /** 工具开始执行：id 用网关的 toolCallId，前端据此原地更新同一行。 */
+  onToolStart?: (call: { id: string; name: string; input: unknown }) => void | Promise<void>;
+  /** 工具执行结束：带耗时与成败，前端把「执行中」原地替换为结果。 */
+  onToolEnd?: (call: {
+    id: string;
+    name: string;
+    output: unknown;
+    ok: boolean;
+    durationMs: number;
+  }) => void | Promise<void>;
+  /** 渐进式重试进度：前端可显示第几次尝试与等待时长。 */
+  onRetry?: (progress: RetryProgress) => void | Promise<void>;
 }
 
 export interface ExploreTurnOutput {
@@ -74,6 +91,8 @@ export interface ExploreTurnOutput {
   toolCalls: Array<{ name: string; input: unknown }>;
   tainted: boolean;
   steps: number;
+  /** 本轮消耗的 token（多步累计）；网关不返回时为 0。 */
+  usage: { inputTokens: number; outputTokens: number; totalTokens: number };
   /** 决策层为本轮回答选择的动态 UI 模板（§8.1）。 */
   uiTemplate: UiTemplate;
   /** 探索停止判定结果（供轨迹留痕与消融复现）。 */
@@ -298,10 +317,16 @@ export async function runExploreTurn(
     model: deps.model,
     instructions,
     tools,
+    // 重试由本文件的渐进式策略统一负责；关掉 SDK 默认重试，避免两层退避叠加。
+    maxRetries: 0,
     // 异步停止条件（§8.1）：步数硬上限之外的「证据是否充分」由决策层判断；
     // 未配置决策层时保守继续，直到步数上限或模型自然收敛。
     stopWhen: async ({ steps }) => {
       if (steps.length === 0) return false;
+      const last = steps[steps.length - 1];
+      // 最后一步还在调工具、或还没产出正文时不能停：否则模型只留下一句
+      // 「我先检索一下」就结束，用户看到的是没有结论的残句。
+      if (last?.finishReason === 'tool-calls' || !last?.text?.trim()) return false;
       stopDecision = await shouldStopExploring(deps.decisionPort, {
         question: input.question,
         evidenceSummary: buildEvidenceSummary(steps),
@@ -310,7 +335,7 @@ export async function runExploreTurn(
       });
       return stopDecision.value;
     },
-    prepareStep: ({ steps }) => {
+    prepareStep: ({ steps, messages }) => {
       // 扫描历史里的 tool_search 结果，把命中的领域工具放进下一步 activeTools。
       for (const step of steps) {
         for (const result of step.toolResults ?? []) {
@@ -331,38 +356,111 @@ export async function runExploreTurn(
         'tool_search',
         ...discovered,
       ];
+      // 首步没有历史消息：此时返回 messages 会把原始 prompt 覆盖成空数组，
+      // 触发「messages must not be empty」。只在已有步骤时裁剪历史。
+      if (steps.length === 0) return { activeTools };
       return {
         activeTools,
-        // 保留末条消息的推理段；不使用 emptyMessages:'remove'，避免破坏推理模型缓存。
+        // 用当前完整消息状态做裁剪：只拼 steps.response 会丢掉原始用户问题，
+        // 模型后续步骤就会忘记自己在回答什么。保留末条推理段。
         messages: pruneMessages({
-          messages: steps.flatMap((s) => s.response.messages ?? []),
+          messages,
           toolCalls: 'before-last-2-messages',
         }),
       };
     },
   });
 
-  const result = await agent.generate({
-    prompt: input.question,
-    abortSignal: input.abortSignal,
-    onStepEnd: (step: {
-      toolCalls?: Array<{ toolName: string; input: unknown }>;
-      toolResults?: Array<{ toolName: string; output: unknown }>;
-    }) => {
-      for (const call of step.toolCalls ?? []) {
-        toolCalls.push({ name: call.toolName, input: call.input });
-        input.onToolCall?.(call.toolName, call.input);
-      }
-      for (const res of step.toolResults ?? []) {
-        input.onToolResult?.(res.toolName, res.output);
-      }
-    },
-  });
+  // 一旦向用户吐过正文，失败就不能整轮重试（流式内容无法回滚），
+  // 只允许在「还没有任何增量」时做渐进式重试。
+  let textEmitted = false;
 
-  const text = typeof result.text === 'string' ? result.text : '';
-  const rawSteps = Array.isArray((result as { steps?: unknown[] }).steps)
-    ? ((result as { steps?: unknown[] }).steps ?? [])
-    : [];
+  const runOnce = async () => {
+    toolCalls.length = 0;
+    stopDecision = {
+      value: false,
+      decided: false,
+      confidence: null,
+      rationale: '尚未评估。',
+    };
+
+    let providerError: unknown;
+    let currentStep = 0;
+
+    const stream = await agent.stream({
+      prompt: input.question,
+      abortSignal: input.abortSignal,
+      onToolExecutionStart: async ({ toolCall }) => {
+        toolCalls.push({ name: toolCall.toolName, input: toolCall.input });
+        await input.onToolStart?.({
+          id: toolCall.toolCallId,
+          name: toolCall.toolName,
+          input: toolCall.input,
+        });
+      },
+      onToolExecutionEnd: async ({ toolCall, toolExecutionMs, toolOutput }) => {
+        const ok = toolOutput.type === 'tool-result';
+        await input.onToolEnd?.({
+          id: toolCall.toolCallId,
+          name: toolCall.toolName,
+          output: ok ? toolOutput.output : toolOutput.error,
+          ok,
+          durationMs: toolExecutionMs,
+        });
+      },
+    });
+
+    let text = '';
+    try {
+      // 消费完整事件流而不是 textStream：既能拿到文本增量，也能捕获
+      // 网关在流内下发的 error 事件，避免只得到「No output generated」。
+      for await (const part of stream.stream) {
+        if (part.type === 'error') {
+          providerError = part.error;
+          continue;
+        }
+        if (part.type === 'start-step') {
+          currentStep += 1;
+          await input.onStepStart?.(currentStep);
+          continue;
+        }
+        if (part.type === 'reasoning-delta') {
+          if (part.text) await input.onReasoningDelta?.(part.text, currentStep);
+          continue;
+        }
+        if (part.type !== 'text-delta') continue;
+        const delta = part.text;
+        if (!delta) continue;
+        text += delta;
+        textEmitted = true;
+        await input.onTextDelta?.(delta, currentStep);
+      }
+
+      const [steps, usage] = await Promise.all([stream.steps, stream.usage]);
+      return {
+        text,
+        steps: (steps ?? []) as Array<{ toolResults?: Array<{ output?: unknown }> }>,
+        usage: {
+          inputTokens: usage?.inputTokens ?? 0,
+          outputTokens: usage?.outputTokens ?? 0,
+          totalTokens: usage?.totalTokens ?? 0,
+        },
+      };
+    } catch (error) {
+      // 网关的原始错误（限流/鉴权/超时）比 SDK 的聚合错误更适合做重试分类。
+      throw providerError ?? error;
+    }
+  };
+
+  const {
+    text,
+    steps: rawSteps,
+    usage,
+  } = await withProgressiveRetry(runOnce, {
+    signal: input.abortSignal,
+    allowRetry: () => !textEmitted,
+    onRetry: input.onRetry,
+  });
   const steps = rawSteps.length;
 
   // 循环若因模型自然收敛（未触发停止条件求值）而结束，补一次停止判定，
@@ -370,7 +468,7 @@ export async function runExploreTurn(
   if (steps > 0 && !stopDecision.decided) {
     stopDecision = await shouldStopExploring(deps.decisionPort, {
       question: input.question,
-      evidenceSummary: buildEvidenceSummary(rawSteps as Array<{ toolResults?: Array<{ output?: unknown }> }>),
+      evidenceSummary: buildEvidenceSummary(rawSteps),
       step: steps,
       maxSteps,
     });
@@ -404,5 +502,5 @@ export async function runExploreTurn(
 
   const tainted = (input.tainted ?? false) || toolCalls.some((c) => c.name === 'fetch');
 
-  return { text, toolCalls, tainted, steps, uiTemplate, stop: stopDecision };
+  return { text, toolCalls, tainted, steps, usage, uiTemplate, stop: stopDecision };
 }

@@ -496,7 +496,8 @@ export const AgentToolTraceSchema = z.object({
   id: z.string(),
   name: z.string(),
   label: z.string(),
-  status: z.enum(['ok', 'error', 'skipped']),
+  /** running 用于流式过程中原地展示，结束后由同 id 的 ok/error 覆盖。 */
+  status: z.enum(['running', 'ok', 'error', 'skipped']),
   latency_ms: z.number(),
   summary: z.string(),
   detail: z.record(z.string(), z.unknown()).optional(),
@@ -512,6 +513,28 @@ export const AgentUsageSchema = z.object({
 });
 export type AgentUsage = z.infer<typeof AgentUsageSchema>;
 
+/**
+ * 消息分步结构（对齐 AI SDK 的 UIMessage parts 语义）：
+ * `step-start` 划步，text / reasoning / tool 按到达顺序排列。
+ * 旧的 content + tools 消息在读取侧派生 parts，不丢历史。
+ */
+export const AgentMessagePartSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('step-start'),
+    step: z.number().int().min(0),
+    /** 该步总耗时（含模型推理与工具），结束前为空。 */
+    duration_ms: z.number().optional(),
+  }),
+  z.object({ type: z.literal('text'), step: z.number().int().min(0), text: z.string() }),
+  z.object({ type: z.literal('reasoning'), step: z.number().int().min(0), text: z.string() }),
+  z.object({
+    type: z.literal('tool'),
+    step: z.number().int().min(0),
+    trace: AgentToolTraceSchema,
+  }),
+]);
+export type AgentMessagePart = z.infer<typeof AgentMessagePartSchema>;
+
 export const AgentMessageSchema = z.object({
   id: z.string(),
   session_id: z.string(),
@@ -522,8 +545,17 @@ export const AgentMessageSchema = z.object({
   tools: z.array(AgentToolTraceSchema).default([]),
   usage: AgentUsageSchema.nullable().optional(),
   surface_ids: z.array(z.string()).default([]),
+  /** 分步 parts；为空时由 content + tools 派生（兼容旧消息）。 */
+  parts: z.array(AgentMessagePartSchema).default([]),
   /** 该条回答使用的上下文摘要（当前研判 run、提问时点等），便于回溯。 */
   context_note: z.string().optional(),
+  /**
+   * 消息级分支：指向上一轮消息。同一 parent_id + 同一角色的多条消息互为版本，
+   * 前端用 `‹ 2/3 ›` 就地切换；为空表示该分支的根。
+   */
+  parent_id: z.string().nullable().default(null),
+  /** 本轮终止原因；done 为正常完成，其余用于前端显式标注「已停止 / 生成失败」。 */
+  stop_reason: z.enum(['done', 'stopped', 'failed']).default('done'),
 });
 export type AgentMessage = z.infer<typeof AgentMessageSchema>;
 
@@ -587,8 +619,40 @@ export const AgentSessionSchema = z.object({
   thread_id: z.string().default(''),
   recall_scope: RecallScopeSchema.default('session'),
   memory_namespace: z.string().default(''),
+
+  /** 当前活动分支的最末消息；为空时回退到最后一条消息。 */
+  leaf_message_id: z.string().nullable().default(null),
+  /** 最近一次 Agent 运行状态，用于会话栏状态点与真实排序。 */
+  last_run_status: z.enum(['idle', 'running', 'done', 'stopped', 'failed']).default('idle'),
+  last_run_at: z.string().nullable().default(null),
+  /** 运行在他处完成、尚未打开查看；进入会话即清除。 */
+  unread: z.boolean().default(false),
 });
 export type AgentSession = z.infer<typeof AgentSessionSchema>;
+
+/** 会话详情：只返回活动分支，附各消息的版本兄弟，供 `‹ 2/3 ›` 切换。 */
+export interface AgentSessionDetail {
+  session: AgentSession;
+  messages: AgentMessage[];
+  /** message_id → 同一 parent 下的兄弟消息 id（含自身），按创建顺序。 */
+  versions: Record<string, string[]>;
+  events: Array<Record<string, unknown>>;
+}
+
+/** 运行中会话的快照（轮询恢复实时过程用）。 */
+export interface AgentRunSnapshot {
+  run_id: string;
+  session_id: string;
+  phase: 'thinking' | 'tool' | 'answering' | 'retry' | 'done' | 'stopped' | 'failed';
+  status_text: string;
+  started_at: number;
+  user_message: AgentMessage;
+  assistant_id: string;
+  parts: AgentMessagePart[];
+  content: string;
+  retry: { attempt: number; max_attempts: number; delay_ms: number; reason: string } | null;
+  error: string | null;
+}
 
 // ---------------------------------------------------------------------------
 // ACI（Agent-Computer Interface）：统一返回信封与可自纠错报错
