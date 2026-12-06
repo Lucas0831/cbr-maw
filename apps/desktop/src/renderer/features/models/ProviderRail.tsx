@@ -16,6 +16,7 @@ import type React from 'react';
 import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { ProviderIcon } from './ProviderIcon';
 import { type LlmProtocol, type LlmProviderEntry, PROTOCOL_OPTIONS, type ProviderKeyStatus } from './types';
 
 const customProviderSchema = z.object({
@@ -43,14 +44,6 @@ interface ProviderRailProps {
     defaultModel: string;
     requiresKey: boolean;
   }) => Promise<void>;
-}
-
-function monogram(name: string): string {
-  const clean = name.trim();
-  if (!clean) return 'AI';
-  const ascii = clean.match(/[A-Za-z0-9]+/g)?.join('');
-  if (ascii && ascii.length >= 2) return ascii.slice(0, 2).toUpperCase();
-  return clean.slice(0, 2);
 }
 
 export const ProviderRail: React.FC<ProviderRailProps> = ({
@@ -136,8 +129,8 @@ export const ProviderRail: React.FC<ProviderRailProps> = ({
                   : 'text-[var(--text-secondary)] hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] border border-[var(--border-default)] bg-[var(--surface-inset)] font-mono-code text-meta text-[var(--text-secondary)]">
-                {monogram(p.name)}
+              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] border border-[var(--border-default)] bg-[var(--surface-inset)] text-[var(--text-secondary)]">
+                <ProviderIcon providerId={p.id} className="size-3.5" />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">

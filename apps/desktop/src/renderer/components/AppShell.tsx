@@ -56,6 +56,7 @@ export const AppShell: React.FC = () => {
     setCmdkOpen,
     aiDockOpen,
     setAiDockOpen,
+    welcomeOpen,
   } = useUiStore();
 
   const { asOf, setAsOf, setCurrentCard } = useCaseStore();
@@ -391,6 +392,17 @@ export const AppShell: React.FC = () => {
     </button>
   );
 
+  if (welcomeOpen) {
+    return (
+      <TooltipProvider>
+        <div className="h-dvh w-screen overflow-hidden bg-[var(--surface-base)] text-body text-[var(--text-primary)]">
+          <WelcomeOverlay />
+          <Toaster />
+        </div>
+      </TooltipProvider>
+    );
+  }
+
   return (
     <TooltipProvider>
       <div className="flex h-dvh w-screen flex-col overflow-hidden bg-[var(--surface-sunken)] text-body text-[var(--text-primary)]">
@@ -542,7 +554,6 @@ export const AppShell: React.FC = () => {
           onRunCommand={runCommand}
         />
         <TutorialSpotlight />
-        <WelcomeOverlay />
         <Toaster />
       </div>
     </TooltipProvider>
