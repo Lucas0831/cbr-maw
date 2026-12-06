@@ -202,7 +202,7 @@ export const SituationView: React.FC = () => {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1240px] space-y-3 px-6 py-5">
+      <div className="mx-auto max-w-[1240px] space-y-3 px-4 py-4 @2xl:px-6 @2xl:py-5">
         <PageHeader
           title="市场态势"
           description={
@@ -247,7 +247,7 @@ export const SituationView: React.FC = () => {
         {/* 今日态势条：压力位置 / 预警窗口 / 需要你处理 */}
         <section
           data-tutorial="situation-today"
-          className="grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,1fr)]"
+          className="grid grid-cols-1 gap-2.5 @3xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,1fr)]"
         >
           <Surface padding="sm">
             <div className="flex items-center justify-between gap-2">
@@ -373,7 +373,7 @@ export const SituationView: React.FC = () => {
           </Alert>
         ) : null}
 
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
+        <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
           <Surface data-tutorial="situation-dims">
             <SectionHead icon={<Activity className="size-3.5" strokeWidth={1.6} />} title="六维压力结构" />
             {isLoading ? (
@@ -506,7 +506,7 @@ export const SituationView: React.FC = () => {
                 ) : null}
 
                 {(deteriorating.length > 0 || easing.length > 0) && (
-                  <div className="grid grid-cols-2 gap-2 border-t border-[var(--border-subtle)] pt-2">
+                  <div className="grid grid-cols-1 gap-2 border-t border-[var(--border-subtle)] pt-2 @lg:grid-cols-2">
                     <div>
                       <div className="text-meta text-[var(--text-tertiary)]">恶化</div>
                       <div className="mt-1 flex flex-wrap gap-1">

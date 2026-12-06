@@ -77,7 +77,7 @@ export const InvestigationBlock: React.FC<{ part: InvestigationPart; live?: bool
   return (
     <section
       className={cn(
-        'rounded-lg border bg-[var(--surface-base)]',
+        '@container rounded-lg border bg-[var(--surface-base)]',
         status === 'failed'
           ? 'border-[var(--danger-border)]'
           : status === 'stopped'
@@ -94,7 +94,7 @@ export const InvestigationBlock: React.FC<{ part: InvestigationPart; live?: bool
             {meta.label}
           </Badge>
           {part.run_id ? (
-            <span className="hidden font-mono-code text-meta text-[var(--text-tertiary)] sm:inline">
+            <span className="hidden font-mono-code text-meta text-[var(--text-tertiary)] @lg:inline">
               run://{part.run_id.slice(-8)}
             </span>
           ) : null}
@@ -104,7 +104,7 @@ export const InvestigationBlock: React.FC<{ part: InvestigationPart; live?: bool
             <>
               <RiskBadge level={card.risk_level} />
               <span className="font-mono-code">置信度 {card.confidence.toFixed(2)}</span>
-              <span className="hidden font-mono-code md:inline">
+              <span className="hidden font-mono-code @2xl:inline">
                 {(card.total_latency_ms / 1000).toFixed(0)}s · {formatTokenCount(card.total_tokens)}
               </span>
             </>
@@ -154,7 +154,7 @@ export const InvestigationBlock: React.FC<{ part: InvestigationPart; live?: bool
                 {active ? <Loader2 className="size-2.5 animate-spin" strokeWidth={2} /> : null}
                 {snap && !active ? <CheckCircle2 className="size-2.5" strokeWidth={2} /> : null}
                 <span className="font-mono-code">{stage}</span>
-                <span className="hidden sm:inline">{STAGE_TITLE[stage]}</span>
+                <span className="hidden @lg:inline">{STAGE_TITLE[stage]}</span>
               </span>
             </div>
           );
@@ -162,7 +162,7 @@ export const InvestigationBlock: React.FC<{ part: InvestigationPart; live?: bool
       </div>
 
       {/* 三列并发思考：运行中就是主角，结束后显示结论行 */}
-      <div className="grid grid-cols-1 gap-2 px-3 pb-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 px-3 pb-3 @2xl:grid-cols-3">
         {ROLE_META.map((role) => {
           const rc = roleCard(role.id);
           const text = streamText(part, role.id);

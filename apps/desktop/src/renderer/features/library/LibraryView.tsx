@@ -248,7 +248,7 @@ export const LibraryView: React.FC = () => {
             </div>
           </div>
 
-          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="mt-2 grid grid-cols-2 gap-2 @lg:grid-cols-4">
             <Metric
               label="覆盖维度"
               value={coverage ? `${coverage.dimsCovered}/${coverage.dimsTotal}` : '—'}
@@ -354,7 +354,7 @@ export const LibraryView: React.FC = () => {
               </div>
               <dl className="divide-y divide-[var(--border-subtle)]">
                 {Object.entries(selectedSource?.raw ?? {}).map(([key, value]) => (
-                  <div key={key} className="grid grid-cols-[9rem_1fr] gap-3 py-2">
+                  <div key={key} className="grid grid-cols-1 gap-1 py-2 @md:grid-cols-[9rem_1fr] @md:gap-3">
                     <dt className="font-mono-code text-meta text-[var(--text-tertiary)]">{key}</dt>
                     <dd className="break-words text-dense text-[var(--text-secondary)]">
                       {typeof value === 'object' ? JSON.stringify(value) : String(value)}

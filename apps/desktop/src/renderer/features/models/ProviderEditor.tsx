@@ -223,8 +223,8 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
         </div>
       </header>
 
-      <div className="mt-4 space-y-3.5">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[170px_minmax(0,1fr)]">
+      <div className="@container mt-4 space-y-3.5">
+        <div className="grid grid-cols-1 gap-3 @lg:grid-cols-[170px_minmax(0,1fr)]">
           <div>
             <Label className="mb-1">协议类型</Label>
             <Select

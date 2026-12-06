@@ -288,7 +288,7 @@ export const AgentStage: React.FC = () => {
       <div className="text-meta text-[var(--text-tertiary)]">当前上下文</div>
       <h1 className="mt-1 text-title font-semibold text-[var(--text-primary)]">{context.title}</h1>
       {context.facts.length > 0 ? (
-        <dl className="mt-4 grid grid-cols-2 gap-x-8 gap-y-2 sm:grid-cols-3">
+        <dl className="mt-4 grid grid-cols-2 gap-x-8 gap-y-2 @lg:grid-cols-3">
           {context.facts.map((fact) => (
             <div key={fact.label} className="min-w-0">
               <dt className="text-meta text-[var(--text-tertiary)]">{fact.label}</dt>
@@ -304,8 +304,8 @@ export const AgentStage: React.FC = () => {
     <ResourceDetailProvider>
       <div className="flex h-full min-h-0 w-full">
         <Group orientation="horizontal" className="min-w-0 flex-1 overflow-hidden">
-          <Panel minSize="50%" className="min-w-0">
-            <section className="flex h-full min-w-0 flex-col bg-[var(--surface-sunken)]">
+          <Panel minSize={420} className="min-w-0">
+            <section className="@container flex h-full min-w-0 flex-col bg-[var(--surface-sunken)]">
               <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-4">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
@@ -396,7 +396,7 @@ export const AgentStage: React.FC = () => {
           {drawerOpen ? (
             <>
               <Separator className="w-1 shrink-0 cursor-col-resize bg-[var(--border-subtle)] transition-colors hover:bg-[var(--border-strong)]" />
-              <Panel defaultSize="26%" minSize="20%" maxSize="45%" className="min-w-0">
+              <Panel defaultSize="26%" minSize={240} maxSize="45%" className="min-w-0">
                 <aside
                   aria-label="本轮洞察"
                   className="flex h-full w-full flex-col overflow-hidden bg-[var(--surface-base)]"

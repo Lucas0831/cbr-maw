@@ -73,7 +73,7 @@ export const SlotMatrixRail: React.FC<SlotMatrixRailProps> = ({ registry, saving
   };
 
   return (
-    <aside className="flex min-h-0 flex-col border-t border-[var(--border-subtle)] bg-[var(--surface-base)] p-4 text-left lg:border-l lg:border-t-0">
+    <aside className="flex min-h-0 flex-col border-t border-[var(--border-subtle)] bg-[var(--surface-base)] p-4 text-left @2xl:col-span-2 @4xl:col-span-1 @4xl:border-l @4xl:border-t-0">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-dense font-semibold text-[var(--text-primary)]">按环节指定模型</h3>
         <Badge tone={registry.lockModels ? 'neutral' : 'info'} pill={false}>

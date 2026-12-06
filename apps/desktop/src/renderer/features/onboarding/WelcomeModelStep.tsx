@@ -223,9 +223,14 @@ export const WelcomeModelStep: React.FC<WelcomeModelStepProps> = ({
     .map((m) => ({ value: m, label: m }));
 
   return (
-    <form id={formId} className="w-full text-left" onSubmit={(e) => void handleSubmit(e)} noValidate>
+    <form
+      id={formId}
+      className="@container w-full text-left"
+      onSubmit={(e) => void handleSubmit(e)}
+      noValidate
+    >
       <div className="mx-auto w-full max-w-[520px] rounded-xl border border-[var(--border-default)] bg-[var(--surface-inset)] p-4">
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
           <div>
             <div className="mb-1.5 text-meta text-[var(--text-tertiary)]">接入平台</div>
             <Select
@@ -272,7 +277,7 @@ export const WelcomeModelStep: React.FC<WelcomeModelStepProps> = ({
               transition={{ duration: 0.35, ease: EASE }}
               className="overflow-hidden"
             >
-              <div className="grid grid-cols-[1fr_auto] gap-3 pt-3">
+              <div className="grid grid-cols-1 gap-3 pt-3 @md:grid-cols-[1fr_auto]">
                 <Field
                   id="welcome-custom-url"
                   value={baseUrl}

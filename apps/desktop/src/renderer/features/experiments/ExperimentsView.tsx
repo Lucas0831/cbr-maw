@@ -376,7 +376,7 @@ export const ExperimentsView: React.FC = () => {
                             收起
                           </Button>
                         </div>
-                        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <div className="mt-2 grid grid-cols-2 gap-2 @lg:grid-cols-4">
                           <Metric label="样本量" value={arm.samples} />
                           <Metric label="失败轮次" value={arm.runs_failed} />
                           <Metric

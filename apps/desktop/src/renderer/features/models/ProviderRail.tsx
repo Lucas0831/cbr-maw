@@ -95,7 +95,7 @@ export const ProviderRail: React.FC<ProviderRailProps> = ({
   });
 
   return (
-    <aside className="flex min-h-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--surface-base)] lg:border-b-0 lg:border-r">
+    <aside className="flex min-h-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--surface-base)] @2xl:border-b-0 @2xl:border-r">
       <div className="shrink-0 border-b border-[var(--border-subtle)] p-2.5">
         <div className="relative">
           <Search
@@ -112,7 +112,7 @@ export const ProviderRail: React.FC<ProviderRailProps> = ({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5">
+      <div className="max-h-[210px] min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5 @2xl:max-h-none">
         {filtered.map((p) => {
           const selected = p.id === selectedId;
           const isActive = p.id === activeProviderId;

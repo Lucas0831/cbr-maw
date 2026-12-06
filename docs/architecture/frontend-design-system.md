@@ -86,8 +86,12 @@ Token 数量只有一个展示口径：`formatTokenCount`（过万用「万」�
 - Windows：`titleBarOverlay` 颜色 `#0a0a0a`、`symbolColor #fafafa`、高度 48；Linux：`hidden` + 自绘按钮。自绘按钮只在 `window.cbrDesktop` 存在且非 darwin 时渲染。
 - 顶栏 48px，是唯一 `-webkit-app-region: drag` 区域，内部交互元素逐个 `no-drag`。
 - 窗口 `backgroundColor` 与 `--surface-sunken` 一致，`ready-to-show` 后再显示，首帧前由 `index.html` 内联脚本定主题，避免闪白。
-- 默认 1600×1000，最小 1240×760；右侧决策面板 460px，窗口不足宽度时整栏隐藏，不压缩内容硬塞。
-- 布局用 `h-dvh` 与 `min-h-0` 滚动容器；禁止 `h-screen`。
+- 默认 `1600×1000`，最小 `960×640`，由主进程持久化窗口尺寸、位置与最大化状态并在恢复时按显示器 `workArea` 钳制。
+- **壳层三级保护**：窗口 `< 1280px` 时导航侧栏自动折叠为 `56px`（流内不挤占主区，可悬浮打开抽屉）；窗口 `< 1100px` 时 `AiDock` 切换为右侧悬浮抽屉（保持同一 Zustand 会话切片，不中断流式生成）；分栏模式经 `react-resizable-panels` 保底主内容区 `≥ 540px`、`AiDock ≥ 280px`。
+- **容器查询体系（`@container`）**：`<main>`、工作台面板与 `@cbr-maw/design-system/a2ui` 卡片各自声明 `@container`，多栏与紧凑显隐统一走 Tailwind v4 容器断点（`@md` 448px / `@lg` 512px / `@xl` 576px / `@2xl` 672px / `@3xl` 768px / `@4xl` 896px / `@5xl` 1024px）。`features/*` 与 `a2ui` 禁止使用基于整窗宽度的 `sm:`/`md:`/`lg:`/`xl:`/`2xl:`（由 `pnpm arch:check` 阻断）。
+- **窄容器降级与矮窗保护**：`ProcessBoard` 低于 `@4xl` 转为 `R0 + R1–R5` 阶段栈式卡片（零横向滚动）；`SettingsView` 低于 `@3xl` 将左侧菜单转为顶部标签条；`ModelRegistryWorkbench` 按 `@4xl`（三栏）→ `@2xl`（两栏+底部槽位矩阵）→ 单栏降级；`DialogContent` / `CommandPalette` / `WelcomeOverlay` 约束视口剩余高度并在内部滚动，确保 `640px` 矮窗不裁切操作按钮。
+- **图表防抖**：`EChartBox` 经 `ResizeObserver` + `requestAnimationFrame` 合帧响应容器缩放，避免拖栏掉帧。
+- 布局用 `h-dvh` / `h-full` 与 `min-h-0` / `min-w-0` 滚动容器；禁止 `h-screen`。
 
 ## 6. Tailwind v4 + monorepo 约束
 

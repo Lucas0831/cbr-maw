@@ -244,8 +244,57 @@ export const ProcessBoard: React.FC<{
     return '';
   };
 
+  const renderLaneBody = (
+    lane: (typeof LANES)[number],
+    rc: ReturnType<typeof roleCards.find>,
+    stream: string | undefined,
+  ) =>
+    rc ? (
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-meta font-medium text-[var(--text-primary)]">{rc.action_label_zh}</span>
+          <Badge tone="neutral" pill={false} className="font-mono-code">
+            {rc.recommended_action}
+          </Badge>
+        </div>
+        <p className="line-clamp-3 text-meta leading-relaxed text-pretty text-[var(--text-secondary)]">
+          {rc.action_rationale}
+        </p>
+        <div className="flex flex-wrap gap-x-2 text-meta text-[var(--text-tertiary)]">
+          <span>{rc.claims.length} 条主张</span>
+          <span className="font-mono-code">工具 {rc.tool_calls_count}</span>
+          {rc.draft_claims_rejected > 0 ? (
+            <span className="text-[var(--warn-ink)]">拒收 {rc.draft_claims_rejected}</span>
+          ) : null}
+        </div>
+      </div>
+    ) : stream ? (
+      <div className="space-y-1">
+        <div className="flex items-center gap-1 text-meta text-[var(--info-ink)]">
+          <Loader2 className="size-2.5 animate-spin" strokeWidth={2} />
+          思考中
+        </div>
+        <p className="line-clamp-5 text-meta leading-relaxed text-pretty text-[var(--text-secondary)]">
+          {tail(stream, 220)}
+        </p>
+      </div>
+    ) : (
+      <div className="space-y-1">
+        {laneEvents(lane.id)
+          .slice(-2)
+          .map((ev, i) => (
+            <EventChip key={i} event={ev} />
+          ))}
+        {laneEvents(lane.id).length === 0 ? (
+          <span className="text-meta text-[var(--text-tertiary)]">
+            {isRunning ? '等待取证…' : '暂无事件'}
+          </span>
+        ) : null}
+      </div>
+    );
+
   return (
-    <div className="surface-card flex h-full min-h-[360px] flex-col overflow-hidden">
+    <div className="@container surface-card flex h-full min-h-[360px] flex-col overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex items-center gap-2">
           <GitBranch className="size-3.5 text-[var(--text-tertiary)]" strokeWidth={1.6} />
@@ -264,7 +313,7 @@ export const ProcessBoard: React.FC<{
             </Badge>
           ) : null}
           {card ? (
-            <span className="hidden text-meta text-[var(--text-tertiary)] sm:inline">
+            <span className="hidden text-meta text-[var(--text-tertiary)] @lg:inline">
               {card.total_latency_ms > 0 ? `${(card.total_latency_ms / 1000).toFixed(1)}s · ` : ''}
               {card.total_tokens ? `${formatTokenCount(card.total_tokens)} tokens` : '—'}
             </span>
@@ -326,8 +375,78 @@ export const ProcessBoard: React.FC<{
           />
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <div className="grid h-full min-h-[300px] min-w-[900px] grid-cols-[56px_minmax(200px,1fr)_minmax(0,2.8fr)] grid-rows-[auto_repeat(3,minmax(110px,1fr))]">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <div className="flex flex-col gap-3 p-2.5 @4xl:hidden">
+            <section className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 px-0.5 text-meta">
+                <span className="font-mono-code font-medium text-[var(--text-primary)]">R0 · 独立分析</span>
+                <span className="text-[var(--text-tertiary)]">三主体并行</span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 @xl:grid-cols-3">
+                {LANES.map((lane) => {
+                  const rc = roleCards.find((item) => item.role === lane.id);
+                  const stream = streamOf(lane.id);
+                  const focused = focusRole === lane.id;
+                  const hovered = hoverRole === lane.id;
+                  return (
+                    <button
+                      key={lane.id}
+                      type="button"
+                      onMouseEnter={() => onHoverRole(lane.id)}
+                      onMouseLeave={() => onHoverRole(null)}
+                      onClick={() => onSelectActor(lane.id)}
+                      className={cn(
+                        'rounded-md border border-[var(--border-subtle)] p-2 text-left transition-colors duration-[var(--dur-fast)]',
+                        hovered || focused
+                          ? 'bg-[var(--surface-elevated)]'
+                          : 'bg-[var(--surface-base)] hover:bg-[var(--surface-inset)]',
+                      )}
+                      style={{ boxShadow: `inset 2px 0 0 ${lane.ink}` }}
+                    >
+                      <div
+                        className="mb-1 flex items-center gap-1.5 text-meta font-medium"
+                        style={{ color: lane.ink }}
+                      >
+                        <span
+                          aria-hidden
+                          className="size-1.5 rounded-full"
+                          style={{ background: lane.ink }}
+                        />
+                        {lane.label}
+                      </div>
+                      {renderLaneBody(lane, rc, stream)}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+            <section className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 px-0.5 text-meta">
+                <span className="font-medium text-[var(--text-primary)]">协同决策带</span>
+                <span className="text-[var(--text-tertiary)]">R1–R5 · 点开查看明细</span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 @md:grid-cols-2 @2xl:grid-cols-3">
+                {STAGES.map((stage) => (
+                  <div
+                    key={stage}
+                    className="overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--surface-base)]"
+                  >
+                    <StageCell
+                      stage={stage}
+                      snap={snapshotOf(stage)}
+                      events={shared(stage)}
+                      card={card}
+                      active={activeStage === stage}
+                      completed={completedStages.has(stage)}
+                      onOpen={() => onSelectStage(STAGE_META[stage].panel)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+
+          <div className="hidden h-full min-h-[300px] @4xl:grid @4xl:grid-cols-[56px_minmax(190px,1fr)_minmax(0,2.5fr)] @4xl:grid-rows-[auto_repeat(3,minmax(110px,1fr))]">
             <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-1.5 text-meta text-[var(--text-tertiary)]">
               阶段
             </div>
@@ -389,51 +508,7 @@ export const ProcessBoard: React.FC<{
                     )}
                     style={{ boxShadow: `inset 2px 0 0 ${lane.ink}` }}
                   >
-                    {rc ? (
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-meta font-medium text-[var(--text-primary)]">
-                            {rc.action_label_zh}
-                          </span>
-                          <Badge tone="neutral" pill={false} className="font-mono-code">
-                            {rc.recommended_action}
-                          </Badge>
-                        </div>
-                        <p className="line-clamp-3 text-meta leading-relaxed text-pretty text-[var(--text-secondary)]">
-                          {rc.action_rationale}
-                        </p>
-                        <div className="flex flex-wrap gap-x-2 text-meta text-[var(--text-tertiary)]">
-                          <span>{rc.claims.length} 条主张</span>
-                          <span className="font-mono-code">工具 {rc.tool_calls_count}</span>
-                          {rc.draft_claims_rejected > 0 ? (
-                            <span className="text-[var(--warn-ink)]">拒收 {rc.draft_claims_rejected}</span>
-                          ) : null}
-                        </div>
-                      </div>
-                    ) : stream ? (
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1 text-meta text-[var(--info-ink)]">
-                          <Loader2 className="size-2.5 animate-spin" strokeWidth={2} />
-                          思考中
-                        </div>
-                        <p className="line-clamp-5 text-meta leading-relaxed text-pretty text-[var(--text-secondary)]">
-                          {tail(stream, 220)}
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-1">
-                        {laneEvents(lane.id)
-                          .slice(-2)
-                          .map((ev, i) => (
-                            <EventChip key={i} event={ev} />
-                          ))}
-                        {laneEvents(lane.id).length === 0 ? (
-                          <span className="text-meta text-[var(--text-tertiary)]">
-                            {isRunning ? '等待取证…' : '暂无事件'}
-                          </span>
-                        ) : null}
-                      </div>
-                    )}
+                    {renderLaneBody(lane, rc, stream)}
                   </button>
                   {laneIndex === 0 ? (
                     <div className="row-span-3 min-h-0 border-b border-l border-[var(--border-subtle)]">

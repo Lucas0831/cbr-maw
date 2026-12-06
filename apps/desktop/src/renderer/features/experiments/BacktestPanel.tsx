@@ -73,7 +73,7 @@ export const BacktestPanel: React.FC = () => {
         </div>
 
         {data?.summary ? (
-          <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="mt-3 grid grid-cols-1 gap-2 @md:grid-cols-3">
             <Metric label="样本" value={`${data.summary.available}/${data.summary.total}`} />
             <Metric label="判定高压力" value={data.summary.predicted_high} />
             <Metric

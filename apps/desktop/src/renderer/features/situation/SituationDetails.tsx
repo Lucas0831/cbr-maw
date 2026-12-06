@@ -101,7 +101,7 @@ export const SituationDetails: React.FC<SituationDetailsProps> = ({
               结论来自 {actorSnapshot.as_of.slice(0, 10)} 的研判，与当前时点不一致。
             </Alert>
           ) : null}
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 @2xl:grid-cols-3">
             {actorSnapshot.cards.map((card) => (
               <button
                 key={card.role}
@@ -129,7 +129,7 @@ export const SituationDetails: React.FC<SituationDetailsProps> = ({
       )}
     </Surface>
 
-    <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
+    <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
       <Surface>
         <SectionHead
           icon={<GitBranch className="size-3.5" strokeWidth={1.6} />}
@@ -173,7 +173,7 @@ export const SituationDetails: React.FC<SituationDetailsProps> = ({
                 </React.Fragment>
               ))}
             </div>
-            <div className="grid grid-cols-1 gap-2 border-t border-[var(--border-subtle)] pt-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 border-t border-[var(--border-subtle)] pt-2 @lg:grid-cols-2">
               <div>
                 <div className="text-meta text-[var(--text-tertiary)]">主导驱动</div>
                 {drivers.length === 0 ? (

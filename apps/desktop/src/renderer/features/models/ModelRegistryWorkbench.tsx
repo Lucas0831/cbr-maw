@@ -33,12 +33,12 @@ export const ModelRegistryWorkbench: React.FC<{ className?: string }> = ({ class
 
   if (isLoading || !data) {
     return (
-      <div
-        className={`grid h-full grid-cols-1 gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-base)] p-4 lg:grid-cols-[220px_minmax(0,1fr)_300px] ${className}`}
-      >
-        <Skeleton className="h-full min-h-[240px]" />
-        <Skeleton className="h-full min-h-[240px]" />
-        <Skeleton className="h-full min-h-[240px]" />
+      <div className={`@container h-full min-h-0 ${className}`}>
+        <div className="grid h-full grid-cols-1 gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-base)] p-4 @2xl:grid-cols-[200px_minmax(0,1fr)] @4xl:grid-cols-[210px_minmax(0,1fr)_280px]">
+          <Skeleton className="h-full min-h-[160px]" />
+          <Skeleton className="h-full min-h-[240px]" />
+          <Skeleton className="h-full min-h-[180px] @2xl:col-span-2 @4xl:col-span-1" />
+        </div>
       </div>
     );
   }
@@ -114,28 +114,28 @@ export const ModelRegistryWorkbench: React.FC<{ className?: string }> = ({ class
   };
 
   return (
-    <div
-      className={`grid h-full min-h-0 grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-base)] lg:grid-cols-[220px_minmax(0,1fr)_300px] ${className}`}
-    >
-      <ProviderRail
-        providers={registry.providers}
-        selectedId={selectedProvider.id}
-        activeProviderId={registry.activeProviderId}
-        keyStatus={providerKeyStatus}
-        onSelect={setSelectedId}
-        onCreateProvider={handleCreateProvider}
-      />
-      <ProviderEditor
-        provider={selectedProvider}
-        isDefaultProvider={selectedProvider.id === registry.activeProviderId}
-        keyStatus={providerKeyStatus[selectedProvider.id] ?? { configured: false, maskedKey: null }}
-        onSaveProvider={handleSaveProvider}
-        onDeleteProvider={handleDeleteProvider}
-        onSetDefault={handleSetDefault}
-        onFetchModels={(input) => orpcClient.system.llmFetchModels(input)}
-        onTestModel={(input) => orpcClient.system.llmTestModel(input)}
-      />
-      <SlotMatrixRail registry={registry} saving={routingSaving} onUpdateRouting={handleUpdateRouting} />
+    <div className={`@container h-full min-h-0 ${className}`}>
+      <div className="grid h-full min-h-0 grid-cols-1 overflow-y-auto rounded-xl border border-[var(--border-default)] bg-[var(--surface-base)] @2xl:grid-cols-[200px_minmax(0,1fr)] @4xl:grid-cols-[210px_minmax(0,1fr)_280px] @4xl:overflow-hidden">
+        <ProviderRail
+          providers={registry.providers}
+          selectedId={selectedProvider.id}
+          activeProviderId={registry.activeProviderId}
+          keyStatus={providerKeyStatus}
+          onSelect={setSelectedId}
+          onCreateProvider={handleCreateProvider}
+        />
+        <ProviderEditor
+          provider={selectedProvider}
+          isDefaultProvider={selectedProvider.id === registry.activeProviderId}
+          keyStatus={providerKeyStatus[selectedProvider.id] ?? { configured: false, maskedKey: null }}
+          onSaveProvider={handleSaveProvider}
+          onDeleteProvider={handleDeleteProvider}
+          onSetDefault={handleSetDefault}
+          onFetchModels={(input) => orpcClient.system.llmFetchModels(input)}
+          onTestModel={(input) => orpcClient.system.llmTestModel(input)}
+        />
+        <SlotMatrixRail registry={registry} saving={routingSaving} onUpdateRouting={handleUpdateRouting} />
+      </div>
     </div>
   );
 };

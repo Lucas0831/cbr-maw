@@ -299,7 +299,7 @@ export const StrategyValidation: React.FC<{ asOf: string }> = ({ asOf }) => {
       {/* A. 结论摘要：P1–P3 如实报告 */}
       <Surface padding="sm" data-tutorial="research-validation">
         <div className="text-dense font-semibold text-[var(--text-primary)]">结论摘要</div>
-        <div className="mt-2 grid gap-2 md:grid-cols-3">
+        <div className="mt-2 grid gap-2 @2xl:grid-cols-3">
           <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2">
             <div className="text-meta text-[var(--text-tertiary)]">P1 · 预警表现</div>
             <div className="mt-1 text-dense text-[var(--text-primary)]">
@@ -334,7 +334,7 @@ export const StrategyValidation: React.FC<{ asOf: string }> = ({ asOf }) => {
       {/* B. 回测配置 */}
       <Surface padding="sm">
         <div className="text-dense font-semibold text-[var(--text-primary)]">回测配置</div>
-        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="mt-2 grid grid-cols-2 gap-2 @lg:grid-cols-4">
           <Metric
             label="样本期"
             value={`${data.configuration.sample_start ?? '—'} → ${data.configuration.sample_end ?? '—'}`}

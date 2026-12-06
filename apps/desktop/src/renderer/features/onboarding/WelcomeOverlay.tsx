@@ -88,11 +88,11 @@ export const WelcomeOverlay: React.FC = () => {
   return (
     <section
       aria-label="首次启动配置"
-      className="relative h-dvh w-screen overflow-hidden bg-[var(--surface-base)]"
+      className="@container flex h-dvh w-screen flex-col overflow-hidden bg-[var(--surface-base)]"
     >
-      {/* 全窗口居中舞台：内容以窗口为基准居中，不受底部锚点影响 */}
-      <div className="absolute inset-0 flex items-center justify-center overflow-y-auto px-8 py-10">
-        <div className="w-full max-w-[680px] text-center">
+      {/* 居中滚动舞台：矮窗高下内容先局部滚动，绝不与底部主按钮重叠 */}
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 py-8">
+        <div className="my-auto w-full max-w-[680px] text-center">
           <AnimatePresence mode="wait" custom={direction}>
             <motion.div
               key={step}
@@ -163,10 +163,9 @@ export const WelcomeOverlay: React.FC = () => {
         </div>
       </div>
 
-      {/* 底部操作锚点：悬浮固定，不参与居中计算，主按钮位置在三步间完全锁定 */}
-      <footer className="absolute inset-x-0 bottom-16 z-10 flex flex-col items-center px-8">
-        <div className="grid w-full max-w-[680px] grid-cols-[1fr_220px_1fr] items-center">
-          <div className="justify-self-end pr-4">
+      <footer className="shrink-0 flex flex-col items-center px-6 pb-8 pt-2">
+        <div className="grid w-full max-w-[680px] grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div className="justify-self-end pr-2">
             {step !== 'welcome' ? (
               <Button variant="ghost" size="md" onClick={goPrev}>
                 上一步
@@ -174,7 +173,7 @@ export const WelcomeOverlay: React.FC = () => {
             ) : null}
           </div>
 
-          <div className="w-[220px]">
+          <div className="w-[180px] @lg:w-[220px]">
             {step === 'welcome' ? (
               <Button variant="primary" size="lg" className="w-full" onClick={() => goTo('appearance')}>
                 开始配置

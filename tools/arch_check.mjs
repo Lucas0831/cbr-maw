@@ -65,6 +65,21 @@ function walk(dir) {
       if (/\blocalStorage\b/.test(content) && !rel.endsWith('store/persist.ts')) {
         violations.push(`${rel}: direct localStorage forbidden (use zustand persist)`);
       }
+      if (/[\s'"`]h-screen\b/.test(codeOnly)) {
+        violations.push(`${rel}: h-screen forbidden in renderer (use h-dvh or h-full)`);
+      }
+    }
+
+    // Container-query gate inside business feature panels & A2UI cards
+    if (
+      rel.startsWith('apps/desktop/src/renderer/features/') ||
+      rel.startsWith('packages/design-system/src/a2ui/')
+    ) {
+      if (/[\s'"`](?:sm|md|lg|xl|2xl):[a-zA-Z0-9-[!]/.test(codeOnly)) {
+        violations.push(
+          `${rel}: viewport breakpoint (sm:/md:/lg:/xl:/2xl:) forbidden inside feature/a2ui; use @container (@sm:/@md:/@lg:/@xl:/@2xl:/@3xl:/@4xl:)`,
+        );
+      }
     }
   }
 }

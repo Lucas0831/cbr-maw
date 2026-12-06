@@ -147,10 +147,10 @@ export const WelcomeAppearanceStep: React.FC<WelcomeAppearanceStepProps> = ({
   colorConvention,
   onSelectConvention,
 }) => (
-  <div className="w-full text-left">
+  <div className="@container w-full text-left">
     <fieldset aria-label="外观主题" className="m-0 border-0 p-0">
       <div className="mb-2.5 text-meta text-[var(--text-tertiary)]">主题</div>
-      <div className="grid w-full grid-cols-3 gap-4">
+      <div className="grid w-full grid-cols-1 gap-3 @lg:grid-cols-3 @lg:gap-4">
         {THEME_OPTIONS.map((opt) => (
           <ThemePreviewCard
             key={opt.id}
@@ -163,7 +163,7 @@ export const WelcomeAppearanceStep: React.FC<WelcomeAppearanceStepProps> = ({
       </div>
     </fieldset>
 
-    <fieldset aria-label="涨跌配色" className="m-0 mt-10 border-0 p-0">
+    <fieldset aria-label="涨跌配色" className="m-0 mt-6 border-0 p-0 @lg:mt-10">
       <div className="mb-2 text-meta text-[var(--text-tertiary)]">涨跌配色</div>
       <div className="flex justify-center">
         <Select
