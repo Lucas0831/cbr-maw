@@ -60,7 +60,7 @@ sidecar.exe --workspace <path> --data-home <path> --resource-home <path> --log-l
 | -32601 | `E_METHOD_NOT_FOUND` | 未知方法 |
 | -32602 | `E_INVALID_PARAMS` | 参数不合法（**不重试**） |
 | -32603 | `E_INTERNAL` | 内部异常（带 stack 摘要） |
-| -32001 | `E_PLATFORM_UNSUPPORTED` | 该平台不支持（如 Android 无 sidecar） |
+| -32001 | `E_PLATFORM_UNSUPPORTED` | 当前平台不支持该本地计算能力 |
 | -32002 | `E_NOT_AUTHORIZED` | 来源需授权/需登录 |
 | -32003 | `E_SOURCE_UNAVAILABLE` | 不可达/反爬受限/已过期 |
 | -32004 | `E_DATA_MISSING` | 必需数据缺失（**缺失 ≠ 零值**） |
@@ -124,12 +124,11 @@ sidecar.exe --workspace <path> --data-home <path> --resource-home <path> --log-l
   "allowed_roles": ["regulator","investor","financier","cross_validator"],
   "params_schema_ref": "contracts/tools/risk_measure.params.schema.json",
   "returns": {"value":"number","unit":"string","as_of":"datetime"},
-  "deterministic": true,          // 工具绝不调用 LLM
-  "legacy_ref": "commorcial/src/cbr/tools/risk.py"
+  "deterministic": true          // 工具绝不调用 LLM
 }
 ```
 
-- 七个工具：`risk_measure`、`systemic_risk`、`capital_flow`、`funding_cost`、`scenario`、`forecast`、`knowledge_search`。
+- 九个工具：`risk_measure`、`systemic_risk`、`capital_flow`、`funding_cost`、`scenario`、`forecast`、`knowledge_search`、`dimension_dispersion`、`capital_linkage`。
 - **权限与审计在 TypeScript 编排层，执行在 Rust**：`packages/core/src/agents/gate/permission-gate.ts` 先按 `configs/roles.json` 的 `tool_permissions` 鉴权（`default_deny=true`），越权 → 只产 `permission_denied` 审计事件，**不发 RPC**。
 
 ## 5. PIT 时点纪律

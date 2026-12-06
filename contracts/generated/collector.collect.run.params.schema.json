@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "source_id": {
+      "type": "string"
+    },
+    "range": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "source_id"
+  ],
+  "additionalProperties": false
+}

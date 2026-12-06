@@ -54,7 +54,7 @@ prompts:
     compose:
       - base:common_rules
       - domain:cross_border_finance
-      - role:financing
+      - role:institution
       - task:r0_analysis
       - output:claim_schema
 
@@ -129,7 +129,7 @@ prompts:
   - id: suggest
     version: "1"
     owner: copilot
-    target: server.agent.suggestions
+    target: core.agent.suggestions
     variables: []
     compose:
       - task:suggest
