@@ -247,6 +247,15 @@ pnpm build:demo
 
 # 单命令启动 Electron 桌面端开发（electron-vite 热更新 main / preload / utility / renderer）
 pnpm dev
+
+# 调试指定界面状态（只做内存临时覆写，不写坏本地偏好）
+CBR_WELCOME=force CBR_WELCOME_STEP=model pnpm dev
+CBR_WELCOME=skip CBR_SPACE=investigation CBR_DEVTOOLS=1 pnpm dev
+
+# CLI 与 stdio MCP Server（桌面在线时自动经 UDS 连入，离线自动无头直连）
+pnpm cbr env
+pnpm cbr situation --as-of 2024-08-05
+pnpm mcp
 ```
 
 ---

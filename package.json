@@ -7,7 +7,9 @@
   "scripts": {
     "dev": "pnpm --filter @cbr-maw/desktop dev",
     "dev:desktop": "pnpm --filter @cbr-maw/desktop dev",
-    "build": "pnpm --filter @cbr-maw/contracts build && pnpm --filter @cbr-maw/core build && pnpm --filter @cbr-maw/design-system build && pnpm --filter @cbr-maw/desktop build",
+    "cbr": "node packages/cli/dist/bin.js",
+    "mcp": "node packages/cli/dist/bin.js mcp",
+    "build": "pnpm --filter @cbr-maw/contracts build && pnpm --filter @cbr-maw/core build && pnpm --filter @cbr-maw/design-system build && pnpm --filter @cbr-maw/cli build && pnpm --filter @cbr-maw/desktop build",
     "build:desktop": "pnpm run build && pnpm run build:demo",
     "package:desktop:linux": "pnpm run build:desktop && pnpm --filter @cbr-maw/desktop package:linux",
     "typecheck": "pnpm -r typecheck",

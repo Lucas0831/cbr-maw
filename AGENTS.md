@@ -23,6 +23,7 @@
   - **不伪造数据**。内核缺失数据时显式失败（`E_DATA_MISSING`），不加默认值、均值填充或插值。
   - **LLM 不产数值**。数值由确定性工具计算后回填；动态 UI 数值字段只接受 `ref("ev_xxx")`。
   - **契约优先**。唯一真源为 `packages/contracts`（Zod v4），`pnpm contracts:sync && pnpm verify:contracts` 同步并校验 `contracts/` 与三语言实现。
+  - **环境变量单源**。全部环境变量在 `packages/contracts/src/env.ts` 定义，经 `packages/core/src/config/env.ts` 解析，禁止业务代码裸读 `process.env`。
   - **UI 只用设计系统**。业务页不直接引用 `radix-ui` 或 `ui/*`；不写 hex，不用 `text-[13px]` 等任意值；一个视图只保留一个高对比主操作。硬规则见 [DESIGN.md](DESIGN.md)。
   - **权限默认拒绝**。新增工具或主体时同步更新 `configs/roles.json` 的 `tool_permissions`，门卫按 `default_deny=true` 工作。
   - **桌面端安全基线不回退**：`sandbox`、`contextIsolation`、`nodeIntegration: false`、权限全拒、导航按源精确比对。
@@ -34,8 +35,9 @@
 | 能力 | 唯一指定库 | 备注 |
 | --- | --- | --- |
 | 桌面构建与开发 | `electron-vite` | 单命令驱动 `main / preload / utility / renderer` |
-| 跨进程通信 | `@orpc/server` · `@orpc/client` · `@orpc/tanstack-query` | `MessagePort` 直连，含流式与二进制 |
+| 跨进程通信 | `@orpc/server` · `@orpc/client` | `MessagePort` 直连与本机 UDS/Named Pipe（CLI/MCP 复用） |
 | Agent 循环与工具 | `ai`（Vercel AI SDK）+ `@ai-sdk/openai-compatible` · `@ai-sdk/anthropic` · `@ai-sdk/google` | 含 `ToolLoopAgent`、`parsePartialJson`、`experimental_decide` |
+| MCP 服务接入 | `@modelcontextprotocol/sdk` | `packages/cli` stdio MCP Server（9 个高内聚工具与 URI 资源） |
 | 有状态工作流图 | `@langchain/langgraph` | R0–R5 确定性 `StateGraph` |
 | 重试退避 | `p-retry` | 禁止手写指数退避循环 |
 | 离线 Prompt 优化 | `@ax-llm/ax` | 仅限 `tools/gepa_optimize.mjs` 离线脚本 |
@@ -60,6 +62,7 @@
 | --- | --- |
 | 桌面主进程 / Preload / Utility | `apps/desktop/src/{main,preload,utility}/` |
 | 桌面渲染界面 | `apps/desktop/src/renderer/features/<space>/`，复用 `@cbr-maw/design-system` |
+| CLI 与 MCP Server | `packages/cli/src/`（`@cbr-maw/cli`，二进制 `cbr`） |
 | 契约唯一真源 | `packages/contracts/src/`（`pnpm contracts:sync` 导出 `contracts/`） |
 | 编排与业务逻辑 | `packages/core/src/` |
 | 数值工具 / 查询 / 统计 | `services/kernel/src/` |

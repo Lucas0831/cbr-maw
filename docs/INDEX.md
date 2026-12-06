@@ -15,7 +15,7 @@
 | 打 tag、发版本、看产物命名 | [发布指南](guides/release.md) |
 | 编译失败、端口占用、窗口打不开 | [排障](guides/troubleshooting.md) |
 | 找领域术语定义 | [领域词典 CONTEXT.md](../CONTEXT.md) |
-| 找架构决策记录 | [架构决策 docs/adr/](adr/0001-pure-desktop-orpc-messageport.md) |
+| 找架构决策记录 | [ADR-0001](adr/0001-pure-desktop-orpc-messageport.md) · [ADR-0007 环境变量与 Agent-Native CLI/MCP](adr/0007-env-schema-uds-and-agent-native-cli-mcp.md) |
 | 找历史论文、PRD、汇报投影 | [归档说明](archive/README.md) |
 
 ## 目录结构

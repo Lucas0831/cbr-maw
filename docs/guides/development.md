@@ -18,7 +18,15 @@ pnpm install
 cp .env.example .env
 ```
 
-`.env` 由桌面端 `utilityProcess` 读取，键值经 Main 的 `safeStorage` 密钥通道代理注入。至少填一个模型密钥（`DEEPSEEK_API_KEY` 或 `TYPESAFE_API_KEY`）才能跑通研判；不填也能启动，只是模型相关功能不可用。
+`.env` 与系统环境变量统一由 [packages/contracts/src/env.ts](../../packages/contracts/src/env.ts) 声明，并在 `@cbr-maw/core` 中经 `getCbrEnv()` 解析；密钥字段经 Main 的 `safeStorage` 代理注入，业务代码禁止裸读 `process.env`。至少填一个模型密钥（`DEEPSEEK_API_KEY` 或 `TYPESAFE_API_KEY`）才能跑通研判；可用 `pnpm cbr env` 检查所有已生效环境变量与脱敏状态。
+
+常用开发期覆写（全部只在内存临时生效，不写坏持久化 store）：
+
+- `CBR_WELCOME=force CBR_WELCOME_STEP=model pnpm dev`：直接强制打开欢迎页并跳到模型接入步；
+- `CBR_WELCOME=skip CBR_SPACE=investigation pnpm dev`：跳过欢迎页直达协同研判空间；
+- `CBR_PROFILE=demo pnpm dev`：隔离使用演示配置与目录（`~/.cbr/profiles/demo`）；
+- `CBR_DEVTOOLS=1 pnpm dev`：启动自动分离打开 DevTools；
+- `pnpm mcp`：以 stdio 模式启动 `@modelcontextprotocol/sdk` MCP Server（桌面开着时经 `~/.cbr/cbr.sock` UDS 联动当前界面，桌面未开时直连无头 `CoreRuntime`）。
 
 ## 编译两个 sidecar
 

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getCbrEnv, loadDotEnv } from '../packages/core/dist/index.js';
 
 /**
  * 真 Electron 桌面桥端到端烟测 / bench（`pnpm smoke:desktop`）。
@@ -24,25 +25,17 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ELECTRON = path.join(ROOT, 'apps/desktop/node_modules/.bin/electron');
 const REPORT_DIR = path.join(ROOT, '.local-workspace', 'smoke');
-const DEBUG_PORT = Number(process.env.SMOKE_CDP_PORT || 9333);
-const CAMPAIGN = process.env.SMOKE_CAMPAIGN || 'jpy-carry-2024';
-const AS_OF = process.env.SMOKE_AS_OF || '2024-08-05T18:00:00+08:00';
-const KEEP_DATA = process.env.SMOKE_KEEP === '1';
-const DRY = process.env.SMOKE_DRY === '1';
-const RUN_TIMEOUT_MS = Number(process.env.SMOKE_RUN_TIMEOUT_MS || 900_000);
+loadDotEnv(ROOT);
+const env = getCbrEnv();
+const DEBUG_PORT = env.SMOKE_CDP_PORT;
+const CAMPAIGN = env.SMOKE_CAMPAIGN;
+const AS_OF = env.SMOKE_AS_OF;
+const KEEP_DATA = env.SMOKE_KEEP === '1';
+const DRY = env.SMOKE_DRY === '1';
+const RUN_TIMEOUT_MS = env.SMOKE_RUN_TIMEOUT_MS;
 const CHUNK_THRESHOLD = 64 * 1024;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function loadEnv() {
-  const envFile = path.join(ROOT, '.env');
-  if (!fs.existsSync(envFile)) return;
-  for (const raw of fs.readFileSync(envFile, 'utf8').split('\n')) {
-    const line = raw.replace(/\r$/, '');
-    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
-  }
-}
 
 const checks = [];
 function check(name, ok, detail = '') {
@@ -113,7 +106,8 @@ function startElectron(display, dataHome, userDataDir) {
       ...process.env,
       DISPLAY: display,
       // 空字符串让 Main 走 cbr-app://local/（生产路径），而不是 Vite dev server。
-      CBR_DEV_URL: '',
+      ELECTRON_RENDERER_URL: '',
+      CBR_WELCOME: 'skip',
       CBR_DATA_HOME: dataHome,
       ELECTRON_DISABLE_SECURITY_WARNINGS: '1',
     },
@@ -309,8 +303,7 @@ async function readRun(cdp, key) {
 }
 
 async function main() {
-  loadEnv();
-  if (!process.env.DEEPSEEK_API_KEY) {
+  if (!env.DEEPSEEK_API_KEY) {
     throw new Error('缺少 DEEPSEEK_API_KEY（.env），无法做真实模型烟测。');
   }
   if (!fs.existsSync(ELECTRON)) {
@@ -350,6 +343,8 @@ async function main() {
     metrics.handshake_ms = Date.now() - handshakeStart;
     check('preload 已暴露 cbrDesktop 与 oRPC 客户端', true);
     check('MessagePort 握手完成', true, `${metrics.handshake_ms} ms`);
+    const uiFlags = await evaluate(cdp, 'window.cbrDesktop.uiFlags');
+    check('同步 uiFlags 注入生效 (CBR_WELCOME=skip)', uiFlags?.welcome === 'skip', JSON.stringify(uiFlags));
 
     await evaluate(
       cdp,
