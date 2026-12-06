@@ -1,5 +1,6 @@
 import type { DecisionCard } from '@cbr-maw/contracts';
 import type { ProposalInbox, ProposalProvenance, SubmitResult } from '../collab/inbox.js';
+import { getCbrEnv } from '../config/env.js';
 import { type EvaluationReport, evaluateCards } from './gates.js';
 
 /**
@@ -178,7 +179,8 @@ interface AxModule {
  * 没有可用密钥时显式失败（不伪造提案）；离线路由请注入 `engine`。
  */
 export async function createAxGepaEngine(opts: NonNullable<GepaOptions['ax']> = {}): Promise<GepaEngine> {
-  const apiKey = opts.apiKey ?? process.env.DEEPSEEK_API_KEY ?? process.env.OPENAI_API_KEY;
+  const env = getCbrEnv();
+  const apiKey = opts.apiKey ?? env.DEEPSEEK_API_KEY ?? env.OPENAI_API_KEY;
   if (!apiKey) {
     throw new Error(
       'GEPA 需要 DEEPSEEK_API_KEY / OPENAI_API_KEY 才能调用优化器；离线请注入确定性 GepaEngine。',
@@ -191,7 +193,7 @@ export async function createAxGepaEngine(opts: NonNullable<GepaOptions['ax']> = 
     apiKey,
     options: {
       model: opts.model ?? 'deepseek-chat',
-      baseURL: opts.baseURL ?? process.env.DEEPSEEK_BASE_URL,
+      baseURL: opts.baseURL ?? env.DEEPSEEK_BASE_URL,
     },
   });
   const program = mod.ax(GEPA_SIGNATURE);

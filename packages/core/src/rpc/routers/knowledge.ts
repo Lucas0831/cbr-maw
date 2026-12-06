@@ -1,0 +1,226 @@
+import { os } from '@orpc/server';
+import { z } from 'zod';
+import {
+  commitPreviewedUpload,
+  commitUploadToKernel,
+  dropUploadToKernel,
+  previewUploadToKernel,
+  recall,
+  resolveResearchUnit,
+  saveUploadedBytes,
+  verbPropose,
+  verbRead,
+} from '../../index.js';
+import type { CoreRpcContext } from '../router-context.js';
+
+const base = os.$context<CoreRpcContext>();
+
+function zipRows(columns: string[] = [], rows: unknown[][] = []) {
+  return rows.map((row) => {
+    const obj: Record<string, unknown> = {};
+    columns.forEach((col, i) => {
+      obj[col] = row[i];
+    });
+    return obj;
+  });
+}
+
+export const knowledgeRouter = base.router({
+  sources: base.handler(async ({ context }) => {
+    try {
+      const list = await context.runtime.collector.sourcesList();
+      const health = await context.runtime.collector.sourcesHealth();
+      return { list, health };
+    } catch (err) {
+      return {
+        list: { sources: [] },
+        health: { entries: [] },
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }),
+  probeSource: base
+    .input(z.object({ sourceId: z.string() }))
+    .handler(({ input, context }) =>
+      context.runtime.collector.sourcesProbe({ source_id: input.sourceId, timeout_s: 15 }),
+    ),
+  collectRun: base
+    .input(z.object({ sourceId: z.string(), dryRun: z.boolean().optional(), asOf: z.string().optional() }))
+    .handler(async ({ input, context }) => {
+      if (input.dryRun) {
+        return context.runtime.collector.collectRun({ source_id: input.sourceId, dry_run: true });
+      }
+      const outcome = await context.runtime.pipeline.collectAndIngest(input.sourceId, input.asOf);
+      return { ok: true, ...outcome };
+    }),
+  collectAll: base
+    .input(z.object({ asOf: z.string().optional() }).optional())
+    .handler(async ({ input, context }) => {
+      const list = (await context.runtime.collector.sourcesList()) as {
+        sources?: Array<{ id: string; enabled?: boolean }>;
+      };
+      const ids = (list?.sources ?? []).filter((s) => s.enabled !== false).map((s) => s.id);
+      const results: Array<{ source_id: string; ok: boolean; rows?: number; error?: string }> = [];
+      for (const id of ids) {
+        try {
+          const outcome = await context.runtime.pipeline.collectAndIngest(id, input?.asOf);
+          results.push({ source_id: id, ok: true, rows: outcome.rows });
+        } catch (err) {
+          results.push({
+            source_id: id,
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+      return { ok: true, results };
+    }),
+  bootstrapSeed: base
+    .input(z.object({ path: z.string().optional() }).optional())
+    .handler(async ({ input, context }) => {
+      const seedPath = input?.path ?? `${context.runtime.dataHome}/seed_primary_obs.jsonl`;
+      const outcome = await context.runtime.pipeline.bootstrapSeed(seedPath);
+      return { ok: true, ...outcome };
+    }),
+  kbIndex: base
+    .input(z.object({ force: z.boolean().optional() }).optional())
+    .handler(async ({ input, context }) => {
+      const res = await context.runtime.pipeline.ensureKbIndex(Boolean(input?.force));
+      return { ok: true, ...res };
+    }),
+  memory: base
+    .input(z.object({ q: z.string().optional(), as_of: z.string().optional() }).optional())
+    .handler(async ({ input, context }) => {
+      const q = input?.q || '跨境金融风险';
+      const asOf = input?.as_of || new Date().toISOString();
+      try {
+        const res = await context.runtime.kernel.raw.request('memory.search', {
+          query: q,
+          as_of: asOf,
+          top_k: 20,
+        });
+        const stats = await context.runtime.kernel.raw.request('memory.stats', {});
+        return { res, stats };
+      } catch (err) {
+        return {
+          res: { hits: [] },
+          stats: {},
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    }),
+  dataCards: base
+    .input(z.object({ asOf: z.string().optional() }).optional())
+    .handler(async ({ input, context }) => {
+      const asOf = input?.asOf || new Date().toISOString();
+      try {
+        const raw = await context.runtime.kernel.raw.request<{ columns?: string[]; rows?: unknown[][] }>(
+          'db.query',
+          { view: 'data_cards', as_of: asOf, limit: 200 },
+        );
+        return { as_of: asOf, cards: zipRows(raw?.columns, raw?.rows) };
+      } catch (err) {
+        return { as_of: asOf, cards: [], error: err instanceof Error ? err.message : String(err) };
+      }
+    }),
+  recall: base
+    .input(
+      z.object({
+        query: z.string(),
+        scope: z.enum(['session', 'domain', 'global']).optional(),
+        as_of: z.string().optional(),
+        pit_strict: z.boolean().optional(),
+        sources: z
+          .array(z.enum(['session', 'memory', 'kb', 'wiki', 'skills', 'blackboard', 'situation', 'series']))
+          .optional(),
+        mode: z.enum(['hybrid', 'semantic', 'keyword']).optional(),
+        limit: z.number().optional(),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const query = input.query.trim();
+      if (!query) throw new Error('缺少 query');
+      const hits = await recall(
+        { kernel: context.runtime.kernel.raw },
+        {
+          query,
+          scope: input.scope ?? 'session',
+          as_of: input.as_of ?? new Date().toISOString(),
+          pit_strict: input.pit_strict ?? false,
+          sources: input.sources ?? ['memory', 'kb', 'series'],
+          mode: input.mode ?? 'hybrid',
+          limit: Math.min(Math.max(input.limit ?? 10, 1), 50),
+        },
+      );
+      return { hits };
+    }),
+  aciInvoke: base
+    .input(
+      z.object({
+        verb: z.enum(['read', 'propose']),
+        session_id: z.string(),
+        input: z.record(z.string(), z.unknown()),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const session = context.runtime.sessions.get(input.session_id);
+      if (!session) throw new Error('缺少有效会话');
+      const unit = resolveResearchUnit({ session, dataHome: context.runtime.dataHome });
+      const ctx = {
+        sessionId: unit.sessionId,
+        roleId: 'single',
+        asOf: unit.asOf,
+        pitStrict: unit.pitStrict,
+        tainted: false,
+        workspaceDir: unit.workspaceDir,
+      };
+      const deps = {
+        kernel: context.runtime.kernel.raw,
+        gate: context.runtime.aciGate,
+        workspaceDir: unit.workspaceDir,
+        inbox: context.runtime.inbox,
+      };
+      if (input.verb === 'read') {
+        const out = await verbRead(deps, ctx, {
+          uri: String(input.input.uri ?? ''),
+          offset: Number(input.input.offset ?? 0),
+          limit: Number(input.input.limit ?? 40),
+        });
+        return out.payload as Record<string, unknown>;
+      }
+      const out = await verbPropose(deps, ctx, {
+        target: String(input.input.target ?? 'wiki') as 'blackboard' | 'wiki' | 'skill',
+        kind: String(input.input.kind ?? 'note'),
+        payload: input.input.payload ?? {},
+        evidence_uris: Array.isArray(input.input.evidence_uris) ? input.input.evidence_uris.map(String) : [],
+      });
+      return out.payload as Record<string, unknown>;
+    }),
+  uploadDrop: base
+    .input(z.object({ name: z.string(), bytes: z.instanceof(Uint8Array), asOf: z.string().optional() }))
+    .handler(({ input, context }) => dropUploadToKernel(context.runtime, input)),
+  uploadPreview: base
+    .input(z.object({ name: z.string(), bytes: z.instanceof(Uint8Array), asOf: z.string().optional() }))
+    .handler(({ input, context }) => previewUploadToKernel(context.runtime, input)),
+  uploadPreviewCommit: base
+    .input(
+      z.object({
+        upload_id: z.string(),
+        overrides: z.record(z.string(), z.string()).optional(),
+        as_of: z.string().optional(),
+      }),
+    )
+    .handler(({ input, context }) => commitPreviewedUpload(context.runtime, input)),
+  uploadBytes: base
+    .input(z.object({ name: z.string(), bytes: z.instanceof(Uint8Array) }))
+    .handler(({ input, context }) => saveUploadedBytes(context.runtime, input)),
+  commitUpload: base
+    .input(
+      z.object({
+        filePath: z.string(),
+        declaredSource: z.string().optional(),
+        asOf: z.string().optional(),
+      }),
+    )
+    .handler(({ input, context }) => commitUploadToKernel(context.runtime, input)),
+});

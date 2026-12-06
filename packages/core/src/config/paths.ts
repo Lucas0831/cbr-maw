@@ -1,20 +1,18 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { getCbrEnv, resolveProfileBaseDir } from './env.js';
 
 /**
  * 单一数据根目录：`~/.cbr`（Windows `%USERPROFILE%\.cbr`）。
  *
- * 为什么不用 Electron `userData`：客户做尽调时会问"我的数据在哪"，
- * 一个能直接指出、能整目录拷走的路径，比"符合桌面惯例"更重要。
- *
- * 覆盖顺序：显式参数 > CBR_DATA_HOME 环境变量 > `~/.cbr`。
+ * 覆盖顺序：显式参数 > `CBR_DATA_HOME` > `CBR_PROFILE=demo/test` 隔离子目录 > `~/.cbr`。
  */
 export function resolveDataHome(explicit?: string): string {
   if (explicit && explicit.trim()) return path.resolve(explicit.trim());
-  const env = process.env.CBR_DATA_HOME;
-  if (env && env.trim()) return path.resolve(env.trim());
-  return path.join(os.homedir(), '.cbr');
+  const env = getCbrEnv();
+  const root = path.join(os.homedir(), '.cbr');
+  return resolveProfileBaseDir(root, env);
 }
 
 /** 扁平子目录：打开就懂，支持"拷走整个文件夹 = 完整迁移"。 */

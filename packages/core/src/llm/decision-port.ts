@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { experimental_decide } from 'ai';
+import { getCbrEnv } from '../config/env.js';
 import type { SecretStore } from '../secrets/secret-store.js';
 
 type Experimental_DecisionModelV4 = Extract<
@@ -137,7 +138,7 @@ class JevDecisionPort implements DecisionPort {
   private readonly decisionModel: Experimental_DecisionModelV4;
 
   constructor(private readonly opts: DecisionPortOptions) {
-    this.model = opts.model ?? process.env.JEV_MODEL ?? 'jev-1.14.0';
+    this.model = opts.model ?? getCbrEnv().JEV_MODEL ?? 'jev-1.14.0';
     this.timeoutMs = opts.timeoutMs ?? 15_000;
     this.loadCache();
     this.decisionModel = {
@@ -156,7 +157,7 @@ class JevDecisionPort implements DecisionPort {
             warnings: [{ type: 'other', message: 'TYPESAFE_API_KEY missing' }],
           };
         }
-        const baseUrl = (this.opts.baseUrl ?? process.env.JEV_BASE_URL ?? 'https://api.typesafe.ai').replace(
+        const baseUrl = (this.opts.baseUrl ?? getCbrEnv().JEV_BASE_URL ?? 'https://api.typesafe.ai').replace(
           /\/$/,
           '',
         );

@@ -7,9 +7,18 @@ const HARD_MAX_LINES = 600;
 const WARN_LINES = 400;
 
 const IGNORE_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'build', 'target', '.local-workspace']);
+const RAW_ENV_ALLOWLIST = new Set([
+  'packages/core/src/config/env.ts',
+  'apps/desktop/src/main/secure-store.ts',
+  'apps/desktop/src/main/bridge.ts',
+]);
 
 const violations = [];
 const warnings = [];
+
+function stripComments(src) {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+}
 
 function walk(dir) {
   if (!fs.existsSync(dir)) return;
@@ -29,12 +38,17 @@ function walk(dir) {
     }
     const rel = path.relative(ROOT, full);
     const content = fs.readFileSync(full, 'utf8');
+    const codeOnly = stripComments(content);
     const lines = content.split('\n').length;
 
     if (lines > HARD_MAX_LINES) {
       violations.push(`${rel}: ${lines} lines (hard limit ${HARD_MAX_LINES})`);
     } else if (lines > WARN_LINES) {
       warnings.push(`${rel}: ${lines} lines (soft warn > ${WARN_LINES})`);
+    }
+
+    if (!RAW_ENV_ALLOWLIST.has(rel) && /\b(process\.env|import\.meta\.env)\b/.test(codeOnly)) {
+      violations.push(`${rel}: raw process.env / import.meta.env forbidden (use @cbr-maw/core getCbrEnv)`);
     }
 
     // Renderer-specific architectural gates

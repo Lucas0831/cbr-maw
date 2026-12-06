@@ -1,3 +1,5 @@
+import { getCbrEnv } from '../config/env.js';
+
 export type LlmProtocol = 'openai-compatible' | 'anthropic' | 'google';
 
 export type ModelSlot = 'long_context_causal' | 'strict_tool_call' | 'multimodal_fast' | 'reflection';
@@ -194,8 +196,9 @@ function buildDefaultSlots(providerId: string, modelId: string): Record<ModelSlo
 }
 
 export function defaultLlmRegistryState(): LlmRegistryState {
-  const envBase = process.env.DEEPSEEK_BASE_URL?.trim();
-  const envModel = process.env.DEEPSEEK_MODEL?.trim();
+  const env = getCbrEnv();
+  const envBase = env.DEEPSEEK_BASE_URL;
+  const envModel = env.DEEPSEEK_MODEL;
   const providers = BUILTIN_PROVIDERS.map((p) => {
     if (p.id !== 'deepseek') return { ...p, models: [...p.models] };
     const defaultModel = envModel || p.defaultModel;

@@ -1,5 +1,6 @@
 import type { LanguageModel } from 'ai';
 import { wrapLanguageModel } from 'ai';
+import { getCbrEnv } from '../config/env.js';
 import { dsmlToolCallMiddleware } from './dsml-middleware.js';
 import type { ModelSlot, SlotRouter } from './slot-router.js';
 
@@ -11,7 +12,7 @@ import type { ModelSlot, SlotRouter } from './slot-router.js';
  * 设置 `CBR_DSML_MIDDLEWARE=1` 才启用，保证标准官方接口零额外损耗。
  */
 export function dsmlEnabled(): boolean {
-  return process.env.CBR_DSML_MIDDLEWARE === '1';
+  return getCbrEnv().CBR_DSML_MIDDLEWARE === '1';
 }
 
 export async function createGatewayModel(router: SlotRouter, slot: ModelSlot): Promise<LanguageModel> {

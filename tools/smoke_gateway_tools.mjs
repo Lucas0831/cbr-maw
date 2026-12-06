@@ -1,6 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getCbrEnv, loadDotEnv } from '../packages/core/dist/index.js';
 
 /**
  * 内网网关 Function Calling 闭环冒烟。
@@ -21,21 +21,11 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-function loadEnv() {
-  const envFile = path.join(ROOT, '.env');
-  if (!fs.existsSync(envFile)) return;
-  for (const raw of fs.readFileSync(envFile, 'utf8').split('\n')) {
-    const line = raw.replace(/\r$/, '');
-    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
-  }
-}
-
-loadEnv();
-
-const BASE = (process.env.DEEPSEEK_BASE_URL || '').replace(/\/$/, '');
-const KEY = process.env.DEEPSEEK_API_KEY || '';
-const MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-chat';
+loadDotEnv(ROOT);
+const env = getCbrEnv();
+const BASE = (env.DEEPSEEK_BASE_URL ?? '').replace(/\/$/, '');
+const KEY = env.DEEPSEEK_API_KEY ?? '';
+const MODEL = env.DEEPSEEK_MODEL ?? 'deepseek-chat';
 
 if (!BASE || !KEY) {
   console.error('缺少 DEEPSEEK_BASE_URL / DEEPSEEK_API_KEY，无法做网关冒烟。');

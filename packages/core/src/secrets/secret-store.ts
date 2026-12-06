@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { getCbrEnv } from '../config/env.js';
 
 export interface SecretStore {
   get(key: string): Promise<string | null>;
@@ -15,8 +16,8 @@ export function maskSecret(val: string | null | undefined): string | null {
 }
 
 /**
- * 分层密钥存储（Web 优先期）：process.env > <dataHome>/secrets/runtime.json (0600)。
- * Phase 2 Electron 桌面端将注入基于 electron.safeStorage 的实现。
+ * CLI / 无头运行态密钥存储：已校验环境变量 > `<dataHome>/secrets/runtime.json` (`0600`)。
+ * 桌面主进程注入基于 Electron `safeStorage` 的实现。
  */
 export class FileSecretStore implements SecretStore {
   private readonly filePath: string;
@@ -35,7 +36,8 @@ export class FileSecretStore implements SecretStore {
   }
 
   async get(key: string): Promise<string | null> {
-    const envVal = process.env[key];
+    const envMap = getCbrEnv() as Record<string, unknown>;
+    const envVal = typeof envMap[key] === 'string' ? (envMap[key] as string) : undefined;
     if (envVal && envVal.trim().length > 0) return envVal.trim();
     const map = this.readRuntimeMap();
     return map[key] && map[key].trim().length > 0 ? map[key].trim() : null;

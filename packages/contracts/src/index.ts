@@ -1,5 +1,6 @@
 export * from './aci.js';
 export * from './collab.js';
+export * from './env.js';
 export * from './eval.js';
 export * from './investigation.js';
 export * from './monitor.js';
