@@ -14,6 +14,7 @@ import type { ExperimentReport } from '../experiments/runner.js';
 import { ThreadStore } from '../harness/thread-store.js';
 import { DataPipeline } from '../ingest/pipeline.js';
 import { createDecisionPort, type DecisionPort } from '../llm/decision-port.js';
+import { type LlmRegistryState, mergeRegistryWithBuiltins } from '../llm/provider-registry.js';
 import { SlotRouter } from '../llm/slot-router.js';
 import { DEFAULT_NOTIFY_CONFIG, dispatchAlert } from '../monitor/notify.js';
 import { MonitorService } from '../monitor/service.js';
@@ -134,11 +135,12 @@ export function createCoreRuntime(opts: CoreRuntimeOptions): CoreRuntime {
   const kernel = new KernelClient(kernelSupervisor);
   const collector = new CollectorClient(collectorSupervisor);
 
-  const slotRouter = new SlotRouter(secrets, {
-    provider: 'deepseek',
-    baseUrl: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1',
-    model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
-    lockModels: true,
+  const llmConfigFile = path.join(dataHome, 'settings', 'llm.json');
+  const initialRegistry = mergeRegistryWithBuiltins(
+    readJsonState<Partial<LlmRegistryState> | null>(llmConfigFile, null),
+  );
+  const slotRouter = new SlotRouter(secrets, initialRegistry, (next) => {
+    writeJsonState(llmConfigFile, next);
   });
 
   const decisionPort = createDecisionPort({

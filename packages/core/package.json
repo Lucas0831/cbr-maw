@@ -20,6 +20,8 @@
     "test": "vitest run --exclude '**/dist/**'"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.111",
+    "@ai-sdk/google": "^4.0.128",
     "@ai-sdk/openai-compatible": "^3.0.96",
     "@cbr-maw/contracts": "workspace:*",
     "@langchain/langgraph": "1.7.0",

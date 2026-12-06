@@ -35,7 +35,7 @@
 | --- | --- | --- |
 | 桌面构建与开发 | `electron-vite` | 单命令驱动 `main / preload / utility / renderer` |
 | 跨进程通信 | `@orpc/server` · `@orpc/client` · `@orpc/tanstack-query` | `MessagePort` 直连，含流式与二进制 |
-| Agent 循环与工具 | `ai`（Vercel AI SDK）+ `@ai-sdk/openai-compatible` | 含 `ToolLoopAgent`、`parsePartialJson`、`experimental_decide` |
+| Agent 循环与工具 | `ai`（Vercel AI SDK）+ `@ai-sdk/openai-compatible` · `@ai-sdk/anthropic` · `@ai-sdk/google` | 含 `ToolLoopAgent`、`parsePartialJson`、`experimental_decide` |
 | 有状态工作流图 | `@langchain/langgraph` | R0–R5 确定性 `StateGraph` |
 | 重试退避 | `p-retry` | 禁止手写指数退避循环 |
 | 离线 Prompt 优化 | `@ax-llm/ax` | 仅限 `tools/gepa_optimize.mjs` 离线脚本 |
