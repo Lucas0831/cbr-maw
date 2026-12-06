@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type React from 'react';
 import { SessionList } from '../features/ai/SessionList';
+import { OnboardingChecklistCard } from '../features/tutorial/OnboardingChecklistCard';
 import { orpcClient } from '../lib/orpc';
 import { SPACE_GROUPS, SPACE_META, type SpaceId } from '../lib/spaces';
 import type { SituationOverview } from '../lib/types';
@@ -34,6 +35,7 @@ export const ACTION_ICONS: Record<string, React.FC<{ className?: string; strokeW
   'ui.new_investigation': MessageSquarePlus,
   'ui.open_ai': MessagesSquare,
   'ui.restart_tutorial': RefreshCw,
+  'ui.open_welcome': RefreshCw,
   'ui.go_now': RefreshCw,
   'ui.run_doctor': Stethoscope,
 };
@@ -235,6 +237,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         );
       })}
     </div>
+
+    <OnboardingChecklistCard collapsed={sidebarCollapsed} />
 
     <div className="shrink-0 border-t border-[var(--border-subtle)] p-2">
       <PersonalSpace

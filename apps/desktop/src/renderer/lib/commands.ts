@@ -51,10 +51,17 @@ export function buildCommandTable(ctx: CommandContext): AppCommand[] {
     { id: 'ui.open_ai', label: '打开工作台', group: '动作', risk: 'L0', keywords: ['ai', 'chat'] },
     {
       id: 'ui.restart_tutorial',
-      label: '重看新手引导',
+      label: '重置上手清单',
       group: '动作',
       risk: 'L0',
-      keywords: ['guide', 'tutorial', '引导', '教程'],
+      keywords: ['guide', 'tutorial', 'checklist', '引导', '清单'],
+    },
+    {
+      id: 'ui.open_welcome',
+      label: '打开欢迎向导',
+      group: '动作',
+      risk: 'L0',
+      keywords: ['welcome', 'wizard', 'setup', '欢迎', '向导'],
     },
     { id: 'ui.go_now', label: '回到现在', group: '动作', risk: 'L0', keywords: ['now', '实时', 'as_of'] },
     {

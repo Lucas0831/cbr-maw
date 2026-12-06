@@ -441,6 +441,7 @@ export const AppShell: React.FC = () => {
           <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
             <button
               type="button"
+              data-tutorial="quick-search"
               onClick={() => setCmdkOpen(true)}
               aria-label="搜索与跳转"
               className="hidden h-7 w-[180px] items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:border-[var(--border-default)] hover:text-[var(--text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:inline-flex xl:w-[220px]"

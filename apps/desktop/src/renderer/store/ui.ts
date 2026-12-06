@@ -3,14 +3,19 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 export type Theme = 'dark' | 'light';
+export type ThemePreference = Theme | 'system';
+export type ChecklistTaskId = 'model' | 'data' | 'situation' | 'investigation' | 'shortcuts';
 
-export const TUTORIAL_STEP_COUNT = 8;
+function systemTheme(): Theme {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'dark';
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
 
 function initialTheme(): Theme {
   if (typeof document === 'undefined') return 'dark';
   const fromDom = document.documentElement.dataset.theme;
   if (fromDom === 'dark' || fromDom === 'light') return fromDom;
-  return 'dark';
+  return systemTheme();
 }
 
 export function applyTheme(theme: Theme) {
@@ -21,6 +26,8 @@ export function applyTheme(theme: Theme) {
 
 interface UiState {
   theme: Theme;
+  themePreference: ThemePreference;
+  setThemePreference: (pref: ThemePreference) => void;
   toggleTheme: () => void;
   colorConvention: MarketColorConvention;
   setColorConvention: (c: MarketColorConvention) => void;
@@ -34,14 +41,20 @@ interface UiState {
   setProcessDrawerOpen: (v: boolean) => void;
   welcomeOpen: boolean;
   setWelcomeOpen: (v: boolean) => void;
-  completeOnboarding: (opts: { mode: 'tutorial' | 'skip' }) => void;
-  tutorialMode: 'full' | 'light';
-  tutorialDone: boolean;
-  tutorialActive: boolean;
-  tutorialStep: number;
+  openWelcome: () => void;
+  completeOnboarding: (opts: { mode: 'checklist' | 'tutorial' | 'skip' }) => void;
+  checklistOpen: boolean;
+  checklistCompleted: Partial<Record<ChecklistTaskId, boolean>>;
+  checklistDismissed: boolean;
+  markChecklistDone: (id: ChecklistTaskId) => void;
+  dismissChecklist: () => void;
+  resetChecklist: () => void;
+  spotlightTaskId: ChecklistTaskId | null;
+  spotlightStepIndex: number;
+  focusChecklistTask: (id: ChecklistTaskId) => void;
+  nextSpotlightStep: (totalSteps: number) => void;
+  stopSpotlight: () => void;
   startTutorial: () => void;
-  nextTutorialStep: () => void;
-  prevTutorialStep: () => void;
   stopTutorial: () => void;
   scrollPositions: Record<string, number>;
   setScrollPosition: (key: string, top: number) => void;
@@ -51,11 +64,17 @@ export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
       theme: initialTheme(),
+      themePreference: 'system',
+      setThemePreference: (pref) => {
+        const theme = pref === 'system' ? systemTheme() : pref;
+        applyTheme(theme);
+        set({ theme, themePreference: pref });
+      },
       toggleTheme: () =>
         set((s) => {
           const next: Theme = s.theme === 'dark' ? 'light' : 'dark';
           applyTheme(next);
-          return { theme: next };
+          return { theme: next, themePreference: next };
         }),
       colorConvention: 'cn',
       setColorConvention: (colorConvention) => set({ colorConvention }),
@@ -69,22 +88,57 @@ export const useUiStore = create<UiState>()(
       setProcessDrawerOpen: (processDrawerOpen) => set({ processDrawerOpen }),
       welcomeOpen: true,
       setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
-      completeOnboarding: () => set({ welcomeOpen: false, tutorialMode: 'light' }),
-      tutorialMode: 'light',
-      tutorialDone: false,
-      tutorialActive: false,
-      tutorialStep: 0,
-      startTutorial: () => set({ tutorialActive: true, tutorialStep: 0 }),
-      nextTutorialStep: () =>
-        set((s) => {
-          const next = s.tutorialStep + 1;
-          if (next >= TUTORIAL_STEP_COUNT) {
-            return { tutorialActive: false, tutorialStep: 0, tutorialDone: true };
-          }
-          return { tutorialStep: next };
+      openWelcome: () => set({ welcomeOpen: true, spotlightTaskId: null, spotlightStepIndex: 0 }),
+      completeOnboarding: ({ mode }) =>
+        set({
+          welcomeOpen: false,
+          checklistOpen: mode !== 'skip',
+          checklistDismissed: mode === 'skip',
         }),
-      prevTutorialStep: () => set((s) => ({ tutorialStep: Math.max(0, s.tutorialStep - 1) })),
-      stopTutorial: () => set({ tutorialActive: false, tutorialStep: 0, tutorialDone: true }),
+      checklistOpen: false,
+      checklistCompleted: {},
+      checklistDismissed: false,
+      markChecklistDone: (id) =>
+        set((s) => {
+          if (s.checklistCompleted[id]) return s;
+          return { checklistCompleted: { ...s.checklistCompleted, [id]: true } };
+        }),
+      dismissChecklist: () =>
+        set({
+          checklistOpen: false,
+          checklistDismissed: true,
+          spotlightTaskId: null,
+          spotlightStepIndex: 0,
+        }),
+      resetChecklist: () =>
+        set({
+          checklistOpen: true,
+          checklistDismissed: false,
+          checklistCompleted: {},
+          spotlightTaskId: null,
+          spotlightStepIndex: 0,
+        }),
+      spotlightTaskId: null,
+      spotlightStepIndex: 0,
+      focusChecklistTask: (id) => set({ spotlightTaskId: id, spotlightStepIndex: 0 }),
+      nextSpotlightStep: (totalSteps) =>
+        set((s) => {
+          const next = s.spotlightStepIndex + 1;
+          if (next >= totalSteps) {
+            return { spotlightTaskId: null, spotlightStepIndex: 0 };
+          }
+          return { spotlightStepIndex: next };
+        }),
+      stopSpotlight: () => set({ spotlightTaskId: null, spotlightStepIndex: 0 }),
+      startTutorial: () =>
+        set({
+          checklistOpen: true,
+          checklistDismissed: false,
+          checklistCompleted: {},
+          spotlightTaskId: null,
+          spotlightStepIndex: 0,
+        }),
+      stopTutorial: () => set({ spotlightTaskId: null, spotlightStepIndex: 0 }),
       scrollPositions: {},
       setScrollPosition: (key, top) =>
         set((s) => {
@@ -98,13 +152,15 @@ export const useUiStore = create<UiState>()(
       name: 'cbr_ui_prefs_v1',
       partialize: (s) => ({
         theme: s.theme,
+        themePreference: s.themePreference,
         colorConvention: s.colorConvention,
         sidebarCollapsed: s.sidebarCollapsed,
         aiDockOpen: s.aiDockOpen,
         processDrawerOpen: s.processDrawerOpen,
         welcomeOpen: s.welcomeOpen,
-        tutorialMode: s.tutorialMode,
-        tutorialDone: s.tutorialDone,
+        checklistOpen: s.checklistOpen,
+        checklistCompleted: s.checklistCompleted,
+        checklistDismissed: s.checklistDismissed,
         scrollPositions: s.scrollPositions,
       }),
       onRehydrateStorage: () => (state) => {

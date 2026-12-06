@@ -46,8 +46,10 @@ export function useAppCommand() {
           setSpace('ai');
           return true;
         case 'ui.restart_tutorial':
-          setSpace('situation');
-          useUiStore.getState().startTutorial();
+          useUiStore.getState().resetChecklist();
+          return true;
+        case 'ui.open_welcome':
+          useUiStore.getState().openWelcome();
           return true;
         case 'ui.go_now':
           setAsOf(new Date().toISOString());

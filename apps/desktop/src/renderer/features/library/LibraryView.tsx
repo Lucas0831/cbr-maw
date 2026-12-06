@@ -227,7 +227,7 @@ export const LibraryView: React.FC = () => {
           }
         />
 
-        <Surface padding="sm" className="mt-3">
+        <Surface padding="sm" className="mt-3" data-tutorial="library-ingest">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-1.5 text-dense font-semibold text-[var(--text-primary)]">
               <Database className="size-3.5" strokeWidth={1.6} />
