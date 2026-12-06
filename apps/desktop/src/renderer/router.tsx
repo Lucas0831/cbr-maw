@@ -27,6 +27,7 @@ export const searchSchema = z.object({
   panel: z.enum(['card', 'data', 'history']).optional(),
   asof: z.string().optional(),
   mode: z.enum(['collaborative', 'independent', 'single']).optional(),
+  section: z.enum(['preferences', 'model', 'data', 'arena', 'advanced']).optional(),
 });
 
 export type Search = z.infer<typeof searchSchema>;

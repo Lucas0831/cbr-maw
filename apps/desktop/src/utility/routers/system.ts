@@ -1,8 +1,31 @@
-import { type CoreRuntime, computeUsageSummary, maskSecret } from '@cbr-maw/core';
+import {
+  type CoreRuntime,
+  computeUsageSummary,
+  fetchRemoteModels,
+  maskSecret,
+  providerSecretKey,
+} from '@cbr-maw/core';
 import { os } from '@orpc/server';
 import { z } from 'zod';
 
 const base = os.$context<{ runtime: CoreRuntime }>();
+
+const protocolSchema = z.enum(['openai-compatible', 'anthropic', 'google']);
+const slotAssignmentSchema = z.object({ providerId: z.string(), modelId: z.string() });
+
+async function buildRegistryResponse(runtime: CoreRuntime) {
+  const registry = runtime.slotRouter.getRegistry();
+  const providerKeyStatus: Record<string, { configured: boolean; maskedKey: string | null }> = {};
+  for (const p of registry.providers) {
+    if (!p.requiresKey) {
+      providerKeyStatus[p.id] = { configured: true, maskedKey: null };
+    } else {
+      const k = await runtime.slotRouter.getProviderApiKey(p);
+      providerKeyStatus[p.id] = { configured: Boolean(k), maskedKey: maskSecret(k) };
+    }
+  }
+  return { registry, providerKeyStatus };
+}
 
 export const systemRouter = base.router({
   health: base.handler(async ({ context }) => ({
@@ -12,9 +35,11 @@ export const systemRouter = base.router({
     repoRoot: context.runtime.repoRoot,
   })),
   initStatus: base.handler(async ({ context }) => {
-    const key =
-      (await context.runtime.secrets.get('DEEPSEEK_API_KEY')) ??
-      (await context.runtime.secrets.get('CBR_API_KEY'));
+    const registry = context.runtime.slotRouter.getRegistry();
+    const active =
+      registry.providers.find((p) => p.id === registry.activeProviderId) ?? registry.providers[0];
+    const activeKey = active ? await context.runtime.slotRouter.getProviderApiKey(active) : null;
+    const llmConfigured = await context.runtime.slotRouter.hasConfiguredProvider();
     const cfg = context.runtime.slotRouter.getConfig();
     let wsInfo: Record<string, unknown> = {};
     let kernelReady = false;
@@ -34,8 +59,8 @@ export const systemRouter = base.router({
     return {
       kernel_ready: kernelReady,
       collector_ready: collectorReady,
-      llm_configured: Boolean(key),
-      llm_masked_key: maskSecret(key),
+      llm_configured: llmConfigured,
+      llm_masked_key: maskSecret(activeKey),
       llm_provider: cfg.provider,
       llm_model: cfg.model,
       jev_available: Boolean(await context.runtime.secrets.get('TYPESAFE_API_KEY')),
@@ -140,4 +165,104 @@ export const systemRouter = base.router({
       data_home: context.runtime.dataHome,
     };
   }),
+  llmRegistryGet: base.handler(async ({ context }) => buildRegistryResponse(context.runtime)),
+  llmProviderSave: base
+    .input(
+      z.object({
+        id: z.string().min(1),
+        name: z.string().min(1),
+        protocol: protocolSchema,
+        baseUrl: z.string().min(1),
+        defaultModel: z.string().min(1),
+        models: z.array(z.string()),
+        enabled: z.boolean(),
+        requiresKey: z.boolean(),
+        builtin: z.boolean().optional(),
+        apiKey: z.string().optional(),
+        clearKey: z.boolean().optional(),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const secretKeyName = providerSecretKey(input.id);
+      if (input.clearKey) {
+        await context.runtime.secrets.delete(secretKeyName);
+      } else if (input.apiKey && input.apiKey.trim()) {
+        await context.runtime.secrets.set(secretKeyName, input.apiKey.trim());
+      }
+      context.runtime.slotRouter.upsertProvider({
+        id: input.id,
+        name: input.name,
+        protocol: input.protocol,
+        baseUrl: input.baseUrl,
+        defaultModel: input.defaultModel,
+        models: input.models,
+        enabled: input.enabled,
+        requiresKey: input.requiresKey,
+        builtin: input.builtin,
+        secretKeyName,
+      });
+      return buildRegistryResponse(context.runtime);
+    }),
+  llmProviderDelete: base
+    .input(z.object({ providerId: z.string().min(1) }))
+    .handler(async ({ input, context }) => {
+      await context.runtime.secrets.delete(providerSecretKey(input.providerId));
+      context.runtime.slotRouter.deleteProvider(input.providerId);
+      return buildRegistryResponse(context.runtime);
+    }),
+  llmRoutingSave: base
+    .input(
+      z.object({
+        activeProviderId: z.string().min(1),
+        activeModelId: z.string().min(1),
+        lockModels: z.boolean(),
+        slots: z.object({
+          long_context_causal: slotAssignmentSchema,
+          strict_tool_call: slotAssignmentSchema,
+          multimodal_fast: slotAssignmentSchema,
+          reflection: slotAssignmentSchema,
+        }),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      context.runtime.slotRouter.updateRouting(input);
+      return buildRegistryResponse(context.runtime);
+    }),
+  llmFetchModels: base
+    .input(
+      z.object({
+        providerId: z.string().optional(),
+        protocol: protocolSchema,
+        baseUrl: z.string().min(1),
+        apiKey: z.string().optional(),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      let apiKey = input.apiKey?.trim() || null;
+      if (!apiKey && input.providerId) {
+        const provider = context.runtime.slotRouter
+          .getRegistry()
+          .providers.find((p) => p.id === input.providerId);
+        if (provider) {
+          apiKey = await context.runtime.slotRouter.getProviderApiKey(provider);
+        }
+      }
+      return fetchRemoteModels({
+        protocol: input.protocol,
+        baseUrl: input.baseUrl,
+        apiKey,
+      });
+    }),
+  llmTestModel: base
+    .input(
+      z.object({
+        providerId: z.string().min(1),
+        protocol: protocolSchema,
+        baseUrl: z.string().min(1),
+        modelId: z.string().min(1),
+        apiKey: z.string().optional(),
+        requiresKey: z.boolean().optional(),
+      }),
+    )
+    .handler(async ({ input, context }) => context.runtime.slotRouter.testProviderConnection(input)),
 });

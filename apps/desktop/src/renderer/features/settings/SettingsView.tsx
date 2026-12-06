@@ -1,18 +1,7 @@
-import {
-  Alert,
-  Badge,
-  Button,
-  Field,
-  Label,
-  Select,
-  Spinner,
-  StatusDot,
-  Surface,
-} from '@cbr-maw/design-system';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { Badge, Button, Select, Spinner, StatusDot, Surface } from '@cbr-maw/design-system';
 import { useQuery } from '@tanstack/react-query';
+import { useSearch } from '@tanstack/react-router';
 import {
-  CheckCircle2,
   ChevronRight,
   Compass,
   Database,
@@ -23,12 +12,11 @@ import {
   Stethoscope,
 } from 'lucide-react';
 import type React from 'react';
-import { useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { z } from 'zod';
+import { useEffect, useState } from 'react';
 import { useSetSpace } from '../../lib/nav';
 import { orpcClient } from '../../lib/orpc';
 import { useUiStore } from '../../store/ui';
+import { ModelRegistryWorkbench } from '../models/ModelRegistryWorkbench';
 import { MonitorSettings } from './MonitorSettings';
 
 type Section = 'preferences' | 'model' | 'data' | 'arena' | 'advanced';
@@ -101,12 +89,17 @@ const SectionHeader: React.FC<{ title: string; description?: string; action?: Re
 );
 
 export const SettingsView: React.FC = () => {
-  const { theme, toggleTheme, colorConvention, setColorConvention, startTutorial } = useUiStore();
+  const { theme, toggleTheme, colorConvention, setColorConvention, resetChecklist, openWelcome } =
+    useUiStore();
   const setSpace = useSetSpace();
-  const [section, setSection] = useState<Section>('preferences');
-  const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const searchSection = useSearch({ strict: false }).section as Section | undefined;
+  const [section, setSection] = useState<Section>(searchSection ?? 'preferences');
 
-  const { data: status, refetch } = useQuery({
+  useEffect(() => {
+    if (searchSection) setSection(searchSection);
+  }, [searchSection]);
+
+  const { data: status } = useQuery({
     queryKey: ['init-status'],
     queryFn: () => orpcClient.system.initStatus(),
   });
@@ -116,31 +109,9 @@ export const SettingsView: React.FC = () => {
     enabled: section === 'arena',
   });
 
-  const settingsKeySchema = z.object({ apiKey: z.string() });
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors, isSubmitting },
-  } = useForm<{ apiKey: string }>({
-    resolver: zodResolver(settingsKeySchema),
-    defaultValues: { apiKey: '' },
-  });
-
-  const onSubmitKey = handleSubmit(async ({ apiKey }) => {
-    setStatusMsg(null);
-    const res = await orpcClient.system.verifyKey({ apiKey: apiKey.trim() || undefined });
-    setStatusMsg({
-      ok: res.ok,
-      text: res.ok ? `密钥校验通过 · ${res.model} · ${res.latencyMs}ms` : (res.error ?? '校验失败'),
-    });
-    if (res.ok) reset();
-    await refetch();
-  });
-
   const startChapter = () => {
     setSpace('situation');
-    startTutorial();
+    resetChecklist();
   };
 
   return (
@@ -188,7 +159,7 @@ export const SettingsView: React.FC = () => {
       </aside>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-        <div className="max-w-[680px]">
+        <div className={section === 'model' ? 'max-w-none' : 'max-w-[680px]'}>
           {section === 'preferences' ? (
             <>
               <SectionHeader title="偏好" />
@@ -212,10 +183,16 @@ export const SettingsView: React.FC = () => {
                     ]}
                   />
                 </Row>
-                <Row label="新手引导" hint="从态势到研判复核，8 步走一遍">
-                  <Button variant="secondary" size="sm" onClick={startChapter}>
+                <Row label="上手清单" hint="在侧栏重新显示 5 步上手清单">
+                  <Button variant="secondary" size="sm" onClick={resetChecklist}>
                     <Compass className="size-3" strokeWidth={1.6} />
-                    重新开始
+                    重置清单
+                  </Button>
+                </Row>
+                <Row label="欢迎向导" hint="重新运行首次启动配置">
+                  <Button variant="secondary" size="sm" onClick={openWelcome}>
+                    <Sparkles className="size-3" strokeWidth={1.6} />
+                    重新打开
                   </Button>
                 </Row>
               </Surface>
@@ -226,71 +203,17 @@ export const SettingsView: React.FC = () => {
             <>
               <SectionHeader
                 title="模型与密钥"
-                description="密钥加密后只存在本地。"
+                description="密钥仅加密存在本地，可按研判环节分别指定模型。"
                 action={
                   <StatusDot
                     tone={status?.llm_configured ? 'ok' : 'warn'}
-                    label={status?.llm_configured ? '已配置' : '未配置'}
+                    label={status?.llm_configured ? '已配置' : '待配置'}
                   />
                 }
               />
-              <Surface>
-                <div className="flex flex-wrap items-center gap-2 text-dense text-[var(--text-secondary)]">
-                  <Badge tone="neutral">{status?.llm_provider ?? '未配置'}</Badge>
-                  <Badge tone="neutral">{status?.llm_model ?? '未配置'}</Badge>
-                  {status?.llm_masked_key ? (
-                    <span className="meta font-mono-code">{status.llm_masked_key}</span>
-                  ) : null}
-                </div>
-
-                <form className="mt-3 space-y-1.5" onSubmit={onSubmitKey} noValidate>
-                  <Label htmlFor="api-key" hint="仅存本地，经系统钥匙串加密">
-                    API 密钥
-                  </Label>
-                  <div className="flex gap-1.5">
-                    <Field
-                      id="api-key"
-                      type="password"
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder="sk-…"
-                      className="font-mono-code"
-                      aria-invalid={Boolean(errors.apiKey)}
-                      aria-describedby={errors.apiKey ? 'api-key-error' : undefined}
-                      {...register('apiKey', {
-                        validate: (v) =>
-                          v.trim().length === 0 ||
-                          /^[A-Za-z0-9_.-]{8,}$/.test(v.trim()) ||
-                          '密钥里出现了不该有的字符，或长度不足 8 位',
-                      })}
-                    />
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      size="md"
-                      className="shrink-0"
-                      loading={isSubmitting}
-                    >
-                      验证并保存
-                    </Button>
-                  </div>
-                  {errors.apiKey ? (
-                    <p id="api-key-error" role="alert" className="text-dense text-[var(--danger-ink)]">
-                      {errors.apiKey.message}
-                    </p>
-                  ) : null}
-                </form>
-
-                {statusMsg ? (
-                  <Alert
-                    tone={statusMsg.ok ? 'ok' : 'danger'}
-                    className="mt-2"
-                    icon={statusMsg.ok ? <CheckCircle2 className="size-3.5" strokeWidth={1.7} /> : undefined}
-                  >
-                    {statusMsg.text}
-                  </Alert>
-                ) : null}
-              </Surface>
+              <div data-tutorial="settings-model-workbench" className="h-[min(640px,calc(100dvh-160px))]">
+                <ModelRegistryWorkbench />
+              </div>
             </>
           ) : null}
 
