@@ -14,6 +14,8 @@
 | 改态势 / 研判 / 研究三个核心空间 | [三大核心空间产品设计](architecture/core-spaces-product-design.md) |
 | 打 tag、发版本、看产物命名 | [发布指南](guides/release.md) |
 | 编译失败、端口占用、窗口打不开 | [排障](guides/troubleshooting.md) |
+| 找领域术语定义 | [领域词典 CONTEXT.md](../CONTEXT.md) |
+| 找架构决策记录 | [架构决策 docs/adr/](adr/0001-pure-desktop-orpc-messageport.md) |
 | 找历史论文、PRD、汇报投影 | [归档说明](archive/README.md) |
 
 ## 目录结构

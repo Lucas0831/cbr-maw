@@ -93,28 +93,28 @@ Token 数量只有一个展示口径：`formatTokenCount`（过万用「万」�
 
 两条都踩过，别回退：
 
-1. `apps/web/src/index.css` 必须用 `@source` 登记 `packages/design-system`、`packages/a2ui-react`、`packages/a2ui-catalog`。否则这些包里的工具类根本不会生成 CSS，组件静默失效。
+1. `apps/desktop/src/renderer/src/index.css` 必须用 `@source` 登记 `packages/design-system`（含 `src/a2ui`）。否则这些包里的工具类不会生成 CSS，组件静默失效。
 2. `tokens.css` 的基类写在 `@layer base` 与 `@layer components` 内。写在 layer 外会排在 Tailwind 工具层之后，导致 `py-0`、`w-auto` 这类覆盖全部失效。
 
-## 8. 导航与状态边界
+## 7. 导航与状态边界
 
 - 路由是唯一真源：TanStack Router + hash history，路径 `#/{space}`，`space` 只接受 `lib/spaces.ts` 白名单。
 - 可深链接参数：`run`（某次研判）、`campaign`（历史档案）、`panel`（card/data/history）、`asof`、`mode`。刷新与分享必须回到同一视图。
 - Zustand 拆四份，禁止混放：`store/ui.ts`（主题、侧栏、引导、过程抽屉开合）、`store/case.ts`（当前案件与决策卡）、`store/run.ts`（研判流式事件与对话，rAF 合帧写入）、`store/chat.ts`（按会话切片的对话运行时：消息、流式 parts、相位、草稿、版本；流式回调不依赖组件生命周期）。
 - 本地持久化只存界面偏好：`cbr_theme`、`cbr_sidebar_collapsed`、`cbr_ai_dock_open`、`cbr_process_drawer_open`、面板宽度，以及按「面板 + 会话」记录的滚动位置（`lib/scrollMemory.ts`）。服务端数据不落这些键。
 - 服务端数据一律归 React Query，不在 store 里缓存。
-- API 统一走 `lib/api.ts`：非 2xx 抛 `ApiError`，默认 20s 超时，外部 signal 与超时任一触发即中断；SSE 用 `eventsource-parser`。
+- 跨进程调用统一走 `lib/orpc.ts`（`@orpc/client/message-port` + `@orpc/tanstack-query`），与 `utilityProcess` 经 `MessagePort` 直连，支持请求/响应与流式订阅；业务页禁止裸 `fetch`。
 
-## 9. 工程约束
+## 8. 工程约束
 
 - `pnpm lint`（Biome）与 `pnpm typecheck` 必须无 error；warning 允许存在但不新增。
-- `pnpm knip` 报告未使用导出与依赖，按需清理，不作为阻断门。
+- `pnpm knip` 与 `pnpm arch:check` 均作为 CI 阻断门，防止未使用依赖/导出与单文件超限回潮。
 - 渲染期异常由 `AppErrorBoundary` 兜底，不允许白屏。
 - TypeScript 7 不再自动加载 `@types/*`：Node 侧 tsconfig 显式 `"types": ["node"]`，Web 侧 `"types": ["vite/client"]`。
 - Vitest 5 默认不排除 `dist`：各包 test 脚本统一加 `--exclude '**/dist/**'`，避免构建产物中的测试被重复执行。
 - 依赖版本以各 `package.json` 为唯一真源；受 `minimumReleaseAge`（7 天）约束，只能取“最新成熟版”，不追刚发布的版本。
 
-## 10. 桌面端行为与安全基线
+## 9. 桌面端行为与安全基线
 
 - 视图一律同步加载：桌面端资源在本地，切换空间不允许出现「加载中」或骨架屏；首屏空闲时预取各视图首屏数据。
 - 选择与手势按桌面应用处理：只有对话正文（`[data-selectable]`）、输入框、弹层与代码块可选中复制，其余默认不可选中、不显示手型、禁用捏合缩放与链接拖拽；对话内选中文字后就地浮出「复制 / 引用到对话」，右键菜单提供复制回答、引用到对话、查看执行过程等 Agent-native 动作。
@@ -124,7 +124,7 @@ Token 数量只有一个展示口径：`formatTokenCount`（过万用「万」�
 - 本地 API 只接受 `cbr-app://local` 与 localhost 来源，并拒绝 `Sec-Fetch-Site: cross-site`；上传文件名取 basename 并过滤字符，单文件上限 50MB，ZIP 单成员解压上限 256MB。
 - 依赖安全以 `pnpm audit --prod` 为准，必须 0 漏洞；未使用且存在公告的依赖直接删除。
 
-## 7. 验收
+## 10. 验收
 
 - 对比度（`packages/design-system/src/contrast.test.ts` 锁定 Geist 基线）：深色正文、次要、最弱文字在 sunken/base/inset/elevated 四种表面上均 ≥ 4.5:1；浅色同测。语义色在面板底上均 ≥ 4.5:1。
 - 每个视图：唯一 `h1`、`main`/`nav`/`header` 地标齐全、无未命名按钮、无未标注表单控件、无重复 id。

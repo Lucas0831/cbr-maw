@@ -52,7 +52,7 @@
 
 ### 3.2 证据系统：复用而非新造
 
-- 现成实现：`features/ai/uri.ts`（人话化）+ `UriChip`（hover 120ms 预览）+ `ResourceDetail`（点击开侧栏）。**P0 将三者提升为跨空间共享组件**（进 `packages/design-system` 或共享 lib），态势/研判/研究直接复用，禁止第二套证据胶囊。
+- 共享证据组件：`uri.ts`（人话化）+ `UriChip`（hover 120ms 预览）+ `ResourceDetail`（点击开侧栏）沉淀为跨空间共享组件（归属 `@cbr-maw/design-system`），态势/研判/研究直接复用，禁止第二套证据胶囊。
 - 正文不暴露 `ev_9a1b…`；原始 ID、入参、`inputs_hash` 只在 `ResourceDetail` 技术标识折叠区。
 - 决策卡内部的证据块走 A2UI `EvidenceCard`（白名单 + `ref()` 校验），与聊天流共用同一渲染树（Harness D17）。
 - 证据状态：已验证 / 矛盾 / 证据不足 / 未核验，只用状态色。
@@ -85,8 +85,8 @@
 ### 3.5 渲染路径边界（Harness D17 双源归一）
 
 - **页面骨架/布局/状态控件** → `@cbr-maw/design-system`。
-- **承载数值的卡片内容块** → `packages/a2ui-catalog` 白名单组件，数值字段只接受 `ref("ev_xxx.field")`，字面数字拒收或降级「未核验」。
-- 组件归属：`ProbabilityLadder / ActorCard / ConflictMatrix / MetricWithCI` 进 **a2ui-catalog**（含 Zod schema 与 `ref()` 约束）；`UriChip / ResourceDetail` 进 **design-system**（纯导航/展示，无数值字段）。
+- **承载数值的卡片内容块** → `packages/design-system/src/a2ui` 白名单组件，数值字段只接受 `ref("ev_xxx.field")`，字面数字拒收或降级「未核验」。
+- 组件归属：`ProbabilityLadder / ActorCard / ConflictMatrix / MetricWithCI` 归属 `@cbr-maw/design-system/a2ui`（基于 `@openuidev/react-lang`，含 Zod schema 与 `ref()` 约束）；`UriChip / ResourceDetail` 归属 `@cbr-maw/design-system`（纯导航/展示，无数值字段）。
 - 确定性 R5 决策卡与 LLM 流式回复汇入同一校验渲染树，不另起渲染器。
 
 ## 4. 态势：今日风险台
@@ -153,7 +153,7 @@
 **A. 结论摘要**：状态卡如实报告 P1/P2/P3（含「未观察到显著差异」），附样本量、评估日数、区间。
 **B. 回测配置**：样本期、评估日集合、期限、阈值/标签口径、模型版本、成本权重；变更必须重跑，旧结果标「口径已变更」。
 **C. 三层指标分开报告**：
-1. 预警表现：PR-AUC、前 10% 召回、Brier、ECE、事件级提前期，分期限。**由 kernel Rust `eval.*` 确定性计算（D-B 已确认）**；P4 落地前该层显式「未接入」+ 原因，不放假数、不摆论文静态数。
+1. 预警表现：PR-AUC、前 10% 召回、Brier、ECE、事件级提前期，分期限。**由 kernel Rust `eval.*` 确定性计算**；数据未就绪时显式「未接入」+ 原因，不放假数、不摆论文静态数。
 2. 结果可信性：数值错误率、证据准确率、无依据断言率、草稿拒绝率、越权阻断、PIT 泄漏、结构化失败率——**已有**，逐 run 聚合。
 3. 决策价值：任务完成率、分主体损失、冲突检出/解决率、协同成本、人工复核触发率——**已有**（`loss` / `verification`）。
 每卡：值 + CI + 配对 p + 样本量 + 显著性；CI 跨零写「未观察到显著差异」。
@@ -177,7 +177,7 @@
 2. `research.validation` 聚合：`configuration / metrics(值,CI,p,n,显著性) / crises(逐日) / baselines / snapshot_hash / limitations`。
 3. 预警表现层由 kernel 新增 Rust `eval.*` 方法：`eval.prediction`（分期限 PR-AUC / 前 10% 召回 / Brier / ECE / 事件级提前期）与 `eval.paired_ci`（配对 bootstrap，默认 1000 次重抽样）；输入为 forecast 概率 + 冻结阈值标签 + 固定评估日集合，零 LLM、同输入同输出；按契约优先顺序三语言同步并过 `verify:contracts` 与 `cargo test`。
 4. 演示数据：2015–2025 日频 CFSI 与 5 情景窗口；评估日集合与标签口径入 manifest；全程标 `demo`；不构造 100% 命中。
-5. 传输：桌面 MessagePort；`apps/server` 仅 dev/debug。
+5. 传输：桌面端 oRPC `MessagePort` 直连，不监听本地 HTTP 端口。
 
 ## 8. 不做什么
 

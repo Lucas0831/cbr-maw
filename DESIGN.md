@@ -6,7 +6,7 @@ UI 硬规则。违反任意一条，评审直接拒绝。完整令牌与组件�
 
 - 组件一律从 `@cbr-maw/design-system` 导入。业务页禁止引用 `radix-ui`、`ui/*`，禁止另建按钮、标签页、下拉、开关、弹层。
 - 新组件先进 `packages/design-system`；只有跨空间复用价值明确时才提升，不为单页新建抽象。
-- 承载数值的结构化卡片进 `packages/a2ui-catalog`，数值字段只接受 `ref("ev_xxx")`。
+- 承载数值的结构化卡片进 `packages/design-system/src/a2ui/`（基于 `@openuidev/react-lang`），数值字段只接受 `ref("ev_xxx")`。
 
 ## 视觉常量
 
@@ -37,5 +37,6 @@ UI 硬规则。违反任意一条，评审直接拒绝。完整令牌与组件�
 ## 不可协商
 
 - 不新增第二套渲染器、第二套证据组件、第二套命令系统。
+- 不在业务页手写面板拖拽（用 `react-resizable-panels`）、表格（用 `<DataTable>`）、Markdown（用 `streamdown`）、`localStorage`（用 Zustand `persist`）或 `element.animate`（用 `motion` / `gsap`）。
 - 不在前端补全或伪造核心数值；缺数据显式失败。
 - 不放宽 `biome.json`、`tsconfig` 或设计令牌来通过检查。

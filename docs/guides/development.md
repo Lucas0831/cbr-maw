@@ -4,7 +4,7 @@
 
 | 工具 | 版本 | 用途 |
 | --- | --- | --- |
-| Node.js | 22 及以上 | 前端、服务端、桌面端构建 |
+| Node.js | 22 及以上 | 桌面端、核心包与脚本构建 |
 | pnpm | 12.23.0（仓库已锁定） | 工作区依赖与脚本 |
 | Rust | stable | 编译 `services/kernel` |
 | Go | 1.27 | 编译 `services/collector` |
@@ -18,7 +18,7 @@ pnpm install
 cp .env.example .env
 ```
 
-`.env` 由业务宿主读取（开发调试的 `apps/server`，或桌面端 `utilityProcess`），键值经密钥通道注入。至少填一个模型密钥（`DEEPSEEK_API_KEY` 或 `TYPESAFE_API_KEY`）才能跑通研判；不填也能启动，只是模型相关功能不可用。
+`.env` 由桌面端 `utilityProcess` 读取，键值经 Main 的 `safeStorage` 密钥通道代理注入。至少填一个模型密钥（`DEEPSEEK_API_KEY` 或 `TYPESAFE_API_KEY`）才能跑通研判；不填也能启动，只是模型相关功能不可用。
 
 ## 编译两个 sidecar
 
@@ -49,94 +49,71 @@ pnpm build:demo
 
 ## 启动
 
-> **交付形态只有 Electron 桌面端。** `apps/server` 的 HTTP/SSE 监听仅用于本地
-> 开发与接口调试（`pnpm dev` + 纯浏览器访问），不是产品形态。
+> **纯桌面交付形态**：CBR-MAW 只有 Electron 桌面端，不监听本地 HTTP 端口，由 `electron-vite` 单命令统一驱动 `main / preload / utility / renderer`。
 
 ```bash
 pnpm dev
 ```
 
-这条命令并行启动两个**开发调试进程**：
+`pnpm dev`（与 `pnpm dev:desktop` 等价）启动 `electron-vite dev`：
 
-- `apps/server` → `http://127.0.0.1:3847`（Hono，dev/debug host）
-- `apps/web` → `http://localhost:5173`，`/api` 代理到 3847（仅 `import.meta.env.DEV` 生效）
+- 渲染层享受 Vite HMR 热更新，Electron 窗口自动拉起；
+- Renderer 经 preload 暴露的端口与 `utilityProcess` 建立 **oRPC `MessagePort`** 直连，业务数据不经过 Main；
+- Main 仅负责窗口、菜单、`safeStorage` 密钥代理、系统通知与安全域 B（`persist:osint`）OSINT 沙箱，与 `utilityProcess` 之间同样走 oRPC `MessagePort`。
 
-桌面端开发需要先让上面两个进程跑起来，再另开一个终端：
+**握手与重启**：preload 加载后主动发 `cbr:bridge:request`；Main 每次新建一条 `MessageChannelMain`，把一端交给当前渲染帧、另一端交给 `utilityProcess`。reload 与 utility 崩溃重启都会重新握手；utility 退出后 Main 按退避策略自动重启并补发新端口，界面顶部显示「业务中心重启中」。无桥时显式失败 `E_BRIDGE_NOT_READY`。
 
-```bash
-pnpm dev:desktop
-```
+生产构建产物位于 `apps/desktop/out/`：`out/main/index.mjs`（极薄 Main）、`out/main/utility.mjs`（唯一业务中心）、`out/preload/index.cjs`（窄桥接）、`out/renderer/`（渲染层静态资源，经 `cbr-app://local/` 提供）。
 
-Electron 读取 `CBR_DEV_URL`（默认 `http://localhost:5173`）加载页面。渲染层通过
-preload 暴露的 `window.cbrBridge` 与 `utilityProcess` 的 `MessagePort` 直连访问
-API，业务数据不经过 Main。
-
-**握手与重启**：preload 加载后主动发 `cbr:bridge:request`；Main 每次新建一条
-`MessageChannelMain`，把渲染层端口 `send` 给当前 frame、把另一端交给 utility。
-reload 与 utility 崩溃重启都会重新握手，`lib/bridge.ts` 的首屏请求会 `await`
-就绪而不是先走 HTTP。utility 退出后 Main 按 250ms → 5s 指数退避重启，并对当前
-窗口补发新端口；界面顶部显示「业务中心重启中」。生产态没有桥时请求显式失败
-`E_BRIDGE_NOT_READY`，不会回退 HTTP。
-
-生产打包后页面由 `cbr-app://local/` 提供，`/api/*` 在 Main 显式 404，业务只在
-`utilityProcess` 内处理。桌面端产物分三份：`dist/main/index.mjs`（极薄 Main）、
-`dist/preload/index.cjs`（窄桥接）、`dist/utility/index.mjs`（唯一业务与编排中心）。
-改这三处的入口都在 `apps/desktop/src/{main,preload,utility}`，端口协议在
-`apps/desktop/src/shared/bridge.ts`。
-
-Wayland 会话下 Electron 45 会因 Vulkan 不可用崩溃，`apps/desktop/scripts/dev.mjs` 已自动切到 XWayland。
+Wayland 会话下 Electron 45 会因 Vulkan 不可用崩溃，`apps/desktop/scripts/dev.mjs` 已自动切到 XWayland（`--ozone-platform=x11`）。
 
 ## 校验
 
 ```bash
 pnpm typecheck        # 全仓 TypeScript
 pnpm check            # Biome 规范与格式
-pnpm test             # Vitest（含 ViewContext 覆盖门禁与 GEPA/蜂群/桥协议单测）
+pnpm knip             # 未使用依赖、文件与导出检查
+pnpm arch:check       # 架构门禁（单文件 ≤ 600 行、禁用规则）
+pnpm test             # Vitest 单元测试
+pnpm contracts:sync   # 从 packages/contracts 同步导出 JSON Schema
 pnpm verify:contracts # contracts/ 的 Schema 与示例一致性
 pnpm prompts:lint     # Prompt Registry 结构、片段引用与变量一致性
+pnpm prompts:test     # Prompt 渲染快照与禁用表述断言
 pnpm smoke:aci        # ACI 动词、门卫、污点传播与信封落盘冒烟
 pnpm eval:gates       # 决策卡四项硬门槛（PIT/数值/证据绑定/越权）
 ```
 
-### 真 Electron 桥 bench
+### 真 Electron 端到端冒烟
 
 ```bash
-pnpm build && pnpm --filter @cbr-maw/desktop build
+pnpm build
 pnpm smoke:desktop
 ```
 
-前提：`.env` 已有真实模型密钥；本机有 Xvfb（无窗口环境下自动拉起），
-且 `build/bin/cbr-kernel` 与当前契约版本一致（`pnpm verify:contracts` 不会检查二进制，
-升级契约后需 `cargo build --release` 并更新 `build/bin/`）。
+前提：`.env` 已有真实模型密钥；本机有 Xvfb（无窗口环境下自动拉起），且 `build/bin/cbr-kernel` 与当前契约版本一致（升级契约后需重编 `cargo build --release` 并复制到 `build/bin/`）。
 
-它会用生产构建启动 Electron，经 CDP 在渲染层直接调用 `window.cbrBridge`：
-真实激活历史危机档案、跑 R0–R5、在 R0 阶段 SIGKILL utilityProcess、验证自动重启与
-重新握手，再用同一 `threadId` 续跑并断言复用同一 `run_id`、未重跑 MI/MEMORY。
-临时数据复制自 `data/demo`，报告写到 `.local-workspace/smoke/`。
-
-只想验证 Electron / CDP / 桥 / 真实密钥链路而不跑模型时：
+只验证 Electron / CDP / oRPC `MessagePort` / 真实密钥链路而不跑模型时：
 
 ```bash
 SMOKE_DRY=1 pnpm smoke:desktop
 ```
 
-桌面端数据根可用 `CBR_DATA_HOME` 覆盖（默认 Electron `userData/cbr-maw-data`），
-与 CLI 侧 `resolveDataHome` 语义一致。
+桌面端数据根可用 `CBR_DATA_HOME` 覆盖（默认 Electron `userData/cbr-maw-data`），与 CLI 侧 `resolveDataHome` 语义一致。
 
-提交前至少跑 `typecheck` 与 `check`。`knip` 只用于发现未使用导出，不作为阻断项。
+提交前至少跑 `pnpm typecheck && pnpm check && pnpm arch:check`。
 
 ## 目录速查
 
 | 路径 | 职责 |
 | --- | --- |
-| `apps/web` | React 19 + Vite 前端，八个空间共用一套设计系统与命令表 |
-| `apps/server` | Hono app 与 dev/debug HTTP 宿主（桌面交付由 `utilityProcess` 复用同一份 app，不监听端口） |
-| `apps/desktop` | 极薄 Main、窄 preload、`utilityProcess` 业务中心、安全域 B 与安全存储 |
-| `packages/core` | R0–R5 StateGraph、ACI、JEV、控制点、GEPA、权限门卫、数据管线 |
-| `packages/contracts` | 契约类型与校验 |
-| `packages/design-system` | 设计令牌与基础组件 |
-| `packages/a2ui-catalog` / `a2ui-react` | A2UI 白名单目录与渲染器 |
-| `services/kernel` | DuckDB、PIT 查询、确定性工具 |
-| `services/collector` | 数据源台账、探测与抓取 |
-| `configs` | 角色、数据源、Prompt |
-| `tools` | 演示库、种子、契约校验脚本 |
+| `apps/desktop/src/main` | 极薄 Electron Main、安全域 B 与 oRPC 主机路由 |
+| `apps/desktop/src/preload` | 窄桥接（仅 `MessagePort` 握手与最小桌面能力） |
+| `apps/desktop/src/utility` | `utilityProcess` 业务中心与 oRPC 路由聚合 |
+| `apps/desktop/src/renderer` | React 19 + Tailwind v4 渲染层，八个工作空间共用设计系统与命令表 |
+| `packages/core` | R0–R5 StateGraph、ACI、JEV、控制点、GEPA、权限门卫、领域服务与数据管线 |
+| `packages/contracts` | Zod v4 契约唯一真源（同步导出 `contracts/generated/`） |
+| `packages/design-system` | OKLCH 设计令牌、基础 UI（含 `DataTable`/`VirtualList`）与 OpenUI A2UI（`src/a2ui`） |
+| `services/kernel` | Rust 数值内核（DuckDB、LanceDB、PIT 查询、确定性工具与 `eval.*`） |
+| `services/collector` | Go 采集引擎（35 源台账、五态探测与 Inbox 清洗） |
+| `configs` | 角色权限、数据源台账与 Prompt Registry |
+| `tools` | 契约同步/校验、架构门禁、演示库构建与离线 GEPA 脚本 |

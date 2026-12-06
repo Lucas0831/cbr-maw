@@ -1,0 +1,67 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const HARD_MAX_LINES = 600;
+const WARN_LINES = 400;
+
+const IGNORE_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'build', 'target', '.local-workspace']);
+
+const violations = [];
+const warnings = [];
+
+function walk(dir) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (IGNORE_DIRS.has(entry.name)) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walk(full);
+      continue;
+    }
+    if (
+      !/\.(ts|tsx)$/.test(entry.name) ||
+      /\.(test|spec)\.(ts|tsx)$/.test(entry.name) ||
+      entry.name.endsWith('.d.ts')
+    ) {
+      continue;
+    }
+    const rel = path.relative(ROOT, full);
+    const content = fs.readFileSync(full, 'utf8');
+    const lines = content.split('\n').length;
+
+    if (lines > HARD_MAX_LINES) {
+      violations.push(`${rel}: ${lines} lines (hard limit ${HARD_MAX_LINES})`);
+    } else if (lines > WARN_LINES) {
+      warnings.push(`${rel}: ${lines} lines (soft warn > ${WARN_LINES})`);
+    }
+
+    // Renderer-specific architectural gates
+    if (rel.startsWith('apps/desktop/src/renderer/')) {
+      if (/\bfetch\s*\(/.test(content)) {
+        violations.push(`${rel}: raw fetch() forbidden in renderer (use oRPC client)`);
+      }
+      if (/from\s+['"]radix-ui['"]/.test(content)) {
+        violations.push(`${rel}: direct radix-ui import forbidden (use @cbr-maw/design-system)`);
+      }
+      if (/\.animate\s*\(/.test(content)) {
+        violations.push(`${rel}: raw element.animate() forbidden (use motion or gsap)`);
+      }
+      if (/\blocalStorage\b/.test(content) && !rel.endsWith('store/persist.ts')) {
+        violations.push(`${rel}: direct localStorage forbidden (use zustand persist)`);
+      }
+    }
+  }
+}
+
+walk(path.join(ROOT, 'apps'));
+walk(path.join(ROOT, 'packages'));
+
+for (const w of warnings) console.warn(`[arch:warn] ${w}`);
+if (violations.length > 0) {
+  console.error('[arch:check] FAILED:');
+  for (const v of violations) console.error(`  - ${v}`);
+  process.exit(1);
+}
+console.log(`arch:check passed (${warnings.length} soft warnings)`);

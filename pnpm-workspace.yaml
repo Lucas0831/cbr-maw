@@ -11,4 +11,5 @@ allowBuilds:
   electron: true
   electron-winstaller: true
   '@openuidev/lang-core': false
+  '@ax-llm/ax': false
   protobufjs: false

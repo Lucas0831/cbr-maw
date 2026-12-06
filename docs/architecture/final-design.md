@@ -4,9 +4,8 @@
 - 交付形态：**纯 Electron 桌面应用（本地优先）**
 - 运行拓扑：见 [Agent 编排设计](harness-redesign.md)（本文不重复进程图）
 
-> **边界声明**：CBR-MAW 只交付桌面端。`apps/web` 是桌面渲染层，`apps/server`
-> 的 HTTP/SSE 监听仅用于本地开发与接口调试，不是产品形态，也不承诺多用户部署。
-> 生产态渲染层没有业务桥时显式失败 `E_BRIDGE_NOT_READY`，绝不回退 HTTP。
+> **边界声明**：CBR-MAW 是纯 Electron 桌面应用，不面向 Web 用户，也不监听任何本地 HTTP 端口。
+> 渲染层通过 oRPC `MessagePort` 直连 `utilityProcess`；无桥时显式失败 `E_BRIDGE_NOT_READY`。
 
 ## 1. 产品定位
 
@@ -22,9 +21,8 @@ OSINT 研究能力沉淀为通用底座。核心价值是**可审计、可复现
 
 ### 2.1 PRD 范围
 
-- **FR-01–FR-14 全量**：分 M1（核心闭环 + 完整工作台 UI）与 M2（四专家 MoE、
-  8 维语义化、双路径 VaR/ES、MediaTone、音视频 API、复盘改写权重）两阶段落地；
-  预留夜光 / ABM / 计量插件槽。
+- **FR-01–FR-14 全量**：覆盖核心研判闭环、完整八空间工作台、四专家 MoE、
+  8 维语义化、双路径 VaR/ES、MediaTone、音视频分析与复盘权重校准，预留夜光 / ABM / 计量插件槽。
 - **开局仪式**：极简单密钥配置 → 5 大真实历史危机档案（2024 日元套息逆转、
   2022 美联储加息、2020 疫情冲击、2019 汇率破 7、2018 贸易摩擦）→ 新手引导。
 
@@ -68,8 +66,8 @@ JSONL 检查点断点续跑。论文消融实验直调该轨道，锁定模型�
   `资料库`、`Brainstorm 群聊`、`诊断`、`设置`。Hash 路由是唯一真源。
 - **统一设计系统**：React 19 + Tailwind CSS v4（OKLCH 明暗双套，WCAG 2.2 AA），
   业务页只消费 `@cbr-maw/design-system`，不直接引用 Radix 或任意值。
-- **严格动态 UI**：`packages/a2ui-catalog` 是唯一白名单目录，
-  `packages/a2ui-react` 校验 surface / components / dataModel 与动作门卫；
+- **严格动态 UI**：`packages/design-system/src/a2ui` 是唯一白名单目录，
+  `packages/design-system/src/a2ui` 校验 surface / components / dataModel 与动作门卫；
   越权组件不渲染，字面数字降级为「未核验」。
 - **全 App Copilot**：每个空间登记结构化 `ViewContext`（资源 URI、选区、
   可见区间、可用命令），与 `Cmd+K` 共用同一张带风险等级的命令表；

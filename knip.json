@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignore": ["**/*.test.ts", "**/*.test.tsx"],
+  "ignore": ["apps/desktop/out/**", "apps/desktop/src/renderer/public/**"],
   "ignoreExportsUsedInFile": true,
-  "ignoreDependencies": ["@types/node", "@types/react", "@types/react-dom"]
+  "ignoreBinaries": ["Xvfb"]
 }

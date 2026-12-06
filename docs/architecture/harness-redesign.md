@@ -22,7 +22,7 @@ CBR-MAW 是纯桌面端（Electron）本地优先应用，不考虑 Web 多用�
 - **JEV 统一决策层**：封装为 `ai@7` `DecisionModelV4` Provider，接管全部离散控制流决策并可重放消融。
 - **多 Agent 协作 + 半透膜 Brainstorm**：生产链路走结构化委派与强类型黑板；独立群聊页实现「上下文读共享、产出写沙箱」。
 - **双模式 PIT 隔离与可控沉淀**：严格按 `max_source_as_of <= as_of` 防止跨会话未来泄漏；桌面端本地收件箱批量审核 L2/Skills/黑板提案。
-- **独立进程稳态 + Electron 内置 Chromium 优势**：`cbr-core`（Rust）与 `cbr-net`（Go）均保持独立 Sidecar，新增独立安全分区的 Chromium OSINT 捕获层。
+- **独立进程稳态 + Electron 内置 Chromium 优势**：`cbr-kernel`（Rust）与 `cbr-collector`（Go）均保持独立 Sidecar，新增独立安全分区的 Chromium OSINT 捕获层。
 - **GEPA / DSPy 离线优化与评测门禁**：基于现成库离线演化 Prompt/Skill 提案，所有改动经离线重放评测硬门槛与人审后晋升；决策卡记录 `harness_fingerprint`。
 
 ### 非目标
@@ -30,7 +30,7 @@ CBR-MAW 是纯桌面端（Electron）本地优先应用，不考虑 Web 多用�
 - 不改变 R0–R5 的裁决语义、三主体口径与 FR-11 行动映射损失计算规则。
 - 不允许 LLM 直接产出数值；数值仍由确定性工具计算并经证据句柄回填（含动态 UI）。
 - 不考虑 Web 多用户部署；不为了 Web 兼容而在桌面端维持双套前端业务传输层。
-- `cbr-core` 保持独立进程；Go 采集器保留，不重写。
+- `cbr-kernel` 保持独立进程；Go 采集器保留，不重写。
 - 不引入云端强制存储依赖；桌面端保持本地优先。
 
 ---
@@ -49,7 +49,7 @@ CBR-MAW 是纯桌面端（Electron）本地优先应用，不考虑 Web 多用�
 | D5 | Prompt / Skill 管理 | Registry 数据化 + 片段固定序组合 + lint/快照；Skills 按 Agent Skills 标准渐进加载 |
 | D6 | 沉淀分层与 PIT | L0–L3 + Skills；拆名定量复盘 `reflection` 与沉淀 `consolidate`；强锁双模式 PIT（`max_source_as_of <= as_of`） |
 | D7 | 统一召回 | 统一 `knowledge.recall`（ACI `find` 底座），UI 与 Agent 共用，强制 PIT 与 `info_permissions` 过滤 |
-| D7b | 原生与采集层 | `cbr-core` 保留独立 Rust Sidecar（真崩溃隔离 + 只读并发池）；`cbr-net` 直接复用现有 Go 采集器 |
+| D7b | 原生与采集层 | `cbr-kernel` 保留独立 Rust Sidecar（真崩溃隔离 + 只读并发池）；`cbr-collector` 直接复用现有 Go 采集器 |
 | D8 | 前端状态边界 | 完整会话态按 `session_id` 隔离；全局态势快照、收件箱、导航/偏好、监控通知保持全局 |
 | D11 | Sidecar IPC | 复用 JSON-RPC 2.0（stdio / UDS 均可）；若未来确有大表瓶颈，在 UDS 上扩展二进制 Arrow 帧 |
 | D12 | 桌面进程拓扑 | `Main` 极薄；`utilityProcess` 承载唯一业务中心（含 Agent、Monitor、Steward），经 `MessagePort` 直连 Renderer |
@@ -95,10 +95,10 @@ CBR-MAW 是纯桌面端（Electron）本地优先应用，不考虑 Web 多用�
 └──────────┬─────────────────────────┬──────────┘
            │ JSON-RPC 2.0 (stdio/UDS)│ JSON-RPC 2.0 (stdio/UDS)
 ┌──────────▼────────────────────┐  ┌─▼────────────────────────────────────────┐
-│ cbr-core（独立 Rust Sidecar）  │  │ cbr-net（独立 Go Sidecar，复用现有采集器） │
+│ cbr-kernel（独立 Rust Sidecar）  │  │ cbr-collector（独立 Go Sidecar，复用现有采集器） │
 │ DuckDB + LanceDB + fastembed  │  │ 35 金融源台账 · 五态探测 · Inbox 清洗      │
 │ 9 确定性工具 · PIT · 黄金哈希  │  │ 静态 OSINT 抓取 · 代理 · 脱敏 · 规则引擎   │
-│ 内部只读并发池 · 唯一写者      │  │ --selfupdate 自更新 · 零密钥 · 不写业务库  │
+│ 内部只读并发池 · 唯一写者      │  │ 零密钥 · 不写业务库 · 随桌面包分发        │
 └───────────────────────────────┘  └──────────────────────────────────────────┘
 ```
 
@@ -106,8 +106,8 @@ CBR-MAW 是纯桌面端（Electron）本地优先应用，不考虑 Web 多用�
 
 - **Main 极薄**：仅管窗口、原生菜单、`safeStorage`、`utilityProcess` 守护、系统通知与安全域 B 的生命周期；启动时建立 `MessageChannelMain` 将两端口分别交给 Renderer 与 `utilityProcess`，业务数据流不经过 Main。
 - **Renderer 永不直连 Sidecar 或外部网**：所有工具调用、证据、审批、UI 命令回执全部经 `MessagePort` 与 `utilityProcess` 交互；权限门卫仅此一处。
-- **`cbr-core` 保持独立进程（真崩溃隔离）**：DuckDB（C++ bundled）与 fastembed（ONNX Runtime C++）的 segfault / `abort()` / OOM 无法被 Rust `catch_unwind` 截获；独立进程确保内核异常绝不拖垮多路复用的 `utilityProcess`，并保留干净的 `switchWorkspace`（教程演示库 ↔ 真实工作区）与 WAL checkpoint 释放能力。
-- **`cbr-net` 保持独立 Go 进程**：直接复用现有 Go 采集器（含中文脏表清洗与 `--selfupdate`），不重写；它只处理不可信网络/文件输入，返回脱敏结构化结果，绝不接触 LLM 密钥，绝不写 DuckDB。
+- **`cbr-kernel` 保持独立进程（真崩溃隔离）**：DuckDB（C++ bundled）与 fastembed（ONNX Runtime C++）的 segfault / `abort()` / OOM 无法被 Rust `catch_unwind` 截获；独立进程确保内核异常绝不拖垮多路复用的 `utilityProcess`，并保留干净的 `switchWorkspace`（教程演示库 ↔ 真实工作区）与 WAL checkpoint 释放能力。
+- **`cbr-collector` 保持独立 Go 进程**：负责 35 金融源台账、五态探测、中文脏表与 Inbox 清洗；它只处理不可信网络/文件输入，返回脱敏结构化结果，绝不接触 LLM 密钥，绝不写 DuckDB，版本随 Electron 安装包统一分发。
 - **安全域 B（Chromium OSINT Sandbox）硬隔离**：使用独立 `session.fromPartition('persist:osint')`，**零 preload**、`sandbox: true`、`contextIsolation: true`、`nodeIntegration: false`、权限全拒；与安全域 A（`cbr-app://local`）物理隔离。抓取到的页面文本、DOM、XHR 响应一律视为不可信数据，先经脱敏与 prompt-injection 隔离边界包装，再落盘为 `web://snap/<id>` 句柄供 Agent 读取。
 
 ---
@@ -150,7 +150,7 @@ export interface AgentSession {
 ### 5.3 态势统一与会话细化
 
 - **`SituationSnapshot`**：`snapshot_id / as_of / data_version / cfsi / dims / missing_dims / coverage / level / computed_at`。全局唯一，任何会话或 Agent 不可修改。
-- **`SituationFocus`**：`subjects[] / indicators[] / horizons[] / baseline?`。服务端用 `cbr-core` 确定性工具计算会话派生指标，强制写入 `derived_from = snapshot_id`。
+- **`SituationFocus`**：`subjects[] / indicators[] / horizons[] / baseline?`。服务端用 `cbr-kernel` 确定性工具计算会话派生指标，强制写入 `derived_from = snapshot_id`。
 - 缺失维度按 `E_DATA_MISSING` 显式失败，绝不填 0、均值或插值。
 
 ### 5.4 双模式 PIT 防未来硬隔离
@@ -167,13 +167,12 @@ export interface AgentSession {
 
 ## 6. 双轨 Harness 设计
 
-### 6.1 底座选型与退场决策
+### 6.1 编排底座
 
-- **弃用 Pi 与 `deepagents`**：`deepagents` 的内置英文系统提示词与默认文件/规划工具无法在不退回底层的前提下干净剥离，会与 D5 Prompt 数据化、`default_deny` 门卫及论文消融可控性直接冲突，且会引入第二套 LLM SDK。
 - **全仓统一一套 LLM SDK + 图调度**：
-  - **模型与 Agent 循环**：直接复用仓库已安装的 **Vercel AI SDK v7（`ai@^7`）** + 现有 [SlotRouter](../../packages/core/src/llm/slot-router.ts)，使用 `ToolLoopAgent`（`prepareStep` 动态鉴权/裁剪、`stopWhen`、原生工具审批、`pruneMessages` 上下文压缩、`toolSearch` 渐进工具发现）。
-  - **有状态图与持久恢复**：仅引入 **`@langchain/langgraph`** 的 `StateGraph` 与 `interrupt` 原语，编排 R0–R5 确定性研究图与跨会话多蜂群 DAG；**自定义极薄 JSONL `BaseCheckpointSaver`**（沿用 [store.ts](../../apps/server/src/agent/store.ts) 纯文本原子落盘思路，规避 `better-sqlite3` 的 Electron C++ ABI 重建与 `node:sqlite` 版本风险）。
-  - **网关兼容策略**：优先使用标准 OpenAI 原生 `tool_calls`；当前内网兼容网关（`DEEPSEEK_BASE_URL`）已实测，若仍透出 `<｜｜DSML｜｜...>` 原始标记，则在 `ai@7` `wrapLanguageModel` 中挂载一层轻量 DSML 解析中间件将其规整为标准 `tool-call` 流。
+  - **模型与 Agent 循环**：统一使用 **Vercel AI SDK v7（`ai@^7`）** + [SlotRouter](../../packages/core/src/llm/slot-router.ts)，使用 `ToolLoopAgent`（`prepareStep` 动态鉴权/裁剪、`stopWhen`、原生工具审批、`pruneMessages` 上下文压缩、`toolSearch` 渐进工具发现）。
+  - **有状态图与持久恢复**：使用 **`@langchain/langgraph`** 的 `StateGraph` 与 `interrupt` 原语编排 R0–R5 确定性研究图与跨会话多蜂群 DAG；持久化采用按 `thread_id` 分片的纯文本 JSONL `BaseCheckpointSaver`（[session-store.ts](../../packages/core/src/agent/session-store.ts)），规避原生 SQLite ABI 重建风险。
+  - **网关兼容策略**：优先使用标准 OpenAI 原生 `tool_calls`；若兼容网关透出 `<｜｜DSML｜｜...>` 原始标记，则在 `ai@7` `wrapLanguageModel` 中挂载轻量 DSML 解析中间件将其规整为标准 `tool-call` 流。
 
 ### 6.2 双轨编排拓扑
 
@@ -219,7 +218,7 @@ export interface AgentSession {
 | `wiki://<slug>` | L2 领域 Wiki 条目 | 带 `max_source_as_of` |
 | `bb://<entry_id>` | 正式黑板强类型条目 | 按 `info_permissions` + `pit_strict` 过滤 |
 | `ws://<rel_path>` | 当前会话工作区文件/笔记/大结果产物 | 物理隔离在 `sessions/<id>/workspace` |
-| `web://snap/<snap_id>` | 网页/XHR/截图捕获快照 | 经 `cbr-net` 或 Chromium 沙箱落盘并脱敏 |
+| `web://snap/<snap_id>` | 网页/XHR/截图捕获快照 | 经 `cbr-collector` 或 Chromium 沙箱落盘并脱敏 |
 | `view://current` | 当前桌面窗口结构化 `ViewContext`（含 `action_catalog`：`id / label / risk / enabled`） | 供 Copilot 读取完整页面、选区对象与可执行动作 |
 | `run://<run_id>` | 历史研判决策卡与事件轨迹 | 只读回溯 |
 
@@ -232,7 +231,7 @@ Agent 默认上下文中只常驻 8 个通用动词（固定 token 极低）；9
 | `find` | 跨资源发现与混合召回（底层对接 `knowledge.recall` 与序列目录） | `query`, `targets[]`（URI 前缀）, `mode`, `limit`, `cursor?` |
 | `read` | 按 URI 或句柄切片读取（含 `view://current`、大表翻页、网页快照分块） | `uri`, `offset?`, `limit?`, `fields?`, `cursor?` |
 | `investigate` | 在当前对话内发起三主体协同研判；过程事件写入同一 SSE，只回传结构化摘要与 `run://` 句柄 | `as_of?`, `mode?`, `weak_evidence?`, `scope?`, `note?` |
-| `fetch` | 发起外部抓取（`static` 走 Go `cbr-net`，`browser` 走 Chromium 沙箱捕获 DOM/XHR/截图） | `url`, `mode`, `extract?`, `capture_xhr?` |
+| `fetch` | 发起外部抓取（`static` 走 Go `cbr-collector`，`browser` 走 Chromium 沙箱捕获 DOM/XHR/截图） | `url`, `mode`, `extract?`, `capture_xhr?` |
 | `note` | 创建、追加或精准局部编辑会话工作区文件（`ws://`） | `path`, `op` (`write`/`append`/`patch`), `content` |
 | `cite` | 将草稿主张绑定到 `ev://` / `kb://` / `web://` 并实时核验引用合法性 | `claim_text`, `claim_type`, `evidence_uris[]` |
 | `propose` | 向正式黑板或本地 L2 Wiki / Skill 收件箱提交带溯源提案 | `target` (`blackboard`/`wiki`/`skill`), `kind`, `payload`, `evidence_uris[]` |
@@ -294,7 +293,7 @@ export interface AciErr {
 
 ## 8. JEV 统一决策层（`DecisionModelV4` Provider）
 
-把现有 [jev.ts](../../packages/core/src/llm/jev.ts) 封装为 `ai@7` 标准的 `DecisionModelV4` Provider，将系统内所有**离散控制流决策**统一收口到 `decide()`，不再让主 LLM 慢速吐 JSON 做分支判断。
+通过 [decision-port.ts](../../packages/core/src/llm/decision-port.ts) 适配 `ai@7` 标准的 `Experimental_DecisionModelV4` Provider，将系统内所有**离散控制流决策**统一收口到 `decide()`，不再让主 LLM 慢速吐 JSON 做分支判断。
 
 ### 8.1 接管的决策点清单
 
@@ -312,7 +311,7 @@ export interface AciErr {
 
 ### 8.2 四条治理硬约束
 
-1. **修正回退语义**：彻底移除 [jev.ts:81-86](../../packages/core/src/llm/jev.ts#L81-L86) 中「不可用但证据非空即判 `confirmed`」的危险回退——JEV 不可用或超时统一返回 `undecided`（交人工审核或走保守默认分支）。
+1. **安全回退语义**：JEV 不可用或超时统一返回 `undecided`（交人工审核或走保守默认分支），绝不因证据非空即判 `confirmed`。
 2. **低置信度升级**：概率低于配置阈值时自动升级主 LLM 复核或进入本地人审收件箱；JEV 概率仅用于控制流，**严禁**当作金融风险数值展示。
 3. **置信度推导修正**：[orchestrator.ts:445](../../packages/core/src/agents/orchestrator.ts#L445) 不再采信 LLM 自评 `confidence`，统一改为由 JEV 决策概率 + 证据覆盖度确定性推导。
 4. **可重放与独立消融**：每次 `decide()` 的题目、选项、概率与模型版本全部落盘并按输入哈希缓存；消融实验将「JEV 决策层开/关」列为独立实验臂。
@@ -370,7 +369,7 @@ export interface AciErr {
 
 ### 10.1 OpenUI × A2UI 融合（协议层封死 LLM 产数值）
 
-- **统一渲染器与目录**：以仓库已引入的 `@openuidev/react-lang` 为唯一流式组件渲染引擎，将 [packages/a2ui-catalog](../../packages/a2ui-catalog/src/index.ts) 的 12 个组件（`Card`、`MetricCard`、`RiskBadge`、`EvidenceCard`、`ConflictCard`、`TransmissionChain`、`ConfirmActionCard` 等）以 `defineComponent` 统一迁移并沿用白名单 + Zod fail-closed 校验；废弃原 [openui.tsx](../../apps/web/src/features/ai/openui.tsx) 中无校验的重复定义。
+- **统一渲染器与目录**：以 `@openuidev/react-lang` 为唯一流式组件渲染引擎，全部生成式界面组件统一收口于 [packages/design-system/src/a2ui](../../packages/design-system/src/a2ui/index.tsx)（`Card`、`MetricCard`、`RiskBadge`、`EvidenceCard`、`ConflictCard`、`TransmissionChain`、`ConfirmActionCard` 等），执行白名单 + Zod fail-closed + `ref("ev_xxx")` 数值引用校验。
 - **双源归一**：确定性代码（R5 决策卡、工具详情、审批卡）直接产出结构化 JSON；LLM 在流式回复中输出 `openui-lang` 代码块（兼顾流式体验与低 token）；两条路径汇入同一校验与渲染树。
 - **数值引用强约束**：组件中一切数值字段（如 `MetricCard.value`、`delta`）**只接受证据句柄引用 `ref("ev_xxx.field")`**，由前端从当前会话证据池解析真实数值、单位与 `as_of`，点击直达证据抽屉。若 LLM 填入字面数字，校验器直接拒收或强制降级渲染为灰色「未核验文本」。
 
@@ -420,7 +419,7 @@ configs/
     └── ...
 ```
 
-- **Prompt 是数据，不是代码**：彻底移除 `pi-harness.ts`、`chat.ts`、`app.ts` 中的内联 system prompt；组合顺序固定为 `base → domain → role → task → output schema`；变量强类型，缺变量直接失败。
+- **Prompt 是数据，不是代码**：所有 system prompt 统一由 `configs/prompts/registry.yaml` 管理，禁止在业务代码中内联硬编码；组合顺序固定为 `base → domain → role → task → output schema`；变量强类型，缺变量直接失败。
 - **Skills**：遵循 Agent Skills 标准（`SKILL.md` + 可选模板），由 Harness 按任务语义渐进加载，并纳入 `harness_fingerprint`。
 - **门禁**：`pnpm prompts:lint` 校验变量、引用与 owner；`pnpm prompts:test` 跑快照、硬约束断言与离线重放评测。
 
@@ -433,7 +432,7 @@ configs/
 | **L0 会话流** | 对话、ACI 工具轨迹、JEV 决策事件 | 自动追加（JSONL） | 绑会话 `as_of` |
 | **L1 会话记忆** | 研究目标、证据化结论、未决问题 | 会话结束自动提炼写入 LanceDB | 强带 `available_at` |
 | **L2 领域 Wiki** | 主体/资产/机制/情报档案（Markdown + frontmatter） | `consolidate` 或 `propose` 提交 → JEV 预分拣 → **本地收件箱人工批量批准** | 强制记录 `max_source_as_of` |
-| **L3 全局事实/态势** | 时点化序列、态势快照、清洗后语料 | 仅 `cbr-core` 确定性工具 / curator 可写 | 强 PIT（`release_time`） |
+| **L3 全局事实/态势** | 时点化序列、态势快照、清洗后语料 | 仅 `cbr-kernel` 确定性工具 / curator 可写 | 强 PIT（`release_time`） |
 | **Skills** | 可复用研究与 OSINT 流程 | 成功轨迹提炼 / GEPA 候选 → 评测闸门 + 本地收件箱批准 | 论文模式按指纹锁定 |
 
 **`consolidate` 流水线**：读取近期会话轨迹与 `reflection` 事后绩效 → 产出 L1 摘要、L2 Wiki 补丁与 Skill 候选 → 去重与冲突检测（冲突并列保留，不强行覆盖）→ JEV 预分拣 → L1 自动落盘，L2/Skills 进桌面端本地待审收件箱（支持一键批量采纳/驳回与一键回滚）→ 重建 LanceDB 向量索引并写入 audit。
@@ -471,16 +470,16 @@ export interface RecallHit {
 
 ## 12. 原生层、Go 采集与 Chromium OSINT 沙箱
 
-### 12.1 `cbr-core`（独立 Rust Sidecar）
+### 12.1 `cbr-kernel`（独立 Rust Sidecar）
 
 - 维持独立进程与 [contracts/README.md](../../contracts/README.md) JSON-RPC 2.0 契约；不嵌入 `napi-rs`。
 - **只读并发优化**：将 DuckDB 只读查询、LanceDB 检索与无状态数值工具改为内部只读并发连接/任务池，写操作保持单写者串行，消除多工具并行调用排队阻塞。
 - **契约加固**：`kb.search` 与 `tools.invoke` 缺失 `as_of` 时显式返回 `E_INVALID_PARAMS`；新增序列目录模糊匹配（供 `AciErr.suggestions` 使用）与 `db.query` 聚合/分页参数。
 - **可选扩展**：若未来真出现超大规模矩阵/行情传输瓶颈，在 UDS 通道上增加二进制 Arrow IPC 帧，无需放弃进程隔离。
 
-### 12.2 `cbr-net`（独立 Go Sidecar，复用现有采集器）
+### 12.2 `cbr-collector`（独立 Go Sidecar，复用现有采集器）
 
-- 直接复用 [services/collector](../../services/collector/README.md) 的 Go 代码（35 源台账、五态探测、编码探测、多表 XLSX/ZIP Inbox 清洗、AKShare 公开端点重写、`--selfupdate` 自更新）。
+- [services/collector](../../services/collector/README.md) 负责 35 源台账、五态探测、编码探测、多表 XLSX/ZIP Inbox 清洗与公开数据源抓取；更新随桌面端安装包统一分发。
 - 在现有进程架构内增量扩展静态 OSINT 抓取、多源并发限流、代理转发、不可信 HTML/PDF/Feed 解析、敏感字段脱敏与规则引擎。
 - 维持独立进程，零接触 LLM 密钥，不直接写业务库。
 
@@ -540,9 +539,9 @@ export interface RecallHit {
 - **桌面端双分区安全基线不回退**：安全域 A（`cbr-app://local`）保持 `sandbox`、`contextIsolation`、`nodeIntegration: false`、权限全拒、严格 CSP 与导航按源精确比对；安全域 B（`persist:osint`）**零 preload**、无内部 IPC、永不接触 `safeStorage` 密钥。
 - **权限默认拒绝**：新增 ACI 动词、领域工具或 UI 命令同步更新 [configs/roles.json](../../configs/roles.json) 的 `tool_permissions` / `info_permissions`（`default_deny = true`）。
 - **不伪造数据**：缺失显式返回 `E_DATA_MISSING`，绝不补 0、均值或插值；JEV 不可用统一回退 `undecided`。
-- **LLM 不产数值**：所有数值由 `cbr-core` 回填；动态 UI 数值字段仅接受 `ref("ev_xxx")`，协议层阻断字面数字。
+- **LLM 不产数值**：所有数值由 `cbr-kernel` 回填；动态 UI 数值字段仅接受 `ref("ev_xxx")`，协议层阻断字面数字。
 - **PIT 零泄漏**：`as_of` 与 `pit_strict` 仅由 Harness 注入；历史回放/论文模式强制 `max_source_as_of <= as_of`。
-- **不可信输入隔离**：`cbr-net` 与 Chromium 沙箱产出全部标注 `untrusted: true`，经脱敏与提示词注入分隔符后进入上下文；不直接写业务库、不接触密钥。
+- **不可信输入隔离**：`cbr-collector` 与 Chromium 沙箱产出全部标注 `untrusted: true`，经脱敏与提示词注入分隔符后进入上下文；不直接写业务库、不接触密钥。
 
 ---
 

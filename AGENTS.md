@@ -16,14 +16,37 @@
 | 编排、ACI、JEV、桌面拓扑 | [harness-redesign.md](docs/architecture/harness-redesign.md) |
 | 态势 / 研判 / 研究三个空间 | [core-spaces-product-design.md](docs/architecture/core-spaces-product-design.md) |
 
-## 硬约束
+- **纯桌面交付**：唯一产品形态是 Electron 桌面应用（`apps/desktop`），渲染层经 oRPC `MessagePort` 直连 `utilityProcess`，不监听 HTTP 端口。
+- **现成库优先**：优先使用已登记的现成库，禁止绕过库自造轮子（如手写重试、手写拖拽、手写表格、手写局部 JSON 解析）。
+- **单文件上限**：TS/TSX 单文件硬上限 600 行（`pnpm arch:check` 阻断）。
+- **硬约束**：
+  - **不伪造数据**。内核缺失数据时显式失败（`E_DATA_MISSING`），不加默认值、均值填充或插值。
+  - **LLM 不产数值**。数值由确定性工具计算后回填；动态 UI 数值字段只接受 `ref("ev_xxx")`。
+  - **契约优先**。唯一真源为 `packages/contracts`（Zod v4），`pnpm contracts:sync && pnpm verify:contracts` 同步并校验 `contracts/` 与三语言实现。
+  - **UI 只用设计系统**。业务页不直接引用 `radix-ui` 或 `ui/*`；不写 hex，不用 `text-[13px]` 等任意值；一个视图只保留一个高对比主操作。硬规则见 [DESIGN.md](DESIGN.md)。
+  - **权限默认拒绝**。新增工具或主体时同步更新 `configs/roles.json` 的 `tool_permissions`，门卫按 `default_deny=true` 工作。
+  - **桌面端安全基线不回退**：`sandbox`、`contextIsolation`、`nodeIntegration: false`、权限全拒、导航按源精确比对。
 
-- **不伪造数据**。内核缺失数据时显式失败（`E_DATA_MISSING`），不加默认值、均值填充或插值。
-- **LLM 不产数值**。数值由确定性工具计算后回填；prompt 里的阈值只用于解释。
-- **契约优先**。改方法、字段、错误码的顺序：`contracts/README.md` → Schema → 三语言实现 → `pnpm verify:contracts`。
-- **UI 只用设计系统**。业务页不直接引用 `radix-ui` 或 `ui/*`；不写 hex，不用 `text-[13px]` 等任意值；一个视图只保留一个高对比主操作。硬规则见 [DESIGN.md](DESIGN.md)。
-- **权限默认拒绝**。新增工具或主体时同步更新 `configs/roles.json` 的 `tool_permissions`，门卫按 `default_deny=true` 工作。
-- **桌面端安全基线不回退**：`sandbox`、`contextIsolation`、`nodeIntegration: false`、权限全拒、导航按源精确比对。
+## 唯一技术栈台账（Approved Stack Registry）
+
+每种能力只允许使用下表指定库，禁止引入或手写第二套实现：
+
+| 能力 | 唯一指定库 | 备注 |
+| --- | --- | --- |
+| 桌面构建与开发 | `electron-vite` | 单命令驱动 `main / preload / utility / renderer` |
+| 跨进程通信 | `@orpc/server` · `@orpc/client` · `@orpc/tanstack-query` | `MessagePort` 直连，含流式与二进制 |
+| Agent 循环与工具 | `ai`（Vercel AI SDK）+ `@ai-sdk/openai-compatible` | 含 `ToolLoopAgent`、`parsePartialJson`、`experimental_decide` |
+| 有状态工作流图 | `@langchain/langgraph` | R0–R5 确定性 `StateGraph` |
+| 重试退避 | `p-retry` | 禁止手写指数退避循环 |
+| 离线 Prompt 优化 | `@ax-llm/ax` | 仅限 `tools/gepa_optimize.mjs` 离线脚本 |
+| 动态生成式 UI | `@openuidev/react-lang` | 封装于 `@cbr-maw/design-system/a2ui` |
+| 面板拖拽改宽 | `react-resizable-panels` | 禁止手写 pointer 拖拽宽度 |
+| 数据表格 | `@tanstack/react-table` | 封装为 `design-system` `<DataTable>` |
+| 长列表虚拟化 | `@tanstack/react-virtual` | 封装为 `design-system` `<VirtualList>` |
+| 表单与校验 | `react-hook-form` + `@hookform/resolvers` + `zod` | 全表单统一使用 |
+| Markdown 渲染 | `streamdown` | 禁止手写正则 Markdown 解析 |
+| 状态与持久化 | `zustand`（`persist` 中间件）+ `@tanstack/react-query` | 禁止业务页散落 `localStorage` |
+| 动效分工 | `motion`（布局/入场）· `gsap`（时间线/SVG）· `tw-animate-css`（Radix 弹层） | 禁止原生 `element.animate` |
 
 ## 文档与注释纪律
 
@@ -33,23 +56,23 @@
 - 同一概念全仓只有一个叫法，以 [copy-style.md](docs/architecture/copy-style.md) 的术语表为准。
 - 文档互相链接。新增文档先在 [docs/INDEX.md](docs/INDEX.md) 登记，再被引用。
 
-## 改动落到哪
-
 | 改动类型 | 位置 |
 | --- | --- |
-| 新界面 / 新交互 | `apps/web/src/features/<space>/`，复用 `@cbr-maw/design-system` |
-| 新协议方法 | `contracts/` 先改，再改 `packages/contracts` 与两端实现 |
+| 桌面主进程 / Preload / Utility | `apps/desktop/src/{main,preload,utility}/` |
+| 桌面渲染界面 | `apps/desktop/src/renderer/features/<space>/`，复用 `@cbr-maw/design-system` |
+| 契约唯一真源 | `packages/contracts/src/`（`pnpm contracts:sync` 导出 `contracts/`） |
 | 编排与业务逻辑 | `packages/core/src/` |
-| 数值工具 / 查询 | `services/kernel/src/` |
+| 数值工具 / 查询 / 统计 | `services/kernel/src/` |
 | 数据源与抓取 | `services/collector/` 与 `configs/sources.json` |
 | 角色与 Prompt | `configs/roles.json`、`configs/prompts/` |
-| 文档 | 设计决策进 `docs/architecture/`，操作步骤进 `docs/guides/` |
+| 文档与 ADR | 领域词典 `CONTEXT.md`、架构决策 `docs/adr/`、设计 `docs/architecture/`、指南 `docs/guides/` |
 
 ## 验证
 
 ```bash
-pnpm typecheck && pnpm check && pnpm test
-pnpm verify:contracts
+pnpm typecheck && pnpm check && pnpm knip && pnpm arch:check
+pnpm test && pnpm verify:contracts
+pnpm prompts:lint && pnpm prompts:test
 pnpm build:demo     # 生成 data/demo（构建产物，不入库）
 ```
 

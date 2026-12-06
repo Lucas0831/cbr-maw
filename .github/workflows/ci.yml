@@ -31,6 +31,10 @@ jobs:
       - run: pnpm build
       - run: pnpm check
       - run: pnpm typecheck
+      - run: pnpm knip
+      - run: pnpm arch:check
+      - run: pnpm prompts:lint
+      - run: pnpm prompts:test
       - run: pnpm test
       - run: pnpm verify:contracts
       # 评测硬门槛：有 traces 时对决策卡执行四项一票否决；干净检出无 traces 时按通过。
