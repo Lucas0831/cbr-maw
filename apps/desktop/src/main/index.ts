@@ -2,10 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { extractUiFlags, getCbrEnv, loadDotEnv, resolveDataHome } from '@cbr-maw/core';
 import type { MenuItemConstructorOptions, WebContents } from 'electron';
-import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, protocol, screen, session, shell } from 'electron';
 import { BRIDGE_CONNECT_CHANNEL, type DesktopBridge, startDesktopBridge } from './bridge.js';
 import { isOsintNavigationAllowed, OSINT_PARTITION, osintPermissionGranted } from './osint-sandbox.js';
 import { SafeStorageSecretStore } from './secure-store.js';
+import {
+  loadWindowState,
+  MIN_WINDOW_HEIGHT,
+  MIN_WINDOW_WIDTH,
+  type PersistedWindowState,
+  saveWindowState,
+} from './window-state.js';
 
 /**
  * 打包后的渲染进程只允许加载同源资源，不执行内联脚本。
@@ -69,12 +76,18 @@ function resolveResourceRoot(): string {
   return app.isPackaged ? process.resourcesPath : path.resolve(app.getAppPath(), '../..');
 }
 
-function createWindow() {
+function createWindow(dataHome: string) {
+  const windowStatePath = path.join(dataHome, 'window-state.json');
+  const displays = screen.getAllDisplays().map((d) => d.workArea);
+  const initialState = loadWindowState(windowStatePath, displays);
+
   mainWin = new BrowserWindow({
-    width: 1600,
-    height: 1000,
-    minWidth: 1240,
-    minHeight: 760,
+    width: initialState.width,
+    height: initialState.height,
+    x: initialState.x,
+    y: initialState.y,
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
     // macOS 保留原生红绿灯（trafficLightPosition 与 44px 顶栏对齐）；
     // Windows/Linux 用 hidden + 自绘按钮，overlay 颜色与 --surface-base 一致。
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
@@ -108,13 +121,56 @@ function createWindow() {
     // 业务端口不再由 did-finish-load 主动下发：preload 加载后会通过
     // `cbr:bridge:request` 主动请求，Main 每次新建一条 MessageChannelMain。
   });
+  let lastNormalBounds = mainWin.getNormalBounds();
+  let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const snapshotState = (): PersistedWindowState | null => {
+    if (!mainWin || mainWin.isDestroyed()) return null;
+    const maximized = mainWin.isMaximized();
+    if (!maximized && !mainWin.isMinimized()) {
+      lastNormalBounds = mainWin.getNormalBounds();
+    }
+    return {
+      width: lastNormalBounds.width,
+      height: lastNormalBounds.height,
+      x: lastNormalBounds.x,
+      y: lastNormalBounds.y,
+      isMaximized: maximized,
+    };
+  };
+
+  const flushWindowState = () => {
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    const state = snapshotState();
+    if (state) saveWindowState(windowStatePath, state);
+  };
+
+  const scheduleWindowStateSave = () => {
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(flushWindowState, 250);
+  };
+
+  mainWin.on('resize', scheduleWindowStateSave);
+  mainWin.on('move', scheduleWindowStateSave);
+  mainWin.on('maximize', scheduleWindowStateSave);
+  mainWin.on('unmaximize', scheduleWindowStateSave);
+  mainWin.on('close', flushWindowState);
+
   mainWin.on('closed', () => {
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
     mainWin = null;
   });
 
   // 首帧渲染后再显示，避免浅色闪屏。
   mainWin.once('ready-to-show', () => {
     if (mainWin && !mainWin.isDestroyed()) {
+      if (initialState.isMaximized) mainWin.maximize();
       mainWin.show();
       if (getCbrEnv().CBR_DEVTOOLS === '1') {
         mainWin.webContents.openDevTools({ mode: 'detach' });
@@ -226,7 +282,7 @@ app.whenReady().then(() => {
   // 安全域 B（OSINT 沙箱）：独立分区、零 preload、权限全拒、导航按源精确比对。
   setupOsintSandbox();
 
-  createWindow();
+  createWindow(dataHome);
   installMenu();
 });
 

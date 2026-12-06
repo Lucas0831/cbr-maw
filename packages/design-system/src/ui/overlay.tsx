@@ -46,7 +46,7 @@ export const DialogContent: React.FC<{
       className={cn(
         'fixed z-[var(--z-modal)] bg-[var(--surface-overlay)] focus:outline-none',
         variant === 'center'
-          ? 'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 left-1/2 top-[12vh] w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-xl border border-[var(--border-strong)] shadow-[var(--shadow-e3)]'
+          ? 'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 left-1/2 top-1/2 max-h-[calc(100dvh-3rem)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-strong)] shadow-[var(--shadow-e3)]'
           : 'inset-0 overflow-y-auto bg-[var(--surface-sunken)]',
         variant === 'center' ? width : '',
         className,

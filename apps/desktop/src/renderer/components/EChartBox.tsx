@@ -51,9 +51,17 @@ export const EChartBox: React.FC<{
     if (!ref.current) return;
     const chart = echarts.init(ref.current, undefined, { renderer: 'canvas' });
     chartRef.current = chart;
-    const obs = new ResizeObserver(() => chart.resize());
+    let rafId: number | null = null;
+    const obs = new ResizeObserver(() => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        chart.resize();
+      });
+    });
     obs.observe(ref.current);
     return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
       obs.disconnect();
       chart.dispose();
       chartRef.current = null;

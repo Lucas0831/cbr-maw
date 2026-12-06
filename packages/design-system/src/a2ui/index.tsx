@@ -83,7 +83,9 @@ const Row = defineComponent({
   description: '三列水平容器',
   props: z.object({ children: z.array(z.any()).optional() }),
   component: ({ props }) => (
-    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">{useChildren(props.children)}</div>
+    <div className="@container">
+      <div className="grid grid-cols-1 gap-2.5 @lg:grid-cols-3">{useChildren(props.children)}</div>
+    </div>
   ),
 });
 
@@ -91,11 +93,21 @@ const Grid = defineComponent({
   name: 'Grid',
   description: '网格容器',
   props: z.object({ cols: z.number().min(1).max(4).optional(), children: z.array(z.any()).optional() }),
-  component: ({ props }) => (
-    <div className={`grid gap-2.5 ${props.cols === 2 ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'}`}>
-      {useChildren(props.children)}
-    </div>
-  ),
+  component: ({ props }) => {
+    const colClass =
+      props.cols === 1
+        ? 'grid-cols-1'
+        : props.cols === 2
+          ? 'grid-cols-1 @md:grid-cols-2'
+          : props.cols === 4
+            ? 'grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-4'
+            : 'grid-cols-1 @lg:grid-cols-3';
+    return (
+      <div className="@container">
+        <div className={`grid gap-2.5 ${colClass}`}>{useChildren(props.children)}</div>
+      </div>
+    );
+  },
 });
 
 const Card = defineComponent({

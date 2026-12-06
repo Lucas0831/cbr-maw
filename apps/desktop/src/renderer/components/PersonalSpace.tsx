@@ -49,7 +49,7 @@ const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, ch
 
 interface PersonalSpaceProps {
   collapsed: boolean;
-  navRef: React.RefObject<HTMLElement | null>;
+  navRef?: React.RefObject<HTMLElement | null>;
   statusTone: Tone;
   statusText: string;
   model: string | null;
@@ -90,7 +90,7 @@ export const PersonalSpace: React.FC<PersonalSpaceProps> = ({
 
   const openPanel = useCallback(() => {
     const trigger = triggerRef.current;
-    const nav = navRef.current;
+    const nav = navRef?.current ?? trigger?.closest('nav');
     if (trigger && nav) {
       const triggerRect = trigger.getBoundingClientRect();
       const navRect = nav.getBoundingClientRect();

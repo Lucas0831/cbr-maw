@@ -25,7 +25,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     label="命令面板"
     loop
     overlayClassName="fixed inset-0 z-[var(--z-overlay)] bg-[var(--surface-scrim)] cmdk-overlay-enter"
-    contentClassName="cmdk-content-enter fixed inset-x-0 top-[12vh] z-[var(--z-modal)] mx-auto w-[calc(100vw-2rem)] max-w-xl overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--surface-overlay)] shadow-[var(--shadow-e3)]"
+    contentClassName="cmdk-content-enter fixed inset-x-0 top-[min(12vh,4.5rem)] z-[var(--z-modal)] mx-auto flex max-h-[calc(100dvh-6rem)] w-[calc(100vw-2rem)] max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--surface-overlay)] shadow-[var(--shadow-e3)]"
   >
     <div className="flex items-center gap-2.5 border-b border-[var(--border-subtle)] px-4">
       <Search className="size-4 shrink-0 text-[var(--text-tertiary)]" strokeWidth={1.6} />
@@ -35,7 +35,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       />
       <Kbd className="shrink-0">Esc</Kbd>
     </div>
-    <Command.List className="max-h-[min(60vh,26rem)] overflow-y-auto overscroll-contain p-1.5">
+    <Command.List className="min-h-0 flex-1 max-h-[min(60dvh,26rem)] overflow-y-auto overscroll-contain p-1.5">
       <Command.Empty className="py-10 text-center text-dense text-[var(--text-tertiary)]">
         没有匹配项。
       </Command.Empty>

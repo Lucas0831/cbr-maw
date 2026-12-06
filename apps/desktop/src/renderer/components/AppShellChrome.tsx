@@ -1,4 +1,4 @@
-import { Badge, Tooltip } from '@cbr-maw/design-system';
+import { Badge, IconButton, Kbd, Tooltip } from '@cbr-maw/design-system';
 import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
@@ -6,19 +6,28 @@ import {
   FlaskConical,
   MessageSquarePlus,
   MessagesSquare,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRight,
   RefreshCw,
+  Search,
   Settings,
   ShieldAlert,
   Stethoscope,
+  Sun,
   Users,
 } from 'lucide-react';
 import type React from 'react';
+import { useEffect, useState } from 'react';
 import { SessionList } from '../features/ai/SessionList';
 import { OnboardingChecklistCard } from '../features/tutorial/OnboardingChecklistCard';
 import { orpcClient } from '../lib/orpc';
 import { SPACE_GROUPS, SPACE_META, type SpaceId } from '../lib/spaces';
 import type { SituationOverview } from '../lib/types';
+import { AgentPill } from './AgentPill';
 import { PersonalSpace } from './PersonalSpace';
+import { WindowControls } from './WindowControls';
 
 export const NAV_ICONS: Record<SpaceId, React.FC<{ className?: string; strokeWidth?: number }>> = {
   ai: MessagesSquare,
@@ -112,8 +121,8 @@ export const SnapshotBadge: React.FC<{ asOf: string }> = ({ asOf }) => {
 };
 
 interface SidebarNavProps {
-  navRef: React.RefObject<HTMLElement | null>;
-  indicatorRef: React.RefObject<HTMLSpanElement | null>;
+  navRef?: React.RefObject<HTMLElement | null>;
+  indicatorRef?: React.RefObject<HTMLSpanElement | null>;
   sidebarCollapsed: boolean;
   space: SpaceId;
   setSpace: (id: SpaceId) => void;
@@ -255,3 +264,188 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     </div>
   </nav>
 );
+
+export const ShellOverlayBackdrop: React.FC<{
+  label: string;
+  onClose: () => void;
+}> = ({ label, onClose }) => (
+  <button
+    type="button"
+    aria-label={label}
+    onClick={onClose}
+    className="absolute inset-0 z-[calc(var(--z-overlay)-1)] bg-[var(--surface-scrim)]"
+  />
+);
+
+export function useViewportWidth(): number {
+  const [width, setWidth] = useState(() => (typeof window === 'undefined' ? 1600 : window.innerWidth));
+  useEffect(() => {
+    const onResize = () => setWidth(window.innerWidth);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  return width;
+}
+
+export function deriveSystemStatus(
+  status: { kernel_ready?: boolean; llm_configured?: boolean } | undefined,
+  statusError: boolean,
+): { statusTone: 'neutral' | 'ok' | 'warn' | 'danger'; statusText: string } {
+  const healthy = Boolean(status?.kernel_ready);
+  const configured = Boolean(status?.llm_configured);
+  const statusTone: 'neutral' | 'ok' | 'warn' | 'danger' = statusError
+    ? 'danger'
+    : status === undefined
+      ? 'neutral'
+      : !healthy
+        ? 'danger'
+        : !configured
+          ? 'warn'
+          : 'ok';
+  const statusText = statusError
+    ? '服务未响应'
+    : status === undefined
+      ? '正在连接'
+      : !healthy
+        ? '引擎未连接'
+        : !configured
+          ? '模型未配置'
+          : '运行正常';
+  return { statusTone, statusText };
+}
+
+interface AppShellHeaderProps {
+  platform?: string;
+  showWindowControls: boolean;
+  onMaximize: () => void;
+  autoCompactSidebar: boolean;
+  sidebarOverlayOpen: boolean;
+  sidebarCollapsed: boolean;
+  onToggleSidebar: () => void;
+  modKey: string;
+  space: SpaceId;
+  onOpenCmdk: () => void;
+  asOf: string;
+  onOpenRun: () => void;
+  onNewRun: () => void;
+  onOpenAi: () => void;
+  aiDockOpen: boolean;
+  onToggleAiDock: () => void;
+  aiDockShortcut: string;
+  theme: 'dark' | 'light';
+  onToggleTheme: () => void;
+}
+
+export const AppShellHeader: React.FC<AppShellHeaderProps> = ({
+  platform,
+  showWindowControls,
+  onMaximize,
+  autoCompactSidebar,
+  sidebarOverlayOpen,
+  sidebarCollapsed,
+  onToggleSidebar,
+  modKey,
+  space,
+  onOpenCmdk,
+  asOf,
+  onOpenRun,
+  onNewRun,
+  onOpenAi,
+  aiDockOpen,
+  onToggleAiDock,
+  aiDockShortcut,
+  theme,
+  onToggleTheme,
+}) => {
+  const sidebarLabel = autoCompactSidebar
+    ? sidebarOverlayOpen
+      ? '收起导航抽屉'
+      : '展开导航抽屉'
+    : sidebarCollapsed
+      ? '展开侧栏'
+      : '收起侧栏';
+
+  return (
+    /* biome-ignore lint/a11y/noStaticElementInteractions: 标题栏双击最大化是桌面惯例，键盘用户走窗口菜单 */
+    <header
+      onDoubleClick={(e) => {
+        if (
+          (e.target as HTMLElement).closest(
+            'button, a, input, kbd, select, textarea, [role="button"], [role="menuitem"]',
+          )
+        ) {
+          return;
+        }
+        onMaximize();
+      }}
+      className={`flex h-12 shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] [-webkit-app-region:drag] ${
+        showWindowControls ? 'pr-0' : 'pr-2'
+      }`}
+    >
+      <div className={`flex min-w-0 items-center gap-2 ${platform === 'darwin' ? 'pl-20' : 'pl-2'}`}>
+        <Tooltip content={`${sidebarLabel}（${modKey}\\）`} side="bottom">
+          <IconButton label={sidebarLabel} onClick={onToggleSidebar} className="[-webkit-app-region:no-drag]">
+            {sidebarCollapsed && !sidebarOverlayOpen ? (
+              <PanelLeftOpen className="size-4" strokeWidth={1.6} />
+            ) : (
+              <PanelLeftClose className="size-4" strokeWidth={1.6} />
+            )}
+          </IconButton>
+        </Tooltip>
+
+        <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-[var(--accent-primary)] text-[var(--accent-ink)]">
+          <Activity className="size-3" strokeWidth={2.2} />
+        </span>
+        <span className="shrink-0 text-body font-semibold tracking-[-0.01em]">CBR-MAW</span>
+        <span className="mx-0.5 h-3 w-px shrink-0 bg-[var(--border-default)]" aria-hidden />
+        <span className="truncate text-dense text-[var(--text-secondary)]">{SPACE_META[space].label}</span>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
+        <button
+          type="button"
+          data-tutorial="quick-search"
+          onClick={onOpenCmdk}
+          aria-label="搜索与跳转"
+          className="hidden h-7 w-[180px] items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:border-[var(--border-default)] hover:text-[var(--text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:inline-flex xl:w-[220px]"
+        >
+          <Search className="size-3.5 shrink-0" strokeWidth={1.6} />
+          <span className="min-w-0 flex-1 truncate text-left text-dense">搜索</span>
+          <Kbd className="shrink-0">{modKey === '⌘' ? '⌘K' : 'Ctrl K'}</Kbd>
+        </button>
+        <IconButton label="搜索与跳转" onClick={onOpenCmdk} className="sm:hidden">
+          <Search className="size-4" strokeWidth={1.6} />
+        </IconButton>
+
+        <SnapshotBadge asOf={asOf} />
+
+        <AgentPill onOpenRun={onOpenRun} onNewRun={onNewRun} onOpenAi={onOpenAi} />
+
+        {space === 'ai' ? null : (
+          <Tooltip content={`${aiDockOpen ? '收起' : '打开'} AI 侧栏（${aiDockShortcut}）`} side="bottom">
+            <IconButton
+              label={aiDockOpen ? '收起 AI 侧栏' : '打开 AI 侧栏'}
+              aria-pressed={aiDockOpen}
+              onClick={onToggleAiDock}
+              className={aiDockOpen ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)]' : ''}
+            >
+              <PanelRight className="size-4" strokeWidth={1.6} />
+            </IconButton>
+          </Tooltip>
+        )}
+
+        <Tooltip content={theme === 'dark' ? '切换到浅色' : '切换到深色'} side="bottom">
+          <IconButton label={theme === 'dark' ? '切换到浅色' : '切换到深色'} onClick={onToggleTheme}>
+            {theme === 'dark' ? (
+              <Sun className="size-4" strokeWidth={1.6} />
+            ) : (
+              <Moon className="size-4" strokeWidth={1.6} />
+            )}
+          </IconButton>
+        </Tooltip>
+
+        <WindowControls className="ml-0.5" />
+      </div>
+    </header>
+  );
+};

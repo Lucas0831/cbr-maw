@@ -1,18 +1,9 @@
-import { IconButton, Kbd, Toaster, Tooltip, TooltipProvider } from '@cbr-maw/design-system';
+import { Toaster, TooltipProvider } from '@cbr-maw/design-system';
 import { useGSAP } from '@gsap/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouterState, useSearch } from '@tanstack/react-router';
 import { gsap } from 'gsap';
-import {
-  Activity,
-  MessagesSquare,
-  Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRight,
-  Search,
-  Sun,
-} from 'lucide-react';
+import { MessagesSquare } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
@@ -24,6 +15,7 @@ import { buildCommandTable } from '../lib/commands';
 import { desktopBridge } from '../lib/desktop';
 import { useSetSpace } from '../lib/nav';
 import { orpcClient } from '../lib/orpc';
+import { AI_DOCK_MIN_WIDTH_PX, MAIN_MIN_WIDTH_PX, resolveShellLayout } from '../lib/shellLayout';
 import { isSpace, SPACE_META, type SpaceId } from '../lib/spaces';
 import type { ResearchUnit, SituationOverview } from '../lib/types';
 import { useAgentUiSync } from '../lib/useAgentUiSync';
@@ -33,10 +25,14 @@ import { useCaseStore } from '../store/case';
 import { usePageContextStore } from '../store/pageContext';
 import { useRunStore } from '../store/run';
 import { isAiDockVisible, isWelcomeVisible, useUiStore } from '../store/ui';
-import { AgentPill } from './AgentPill';
-import { SidebarNav, SnapshotBadge } from './AppShellChrome';
+import {
+  AppShellHeader,
+  deriveSystemStatus,
+  ShellOverlayBackdrop,
+  SidebarNav,
+  useViewportWidth,
+} from './AppShellChrome';
 import { CommandPalette } from './CommandPalette';
-import { WindowControls } from './WindowControls';
 
 gsap.registerPlugin(useGSAP);
 
@@ -113,6 +109,12 @@ export const AppShell: React.FC = () => {
     if (!desktopBridge()) return null;
     return 'ready';
   });
+  const viewportWidth = useViewportWidth();
+  const [compactSidebarOpen, setCompactSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    if (viewportWidth >= 1280) setCompactSidebarOpen(false);
+  }, [viewportWidth]);
 
   useEffect(() => {
     if (!desktopBridge()) return;
@@ -207,6 +209,15 @@ export const AppShell: React.FC = () => {
     }
   }, [search.run, space, navigate]);
 
+  const layout = resolveShellLayout({
+    viewportWidth,
+    sidebarPrefCollapsed: sidebarCollapsed,
+    compactSidebarOpen,
+    aiDockOpen,
+    onAiStage: space === 'ai',
+  });
+  const sidebarDisplayedCollapsed = layout.railCollapsed;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -219,13 +230,30 @@ export const AppShell: React.FC = () => {
       }
       if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
         e.preventDefault();
-        const ui = useUiStore.getState();
-        ui.setSidebarCollapsed(!ui.sidebarCollapsed);
+        if (layout.autoCompactSidebar) {
+          setCompactSidebarOpen((v) => !v);
+        } else {
+          const ui = useUiStore.getState();
+          ui.setSidebarCollapsed(!ui.sidebarCollapsed);
+        }
+      }
+      if (e.key === 'Escape') {
+        if (layout.sidebarOverlayOpen) setCompactSidebarOpen(false);
+        else if (layout.aiDockOverlayOpen && !cmdkOpen) setAiDockOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cmdkOpen, setCmdkOpen, aiDockOpen, setAiDockOpen, space]);
+  }, [
+    cmdkOpen,
+    setCmdkOpen,
+    aiDockOpen,
+    setAiDockOpen,
+    space,
+    layout.autoCompactSidebar,
+    layout.sidebarOverlayOpen,
+    layout.aiDockOverlayOpen,
+  ]);
 
   const newInvestigation = useCallback(() => {
     clearRunEvents();
@@ -279,26 +307,7 @@ export const AppShell: React.FC = () => {
     return () => window.removeEventListener('cbr:menu', onMenu);
   }, [newInvestigation, setCmdkOpen, setSpace, space]);
 
-  const healthy = Boolean(status?.kernel_ready);
-  const configured = Boolean(status?.llm_configured);
-  const statusTone: 'neutral' | 'ok' | 'warn' | 'danger' = statusError
-    ? 'danger'
-    : status === undefined
-      ? 'neutral'
-      : !healthy
-        ? 'danger'
-        : !configured
-          ? 'warn'
-          : 'ok';
-  const statusText = statusError
-    ? '服务未响应'
-    : status === undefined
-      ? '正在连接'
-      : !healthy
-        ? '引擎未连接'
-        : !configured
-          ? '模型未配置'
-          : '运行正常';
+  const { statusTone, statusText } = deriveSystemStatus(status, statusError);
 
   // 活跃指示条是一条连续的线，在导航项之间滑动，而不是每项各自闪一下。
   // 系统入口独立贴在底部，所以位置统一按 nav 的坐标换算，跨容器也能对准。
@@ -333,13 +342,13 @@ export const AppShell: React.FC = () => {
         overwrite: 'auto',
       });
     },
-    { dependencies: [space, sidebarCollapsed], scope: navRef },
+    { dependencies: [space, sidebarDisplayedCollapsed], scope: navRef },
   );
 
   // 展开时文字依次归位；收起时不拖泥带水。
   useGSAP(
     () => {
-      if (sidebarCollapsed) {
+      if (sidebarDisplayedCollapsed) {
         gsap.set('[data-nav-fade]', { clearProps: 'all' });
         return;
       }
@@ -353,20 +362,23 @@ export const AppShell: React.FC = () => {
         clearProps: 'all',
       });
     },
-    { dependencies: [sidebarCollapsed], scope: navRef },
+    { dependencies: [sidebarDisplayedCollapsed], scope: navRef },
   );
 
   const aiActive = space === 'ai';
   const shortcut = modKey === '⌘' ? '⌘J' : 'Ctrl J';
 
-  const aiButton = (
+  const makeAiButton = (collapsed: boolean) => (
     <button
       type="button"
       data-space="ai"
-      onClick={() => setSpace('ai')}
+      onClick={() => {
+        setSpace('ai');
+        setCompactSidebarOpen(false);
+      }}
       aria-current={aiActive ? 'page' : undefined}
       aria-label="AI 工作台"
-      title={sidebarCollapsed ? 'AI 工作台' : undefined}
+      title={collapsed ? 'AI 工作台' : undefined}
       className={`group relative flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-dense font-medium transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
         aiActive
           ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)]'
@@ -375,9 +387,9 @@ export const AppShell: React.FC = () => {
     >
       <MessagesSquare className="size-[17px] shrink-0" strokeWidth={aiActive ? 1.9 : 1.6} />
       <span
-        aria-hidden={sidebarCollapsed || undefined}
+        aria-hidden={collapsed || undefined}
         className={`grid min-w-0 flex-1 overflow-hidden transition-[grid-template-columns] duration-[var(--dur-slow)] ease-[var(--ease-out)] ${
-          sidebarCollapsed ? 'grid-cols-[0fr]' : 'grid-cols-[1fr]'
+          collapsed ? 'grid-cols-[0fr]' : 'grid-cols-[1fr]'
         }`}
       >
         <span data-nav-fade className="min-w-0 overflow-hidden whitespace-nowrap text-left">
@@ -401,100 +413,33 @@ export const AppShell: React.FC = () => {
   return (
     <TooltipProvider>
       <div className="flex h-dvh w-screen flex-col overflow-hidden bg-[var(--surface-sunken)] text-body text-[var(--text-primary)]">
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: 标题栏双击最大化是桌面惯例，键盘用户走窗口菜单 */}
-        <header
-          onDoubleClick={(e) => {
-            // 双击空白处切换最大化；任何交互控件都不参与。
-            if (
-              (e.target as HTMLElement).closest(
-                'button, a, input, kbd, select, textarea, [role="button"], [role="menuitem"]',
-              )
-            ) {
-              return;
+        <AppShellHeader
+          platform={bridge?.platform}
+          showWindowControls={showWindowControls}
+          onMaximize={() => bridge?.maximize()}
+          autoCompactSidebar={layout.autoCompactSidebar}
+          sidebarOverlayOpen={layout.sidebarOverlayOpen}
+          sidebarCollapsed={sidebarDisplayedCollapsed}
+          onToggleSidebar={() => {
+            if (layout.autoCompactSidebar) {
+              setCompactSidebarOpen((v) => !v);
+            } else {
+              setSidebarCollapsed(!sidebarCollapsed);
             }
-            bridge?.maximize();
           }}
-          className={`flex h-12 shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] [-webkit-app-region:drag] ${
-            showWindowControls ? 'pr-0' : 'pr-2'
-          }`}
-        >
-          <div
-            className={`flex min-w-0 items-center gap-2 ${bridge?.platform === 'darwin' ? 'pl-20' : 'pl-2'}`}
-          >
-            <Tooltip content={`${sidebarCollapsed ? '展开' : '收起'}侧栏（${modKey}\\）`} side="bottom">
-              <IconButton
-                label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
-                onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-                className="[-webkit-app-region:no-drag]"
-              >
-                {sidebarCollapsed ? (
-                  <PanelLeftOpen className="size-4" strokeWidth={1.6} />
-                ) : (
-                  <PanelLeftClose className="size-4" strokeWidth={1.6} />
-                )}
-              </IconButton>
-            </Tooltip>
-
-            <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-[var(--accent-primary)] text-[var(--accent-ink)]">
-              <Activity className="size-3" strokeWidth={2.2} />
-            </span>
-            <span className="shrink-0 text-body font-semibold tracking-[-0.01em]">CBR-MAW</span>
-            <span className="mx-0.5 h-3 w-px shrink-0 bg-[var(--border-default)]" aria-hidden />
-            <span className="truncate text-dense text-[var(--text-secondary)]">
-              {SPACE_META[space].label}
-            </span>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
-            <button
-              type="button"
-              data-tutorial="quick-search"
-              onClick={() => setCmdkOpen(true)}
-              aria-label="搜索与跳转"
-              className="hidden h-7 w-[180px] items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:border-[var(--border-default)] hover:text-[var(--text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:inline-flex xl:w-[220px]"
-            >
-              <Search className="size-3.5 shrink-0" strokeWidth={1.6} />
-              <span className="min-w-0 flex-1 truncate text-left text-dense">搜索</span>
-              <Kbd className="shrink-0">{modKey === '⌘' ? '⌘K' : 'Ctrl K'}</Kbd>
-            </button>
-            <IconButton label="搜索与跳转" onClick={() => setCmdkOpen(true)} className="sm:hidden">
-              <Search className="size-4" strokeWidth={1.6} />
-            </IconButton>
-
-            <SnapshotBadge asOf={asOf} />
-
-            <AgentPill
-              onOpenRun={() => setSpace('investigation')}
-              onNewRun={newInvestigation}
-              onOpenAi={() => setSpace('ai')}
-            />
-
-            {space === 'ai' ? null : (
-              <Tooltip content={`${aiDockOpen ? '收起' : '打开'} AI 侧栏（${shortcut}）`} side="bottom">
-                <IconButton
-                  label={aiDockOpen ? '收起 AI 侧栏' : '打开 AI 侧栏'}
-                  aria-pressed={aiDockOpen}
-                  onClick={() => setAiDockOpen(!aiDockOpen)}
-                  className={aiDockOpen ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)]' : ''}
-                >
-                  <PanelRight className="size-4" strokeWidth={1.6} />
-                </IconButton>
-              </Tooltip>
-            )}
-
-            <Tooltip content={theme === 'dark' ? '切换到浅色' : '切换到深色'} side="bottom">
-              <IconButton label={theme === 'dark' ? '切换到浅色' : '切换到深色'} onClick={toggleTheme}>
-                {theme === 'dark' ? (
-                  <Sun className="size-4" strokeWidth={1.6} />
-                ) : (
-                  <Moon className="size-4" strokeWidth={1.6} />
-                )}
-              </IconButton>
-            </Tooltip>
-
-            <WindowControls className="ml-0.5" />
-          </div>
-        </header>
+          modKey={modKey}
+          space={space}
+          onOpenCmdk={() => setCmdkOpen(true)}
+          asOf={asOf}
+          onOpenRun={() => setSpace('investigation')}
+          onNewRun={newInvestigation}
+          onOpenAi={() => setSpace('ai')}
+          aiDockOpen={aiDockOpen}
+          onToggleAiDock={() => setAiDockOpen(!aiDockOpen)}
+          aiDockShortcut={shortcut}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
 
         {bridgeStatus && bridgeStatus !== 'ready' ? (
           <div
@@ -507,14 +452,14 @@ export const AppShell: React.FC = () => {
           </div>
         ) : null}
 
-        <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <SidebarNav
             navRef={navRef}
             indicatorRef={indicatorRef}
-            sidebarCollapsed={sidebarCollapsed}
+            sidebarCollapsed={sidebarDisplayedCollapsed}
             space={space}
             setSpace={setSpace}
-            aiButton={aiButton}
+            aiButton={makeAiButton(sidebarDisplayedCollapsed)}
             statusTone={statusTone}
             statusText={statusText}
             model={status?.llm_model ?? null}
@@ -523,23 +468,58 @@ export const AppShell: React.FC = () => {
             onOpenDoctor={openDoctor}
           />
 
-          {aiDockOpen && space !== 'ai' ? (
+          {layout.sidebarOverlayOpen ? (
+            <>
+              <ShellOverlayBackdrop label="关闭导航抽屉" onClose={() => setCompactSidebarOpen(false)} />
+              <div className="absolute inset-y-0 left-0 z-[var(--z-overlay)] shadow-[var(--shadow-e3)]">
+                <SidebarNav
+                  sidebarCollapsed={false}
+                  space={space}
+                  setSpace={(id) => {
+                    setSpace(id);
+                    setCompactSidebarOpen(false);
+                  }}
+                  aiButton={makeAiButton(false)}
+                  statusTone={statusTone}
+                  statusText={statusText}
+                  model={status?.llm_model ?? null}
+                  observations={status?.workspace_obs_count ?? 0}
+                  series={status?.workspace_series_count ?? 0}
+                  onOpenDoctor={() => {
+                    setCompactSidebarOpen(false);
+                    openDoctor();
+                  }}
+                />
+              </div>
+            </>
+          ) : null}
+
+          {layout.aiDockSplitOpen ? (
             <Group orientation="horizontal" className="min-w-0 flex-1 overflow-hidden">
-              <Panel minSize="45%" className="min-w-0">
-                <main id="main" ref={mainRef} className="h-full min-w-0 overflow-hidden">
+              <Panel minSize={MAIN_MIN_WIDTH_PX} className="min-w-0">
+                <main id="main" ref={mainRef} className="@container h-full min-w-0 overflow-hidden">
                   <Outlet />
                 </main>
               </Panel>
               <Separator className="w-1 shrink-0 cursor-col-resize bg-[var(--border-subtle)] transition-colors hover:bg-[var(--border-strong)]" />
-              <Panel defaultSize="28%" minSize="20%" maxSize="45%" className="min-w-0">
+              <Panel defaultSize="28%" minSize={AI_DOCK_MIN_WIDTH_PX} maxSize="45%" className="min-w-0">
                 <AiDock />
               </Panel>
             </Group>
           ) : (
-            <main id="main" ref={mainRef} className="min-w-0 flex-1 overflow-hidden">
+            <main id="main" ref={mainRef} className="@container min-w-0 flex-1 overflow-hidden">
               <Outlet />
             </main>
           )}
+
+          {layout.aiDockOverlayOpen ? (
+            <>
+              <ShellOverlayBackdrop label="收起 AI 侧栏" onClose={() => setAiDockOpen(false)} />
+              <div className="absolute inset-y-0 right-0 z-[var(--z-overlay)] w-[min(24rem,calc(100%-3.5rem))] border-l border-[var(--border-strong)] bg-[var(--surface-base)] shadow-[var(--shadow-e3)]">
+                <AiDock />
+              </div>
+            </>
+          ) : null}
         </div>
 
         <CommandPalette

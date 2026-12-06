@@ -6,8 +6,8 @@
 @import "@cbr-maw/design-system/tokens.css";
 
 /*
- * Tailwind v4 只自动扫描当前项目（apps/web）。设计系统与 A2UI 渲染器里的
- * 工具类必须显式登记，否则 animate-pulse / md:grid-cols-2 这类类名根本不会
+ * Tailwind v4 只自动扫描当前项目（apps/desktop/src/renderer）。设计系统与 A2UI 渲染器里的
+ * 工具类必须显式登记，否则 animate-pulse / @lg:grid-cols-3 这类类名根本不会
  * 生成 CSS——组件会静默失效，且没有任何报错。
  */
 @source "../node_modules/streamdown/dist/*.js";
