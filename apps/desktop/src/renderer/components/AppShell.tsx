@@ -26,12 +26,13 @@ import { useSetSpace } from '../lib/nav';
 import { orpcClient } from '../lib/orpc';
 import { isSpace, SPACE_META, type SpaceId } from '../lib/spaces';
 import type { ResearchUnit, SituationOverview } from '../lib/types';
+import { useAgentUiSync } from '../lib/useAgentUiSync';
 import type { Search as SearchParams } from '../router';
 import { useAgentSessionStore } from '../store/agentSession';
 import { useCaseStore } from '../store/case';
 import { usePageContextStore } from '../store/pageContext';
 import { useRunStore } from '../store/run';
-import { useUiStore } from '../store/ui';
+import { isAiDockVisible, isWelcomeVisible, useUiStore } from '../store/ui';
 import { AgentPill } from './AgentPill';
 import { SidebarNav, SnapshotBadge } from './AppShellChrome';
 import { CommandPalette } from './CommandPalette';
@@ -47,17 +48,10 @@ export const AppShell: React.FC = () => {
   const space: SpaceId = isSpace(rawSpace) ? rawSpace : 'situation';
   const search = useSearch({ strict: false }) as Partial<SearchParams>;
 
-  const {
-    theme,
-    toggleTheme,
-    sidebarCollapsed,
-    setSidebarCollapsed,
-    cmdkOpen,
-    setCmdkOpen,
-    aiDockOpen,
-    setAiDockOpen,
-    welcomeOpen,
-  } = useUiStore();
+  const { theme, toggleTheme, sidebarCollapsed, setSidebarCollapsed, cmdkOpen, setCmdkOpen, setAiDockOpen } =
+    useUiStore();
+  const aiDockOpen = useUiStore(isAiDockVisible);
+  const welcomeOpen = useUiStore(isWelcomeVisible);
 
   const { asOf, setAsOf, setCurrentCard } = useCaseStore();
 
@@ -108,6 +102,7 @@ export const AppShell: React.FC = () => {
   }, [space, asOf]);
 
   const clearRunEvents = useRunStore((s) => s.clearRunEvents);
+  useAgentUiSync(space);
 
   const bridge = desktopBridge();
   const showWindowControls = Boolean(bridge) && bridge?.platform !== 'darwin';

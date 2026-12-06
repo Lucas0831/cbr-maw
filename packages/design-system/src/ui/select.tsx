@@ -14,6 +14,8 @@ export interface SelectOption {
   label: string;
   /** 选项右侧的补充说明，例如日期或口径。 */
   hint?: string;
+  /** 选项文字后的静态预览节点，例如涨跌配色的红绿样例。 */
+  preview?: React.ReactNode;
   disabled?: boolean;
 }
 
@@ -28,6 +30,8 @@ export interface SelectProps {
   disabled?: boolean;
   /** 触发器前置图标，用于「时点」「模式」这类带语义的选择。 */
   icon?: React.ReactNode;
+  /** 触发器内紧跟在选中值后面的静态预览节点，例如涨跌配色的小折线。 */
+  preview?: React.ReactNode;
 }
 
 export const Select: React.FC<SelectProps> = ({
@@ -40,6 +44,7 @@ export const Select: React.FC<SelectProps> = ({
   className,
   disabled,
   icon,
+  preview,
 }) => (
   <RSelect.Root value={value} onValueChange={onValueChange} disabled={disabled}>
     <RSelect.Trigger
@@ -56,6 +61,7 @@ export const Select: React.FC<SelectProps> = ({
       <span className="flex min-w-0 items-center gap-1.5">
         {icon ? <span className="shrink-0 text-[var(--text-tertiary)]">{icon}</span> : null}
         <RSelect.Value placeholder={placeholder} />
+        {preview ? <span className="flex shrink-0 items-center">{preview}</span> : null}
       </span>
       <RSelect.Icon className="shrink-0 text-[var(--text-tertiary)]">
         <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -90,7 +96,15 @@ export const Select: React.FC<SelectProps> = ({
               )}
             >
               <RSelect.ItemText>{option.label}</RSelect.ItemText>
-              {option.hint ? (
+              {option.hint && option.preview ? (
+                <span className="ml-2 shrink-0 text-meta font-normal text-[var(--text-tertiary)]">
+                  {option.hint}
+                </span>
+              ) : null}
+              {option.preview ? (
+                <span className="ml-auto flex shrink-0 items-center">{option.preview}</span>
+              ) : null}
+              {option.hint && !option.preview ? (
                 <span className="ml-auto shrink-0 text-meta font-normal text-[var(--text-tertiary)]">
                   {option.hint}
                 </span>

@@ -1,6 +1,7 @@
 import type { AnalysisMode, DecisionCard, EvidenceItem } from '@cbr-maw/contracts';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { uiRuntimeFlags } from '../lib/desktop';
 
 const DEFAULT_KEY = '__default__';
 
@@ -14,7 +15,7 @@ export interface CaseSlice {
 function defaultSlice(): CaseSlice {
   return {
     analysisMode: 'collaborative',
-    asOf: new Date().toISOString(),
+    asOf: uiRuntimeFlags()?.asOf ?? new Date().toISOString(),
     currentCard: null,
     inspectedEvidence: null,
   };

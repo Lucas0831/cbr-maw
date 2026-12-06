@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { extractUiFlags, getCbrEnv, loadDotEnv, resolveDataHome } from '@cbr-maw/core';
 import type { MenuItemConstructorOptions, WebContents } from 'electron';
 import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } from 'electron';
 import { BRIDGE_CONNECT_CHANNEL, type DesktopBridge, startDesktopBridge } from './bridge.js';
@@ -55,8 +56,9 @@ function resolveResourceRoot(): string {
   // Electron 45 在开发态也可能把 app.isPackaged 报成 true（bundled main 场景），
   // 只看标志位会把仓库根误判成 electron 自带的 resources 目录。
   // 以「哪个候选目录里真的有 configs/roles.json」为准，开发态再回退到仓库根。
+  const isDev = Boolean(getCbrEnv().ELECTRON_RENDERER_URL);
   const candidates = [
-    process.env.CBR_DEV_URL ? path.resolve(app.getAppPath(), '../..') : process.resourcesPath,
+    isDev ? path.resolve(app.getAppPath(), '../..') : process.resourcesPath,
     process.resourcesPath,
     path.resolve(app.getAppPath(), '../..'),
     path.resolve(import.meta.dirname, '../../../..'),
@@ -112,12 +114,16 @@ function createWindow() {
 
   // 首帧渲染后再显示，避免浅色闪屏。
   mainWin.once('ready-to-show', () => {
-    if (mainWin && !mainWin.isDestroyed()) mainWin.show();
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.show();
+      if (getCbrEnv().CBR_DEVTOOLS === '1') {
+        mainWin.webContents.openDevTools({ mode: 'detach' });
+      }
+    }
   });
 
-  const loading = process.env.ELECTRON_RENDERER_URL
-    ? mainWin.loadURL(process.env.ELECTRON_RENDERER_URL)
-    : mainWin.loadURL('cbr-app://local/');
+  const devUrl = getCbrEnv().ELECTRON_RENDERER_URL;
+  const loading = devUrl ? mainWin.loadURL(devUrl) : mainWin.loadURL('cbr-app://local/');
   // 开发态 Vite 尚未就绪时 loadURL 会拒绝；不接住就是一条未处理的 Promise 拒绝。
   void loading.catch((err) => {
     console.error('[cbr] 页面加载失败：', err instanceof Error ? err.message : String(err));
@@ -126,12 +132,17 @@ function createWindow() {
 
 app.whenReady().then(() => {
   const resourceHome = resolveResourceRoot();
-  // 数据根与 `@cbr-maw/core` 的 `resolveDataHome` 保持同一覆盖语义：
-  // 显式 CBR_DATA_HOME 优先，否则落在 Electron userData 下。
-  const dataHome = process.env.CBR_DATA_HOME
-    ? path.resolve(process.env.CBR_DATA_HOME)
-    : path.join(app.getPath('userData'), 'cbr-maw-data');
+  if (!app.isPackaged) {
+    loadDotEnv(resourceHome);
+  }
+  const env = getCbrEnv();
+  const uiFlags = extractUiFlags(env);
+  const dataHome = resolveDataHome(env.CBR_DATA_HOME);
   fs.mkdirSync(dataHome, { recursive: true });
+
+  ipcMain.on('cbr:desktop:uiFlags', (event) => {
+    event.returnValue = uiFlags;
+  });
 
   app.setName('CBR-MAW');
   if (process.platform === 'win32') app.setAppUserModelId('com.cbr.maw');
@@ -190,7 +201,7 @@ app.whenReady().then(() => {
 
   // 开发态由 electron-vite 提供页面（HMR 需要 ws），生产态统一注入 CSP。
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    if (process.env.ELECTRON_RENDERER_URL) {
+    if (getCbrEnv().ELECTRON_RENDERER_URL) {
       callback({ responseHeaders: details.responseHeaders });
       return;
     }
@@ -262,7 +273,7 @@ app.on('web-contents-created', (_event, contents) => {
 function isAppUrl(raw: string): boolean {
   try {
     const url = new URL(raw);
-    const dev = process.env.ELECTRON_RENDERER_URL;
+    const dev = getCbrEnv().ELECTRON_RENDERER_URL;
     if (dev) return url.origin === new URL(dev).origin;
     return url.protocol === 'cbr-app:' && url.host === 'local';
   } catch {
@@ -273,7 +284,7 @@ function isAppUrl(raw: string): boolean {
 /** 原生应用菜单：快捷键走 Electron 菜单，再经 preload 转发给渲染层。 */
 function installMenu() {
   const isMac = process.platform === 'darwin';
-  const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
+  const isDev = Boolean(getCbrEnv().ELECTRON_RENDERER_URL);
   const send = (action: string) => mainWin?.webContents.send('cbr:menu', action);
   // 与 web 端 `lib/spaces.ts` 的顺序保持一致：AI 工作台在最前。
   const spaces: Array<[string, string, string]> = [

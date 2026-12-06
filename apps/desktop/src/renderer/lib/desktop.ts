@@ -1,3 +1,5 @@
+import type { UiRuntimeFlags } from '@cbr-maw/contracts';
+
 /**
  * 桌面壳能力的唯一判空入口。
  *
@@ -6,6 +8,7 @@
  */
 export interface DesktopBridge {
   platform?: string;
+  uiFlags?: UiRuntimeFlags | null;
   minimize: () => void;
   maximize: () => void;
   close: () => void;
@@ -14,4 +17,8 @@ export interface DesktopBridge {
 export function desktopBridge(): DesktopBridge | null {
   if (typeof window === 'undefined') return null;
   return (window as unknown as { cbrDesktop?: DesktopBridge }).cbrDesktop ?? null;
+}
+
+export function uiRuntimeFlags(): UiRuntimeFlags | null {
+  return desktopBridge()?.uiFlags ?? null;
 }

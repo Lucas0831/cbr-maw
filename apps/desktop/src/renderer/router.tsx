@@ -15,6 +15,7 @@ import { InvestigationView } from './features/investigation/InvestigationView';
 import { LibraryView } from './features/library/LibraryView';
 import { SettingsView } from './features/settings/SettingsView';
 import { SituationView } from './features/situation/SituationView';
+import { uiRuntimeFlags } from './lib/desktop';
 import { isSpace } from './lib/spaces';
 
 /**
@@ -67,7 +68,8 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   beforeLoad: () => {
-    throw redirect({ to: '/$space', params: { space: 'situation' } });
+    const targetSpace = uiRuntimeFlags()?.space;
+    throw redirect({ to: '/$space', params: { space: isSpace(targetSpace) ? targetSpace : 'situation' } });
   },
 });
 

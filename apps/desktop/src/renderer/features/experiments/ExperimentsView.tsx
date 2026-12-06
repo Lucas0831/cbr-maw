@@ -25,6 +25,7 @@ import { AlertTriangle, ArrowUpRight, Download, FlaskConical, Play } from 'lucid
 import type React from 'react';
 import { useState } from 'react';
 import { useSetSpace } from '../../lib/nav';
+import { orpcClient } from '../../lib/orpc';
 import { useCaseStore } from '../../store/case';
 import { BacktestPanel } from './BacktestPanel';
 import { StrategyValidation } from './StrategyValidation';
@@ -69,7 +70,6 @@ export const ExperimentsView: React.FC = () => {
     setRunning(true);
     setRunError(null);
     try {
-      const { orpcClient } = await import('../../lib/orpc');
       const data = await (
         orpcClient.research as unknown as {
           runExperiment: (p: unknown) => Promise<{

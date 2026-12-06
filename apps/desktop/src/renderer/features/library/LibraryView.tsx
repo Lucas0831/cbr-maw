@@ -93,7 +93,7 @@ export const LibraryView: React.FC = () => {
   } = useQuery({
     queryKey: ['library-memory', memQuery],
     queryFn: async () =>
-      (await (await import('../../lib/orpc')).orpcClient.situation.overview()) as unknown as {
+      (await orpcClient.situation.overview()) as unknown as {
         hits?: Array<Record<string, unknown>>;
       },
     enabled: tab === 'memory',

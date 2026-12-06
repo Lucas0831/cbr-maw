@@ -1,4 +1,4 @@
-import type { SecretStore } from '@cbr-maw/core';
+import type { SecretStore, UiCommandPayload } from '@cbr-maw/core';
 import { os } from '@orpc/server';
 import { z } from 'zod';
 import { captureOsintPage, captureOsintXhr, openOsintLogin } from './osint-capture.js';
@@ -6,6 +6,7 @@ import { captureOsintPage, captureOsintXhr, openOsintLogin } from './osint-captu
 export interface MainHostContext {
   secrets: SecretStore;
   notify: (msg: { title?: string; body?: string }) => void;
+  uiDispatch: (cmd: UiCommandPayload) => { ok: boolean; error?: string };
 }
 
 const base = os.$context<MainHostContext>();
@@ -50,6 +51,27 @@ export const mainHostRouter = base.router({
         context.notify(input);
         return { ok: true };
       }),
+  },
+  ui: {
+    dispatch: base
+      .input(
+        z.object({
+          action: z.enum([
+            'navigate',
+            'set_as_of',
+            'open_welcome',
+            'toggle_ai_dock',
+            'inspect_run',
+            'inspect_evidence',
+          ]),
+          space: z.string().optional(),
+          asOf: z.string().optional(),
+          runId: z.string().optional(),
+          evidenceId: z.string().optional(),
+          open: z.boolean().optional(),
+        }),
+      )
+      .handler(({ input, context }) => context.uiDispatch(input)),
   },
 });
 

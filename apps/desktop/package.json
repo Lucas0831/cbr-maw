@@ -26,7 +26,6 @@
     "@hookform/resolvers": "^7.0.9",
     "@orpc/client": "^1.16.7",
     "@orpc/server": "^1.16.7",
-    "@orpc/tanstack-query": "^1.16.7",
     "@cbr-maw/contracts": "workspace:*",
     "@cbr-maw/design-system": "workspace:*",
     "@fontsource-variable/geist": "^5.3.0",

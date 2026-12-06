@@ -1,13 +1,21 @@
-import { createCoreRuntime, type SecretStore } from '@cbr-maw/core';
+import {
+  createCoreRuntime,
+  createInMemoryUiBridge,
+  getCbrEnv,
+  resolveIpcSocketPath,
+  type SecretStore,
+} from '@cbr-maw/core';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/message-port';
 import type { RouterClient } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/message-port';
 import type { MainHostRouter } from '../main/host-router.js';
+import { startUdsRpcServer, type UdsRpcServerHandle } from './ipc-server.js';
 import { appRouter } from './router.js';
 
-const repoRoot = process.env.CBR_REPO_ROOT ?? '';
-const dataHome = process.env.CBR_DATA_HOME ?? '';
+const env = getCbrEnv();
+const repoRoot = env.CBR_REPO_ROOT ?? '';
+const dataHome = env.CBR_DATA_HOME ?? '';
 
 if (!repoRoot || !dataHome) {
   console.error('[utility] 缺少 CBR_REPO_ROOT / CBR_DATA_HOME 环境变量');
@@ -71,7 +79,18 @@ const runtime = createCoreRuntime({
   },
 });
 
+const uiBridge = createInMemoryUiBridge((cmd) => mainClient.ui.dispatch(cmd));
 const rpcHandler = new RPCHandler(appRouter);
+
+let udsServer: UdsRpcServerHandle | null = null;
+if (env.CBR_IPC_SOCKET !== '0') {
+  udsServer = startUdsRpcServer({
+    sockPath: resolveIpcSocketPath(dataHome, env),
+    runtime,
+    uiBridge,
+  });
+}
+
 runtime.monitor.start();
 runtime.steward.start();
 
@@ -85,7 +104,7 @@ process.parentPort.on('message', (event) => {
   if (msg?.kind === 'renderer-port') {
     const ports = (event.ports ?? []) as NodePortLike[];
     if (ports[0]) {
-      rpcHandler.upgrade(ports[0], { context: { runtime } });
+      rpcHandler.upgrade(ports[0], { context: { runtime, uiBridge } });
       (ports[0] as unknown as { start?: () => void }).start?.();
     }
   }
@@ -96,6 +115,10 @@ process.parentPort.postMessage({ kind: 'ready' });
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  if (udsServer) {
+    await udsServer.close();
+    udsServer = null;
+  }
   await runtime.shutdown();
   process.exit(0);
 }

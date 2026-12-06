@@ -6,7 +6,7 @@ import type React from 'react';
 import { useEffect, useState } from 'react';
 import { orpcClient } from '../../lib/orpc';
 import { useRunStore } from '../../store/run';
-import { useUiStore } from '../../store/ui';
+import { isChecklistVisible, isWelcomeVisible, useUiStore } from '../../store/ui';
 import { CHECKLIST_TASKS, type ChecklistTaskDef } from './checklistConfig';
 
 const ProgressRing: React.FC<{ done: number; total: number }> = ({ done, total }) => {
@@ -37,8 +37,6 @@ export const OnboardingChecklistCard: React.FC<{ collapsed: boolean }> = ({ coll
   const navigate = useNavigate();
 
   const {
-    welcomeOpen,
-    checklistOpen,
     checklistCompleted,
     markChecklistDone,
     dismissChecklist,
@@ -46,6 +44,8 @@ export const OnboardingChecklistCard: React.FC<{ collapsed: boolean }> = ({ coll
     openWelcome,
     cmdkOpen,
   } = useUiStore();
+  const welcomeOpen = useUiStore(isWelcomeVisible);
+  const checklistOpen = useUiStore(isChecklistVisible);
 
   const hasRun = useRunStore((s) => s.isRunning || s.runEvents.length > 0);
   const { data: status } = useQuery({

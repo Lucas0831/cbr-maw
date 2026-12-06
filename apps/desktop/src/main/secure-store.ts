@@ -40,7 +40,8 @@ export class SafeStorageSecretStore implements SecretStore {
   }
 
   async get(key: string): Promise<string | null> {
-    if (process.env[key]) return process.env[key]!.trim();
+    const envVal = process.env[key]?.trim();
+    if (envVal) return envVal;
     if (!(await this.encryptionAvailable())) return this.fallback.get(key);
     const map = this.readMap();
     const b64 = map[key];
@@ -60,14 +61,14 @@ export class SafeStorageSecretStore implements SecretStore {
     fs.mkdirSync(path.dirname(this.encPath), { recursive: true });
     const map = this.readMap();
     map[key] = safeStorage.encryptString(value.trim()).toString('base64');
-    fs.writeFileSync(this.encPath, JSON.stringify(map, null, 2) + '\n', { mode: 0o600 });
+    fs.writeFileSync(this.encPath, `${JSON.stringify(map, null, 2)}\n`, { mode: 0o600 });
   }
 
   async delete(key: string): Promise<void> {
     const map = this.readMap();
     delete map[key];
     if (fs.existsSync(this.encPath)) {
-      fs.writeFileSync(this.encPath, JSON.stringify(map, null, 2) + '\n', { mode: 0o600 });
+      fs.writeFileSync(this.encPath, `${JSON.stringify(map, null, 2)}\n`, { mode: 0o600 });
     }
     await this.fallback.delete(key);
   }

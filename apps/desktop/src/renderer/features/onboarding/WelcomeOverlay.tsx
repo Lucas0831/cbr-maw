@@ -4,8 +4,9 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type React from 'react';
 import { useEffect, useState } from 'react';
 import { WindowControls } from '../../components/WindowControls';
+import { uiRuntimeFlags } from '../../lib/desktop';
 import { useSetSpace } from '../../lib/nav';
-import { useUiStore } from '../../store/ui';
+import { isWelcomeVisible, useUiStore } from '../../store/ui';
 import { WelcomeAppearanceStep } from './WelcomeAppearanceStep';
 import { WelcomeModelStep } from './WelcomeModelStep';
 
@@ -21,23 +22,19 @@ const EASE = [0.16, 1, 0.3, 1] as const;
 
 export const WelcomeOverlay: React.FC = () => {
   const reduce = useReducedMotion();
-  const {
-    welcomeOpen,
-    themePreference,
-    setThemePreference,
-    colorConvention,
-    setColorConvention,
-    completeOnboarding,
-  } = useUiStore();
+  const { themePreference, setThemePreference, colorConvention, setColorConvention, completeOnboarding } =
+    useUiStore();
+  const welcomeOpen = useUiStore(isWelcomeVisible);
   const setSpace = useSetSpace();
+  const initialStep: StepId = uiRuntimeFlags()?.welcomeStep ?? 'welcome';
 
-  const [step, setStep] = useState<StepId>('welcome');
+  const [step, setStep] = useState<StepId>(initialStep);
   const [direction, setDirection] = useState<1 | -1>(1);
   const [verifying, setVerifying] = useState(false);
 
   useEffect(() => {
     if (!welcomeOpen) {
-      setStep('welcome');
+      setStep(uiRuntimeFlags()?.welcomeStep ?? 'welcome');
       setDirection(1);
       setVerifying(false);
     }
@@ -91,39 +88,39 @@ export const WelcomeOverlay: React.FC = () => {
   return (
     <section
       aria-label="首次启动配置"
-      className="relative grid h-dvh w-screen grid-rows-[auto_minmax(0,1fr)_auto] bg-[var(--surface-base)]"
+      className="relative h-dvh w-screen overflow-hidden bg-[var(--surface-base)]"
     >
-      {/* 顶部固定品牌区 */}
-      <header className="flex justify-center pb-2 pt-12">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex size-6 items-center justify-center rounded-md bg-[var(--accent-primary)]">
-            <CircleDot className="size-3.5 text-[var(--accent-ink)]" strokeWidth={2.2} />
-          </span>
-          <span className="text-subtitle font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
-            CBR-MAW
-          </span>
-        </div>
-      </header>
-
-      {/* 中部全屏居中舞台 */}
-      <div className="flex min-h-0 items-center justify-center overflow-y-auto px-8 py-4">
+      {/* 全窗口居中舞台：内容以窗口为基准居中，不受底部锚点影响 */}
+      <div className="absolute inset-0 flex items-center justify-center overflow-y-auto px-8 py-10">
         <div className="w-full max-w-[680px] text-center">
           <AnimatePresence mode="wait" custom={direction}>
             <motion.div
               key={step}
               custom={direction}
-              initial={reduce ? { opacity: 0 } : { opacity: 0, x: direction * 18 }}
-              animate={reduce ? { opacity: 1 } : { opacity: 1, x: 0 }}
-              exit={reduce ? { opacity: 0 } : { opacity: 0, x: direction * -12 }}
-              transition={{ duration: 0.18, ease: EASE }}
+              initial={reduce ? { opacity: 0 } : { opacity: 0, x: direction * 28 }}
+              animate={
+                reduce ? { opacity: 1 } : { opacity: 1, x: 0, transition: { duration: 0.6, ease: EASE } }
+              }
+              exit={
+                reduce
+                  ? { opacity: 0 }
+                  : { opacity: 0, x: direction * -18, transition: { duration: 0.35, ease: EASE } }
+              }
+              transition={{ duration: 0.6, ease: EASE }}
               className="flex w-full flex-col items-center"
             >
               {step === 'welcome' ? (
                 <>
-                  <h1 className="text-display font-semibold leading-[1.18] tracking-[-0.025em] text-balance text-[var(--text-primary)]">
-                    跨境金融风险
-                    <br />
-                    <span className="text-[var(--text-tertiary)]">看清每天的变化</span>
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex size-6 items-center justify-center rounded-md bg-[var(--accent-primary)]">
+                      <CircleDot className="size-3.5 text-[var(--accent-ink)]" strokeWidth={2.2} />
+                    </span>
+                    <span className="text-subtitle font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+                      CBR-MAW
+                    </span>
+                  </div>
+                  <h1 className="mt-7 text-display font-semibold leading-[1.18] tracking-[-0.025em] text-[var(--text-primary)]">
+                    跨境金融风险<span className="text-[var(--text-tertiary)]">，看清每天的变化</span>
                   </h1>
                   <p className="mt-4 max-w-[44ch] text-body leading-relaxed text-[var(--text-tertiary)]">
                     本地量化内核与三主体协同研判，结论附原始证据。
@@ -166,8 +163,8 @@ export const WelcomeOverlay: React.FC = () => {
         </div>
       </div>
 
-      {/* 底部固定操作锚点：主按钮位置在三步间完全锁定 */}
-      <footer className="flex flex-col items-center px-8 pb-10 pt-4">
+      {/* 底部操作锚点：悬浮固定，不参与居中计算，主按钮位置在三步间完全锁定 */}
+      <footer className="absolute inset-x-0 bottom-16 z-10 flex flex-col items-center px-8">
         <div className="grid w-full max-w-[680px] grid-cols-[1fr_220px_1fr] items-center">
           <div className="justify-self-end pr-4">
             {step !== 'welcome' ? (
@@ -225,7 +222,7 @@ export const WelcomeOverlay: React.FC = () => {
               >
                 <span
                   aria-hidden
-                  className={`block h-1.5 rounded-full transition-[width,background-color] duration-[var(--dur-base)] ease-[var(--ease-out)] ${
+                  className={`block h-1.5 rounded-full transition-[width,background-color] duration-[600ms] ease-[var(--ease-out)] ${
                     active
                       ? 'w-6 bg-[var(--accent-primary)]'
                       : 'w-1.5 bg-[var(--border-strong)] hover:bg-[var(--text-tertiary)]'

@@ -1,6 +1,7 @@
 import type { MarketColorConvention } from '@cbr-maw/contracts';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { uiRuntimeFlags } from '../lib/desktop';
 
 export type Theme = 'dark' | 'light';
 export type ThemePreference = Theme | 'system';
@@ -24,6 +25,22 @@ export function applyTheme(theme: Theme) {
   }
 }
 
+function applyInitialThemeOverride(): Theme {
+  const pref = uiRuntimeFlags()?.theme;
+  if (pref === 'dark' || pref === 'light') {
+    applyTheme(pref);
+    return pref;
+  }
+  if (pref === 'system') {
+    const sys = systemTheme();
+    applyTheme(sys);
+    return sys;
+  }
+  return initialTheme();
+}
+
+const RUNTIME_FLAGS = uiRuntimeFlags();
+
 interface UiState {
   theme: Theme;
   themePreference: ThemePreference;
@@ -37,13 +54,16 @@ interface UiState {
   setCmdkOpen: (v: boolean) => void;
   aiDockOpen: boolean;
   setAiDockOpen: (v: boolean) => void;
+  aiDockOverride: boolean | null;
   processDrawerOpen: boolean;
   setProcessDrawerOpen: (v: boolean) => void;
   welcomeOpen: boolean;
+  welcomeOverride: boolean | null;
   setWelcomeOpen: (v: boolean) => void;
   openWelcome: () => void;
   completeOnboarding: (opts: { mode: 'checklist' | 'tutorial' | 'skip' }) => void;
   checklistOpen: boolean;
+  checklistOverride: boolean | null;
   checklistCompleted: Partial<Record<ChecklistTaskId, boolean>>;
   checklistDismissed: boolean;
   markChecklistDone: (id: ChecklistTaskId) => void;
@@ -60,11 +80,23 @@ interface UiState {
   setScrollPosition: (key: string, top: number) => void;
 }
 
+export function isWelcomeVisible(s: Pick<UiState, 'welcomeOpen' | 'welcomeOverride'>): boolean {
+  return s.welcomeOverride ?? s.welcomeOpen;
+}
+
+export function isChecklistVisible(s: Pick<UiState, 'checklistOpen' | 'checklistOverride'>): boolean {
+  return s.checklistOverride ?? s.checklistOpen;
+}
+
+export function isAiDockVisible(s: Pick<UiState, 'aiDockOpen' | 'aiDockOverride'>): boolean {
+  return s.aiDockOverride ?? s.aiDockOpen;
+}
+
 export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
-      theme: initialTheme(),
-      themePreference: 'system',
+      theme: applyInitialThemeOverride(),
+      themePreference: RUNTIME_FLAGS?.theme ?? 'system',
       setThemePreference: (pref) => {
         const theme = pref === 'system' ? systemTheme() : pref;
         applyTheme(theme);
@@ -83,19 +115,27 @@ export const useUiStore = create<UiState>()(
       cmdkOpen: false,
       setCmdkOpen: (cmdkOpen) => set({ cmdkOpen }),
       aiDockOpen: true,
-      setAiDockOpen: (aiDockOpen) => set({ aiDockOpen }),
+      aiDockOverride:
+        RUNTIME_FLAGS?.agentDock === 'open' ? true : RUNTIME_FLAGS?.agentDock === 'closed' ? false : null,
+      setAiDockOpen: (aiDockOpen) => set({ aiDockOpen, aiDockOverride: null }),
       processDrawerOpen: true,
       setProcessDrawerOpen: (processDrawerOpen) => set({ processDrawerOpen }),
       welcomeOpen: true,
-      setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
-      openWelcome: () => set({ welcomeOpen: true, spotlightTaskId: null, spotlightStepIndex: 0 }),
+      welcomeOverride:
+        RUNTIME_FLAGS?.welcome === 'force' ? true : RUNTIME_FLAGS?.welcome === 'skip' ? false : null,
+      setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen, welcomeOverride: null }),
+      openWelcome: () =>
+        set({ welcomeOpen: true, welcomeOverride: null, spotlightTaskId: null, spotlightStepIndex: 0 }),
       completeOnboarding: ({ mode }) =>
         set({
           welcomeOpen: false,
+          welcomeOverride: null,
           checklistOpen: mode !== 'skip',
           checklistDismissed: mode === 'skip',
         }),
       checklistOpen: false,
+      checklistOverride:
+        RUNTIME_FLAGS?.tutorial === 'force' ? true : RUNTIME_FLAGS?.tutorial === 'skip' ? false : null,
       checklistCompleted: {},
       checklistDismissed: false,
       markChecklistDone: (id) =>
@@ -164,6 +204,15 @@ export const useUiStore = create<UiState>()(
         scrollPositions: s.scrollPositions,
       }),
       onRehydrateStorage: () => (state) => {
+        const overrideTheme = RUNTIME_FLAGS?.theme;
+        if (overrideTheme === 'dark' || overrideTheme === 'light') {
+          applyTheme(overrideTheme);
+          return;
+        }
+        if (overrideTheme === 'system') {
+          applyTheme(systemTheme());
+          return;
+        }
         if (state?.theme) applyTheme(state.theme);
       },
     },

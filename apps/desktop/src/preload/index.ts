@@ -3,8 +3,11 @@ import { contextBridge, ipcRenderer } from 'electron';
 const BRIDGE_CONNECT_CHANNEL = 'cbr:bridge:connect';
 const BRIDGE_STATUS_CHANNEL = 'cbr:bridge:status';
 
+const uiFlags = ipcRenderer.sendSync('cbr:desktop:uiFlags') ?? null;
+
 contextBridge.exposeInMainWorld('cbrDesktop', {
   platform: process.platform,
+  uiFlags,
   minimize: () => ipcRenderer.invoke('cbr:window:minimize'),
   maximize: () => ipcRenderer.invoke('cbr:window:maximize'),
   close: () => ipcRenderer.invoke('cbr:window:close'),
@@ -13,6 +16,10 @@ contextBridge.exposeInMainWorld('cbrDesktop', {
 
 ipcRenderer.on('cbr:menu', (_event, action: string) => {
   window.dispatchEvent(new CustomEvent('cbr:menu', { detail: action }));
+});
+
+ipcRenderer.on('cbr:ui:command', (_event, cmd: unknown) => {
+  window.dispatchEvent(new CustomEvent('cbr:ui:command', { detail: cmd }));
 });
 
 ipcRenderer.on(BRIDGE_STATUS_CHANNEL, (_event, payload: { status?: string } | null) => {

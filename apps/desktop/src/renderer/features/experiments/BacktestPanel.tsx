@@ -11,6 +11,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { History } from 'lucide-react';
 import type React from 'react';
+import { orpcClient } from '../../lib/orpc';
 
 interface BacktestCase {
   campaign_id: string;
@@ -43,8 +44,7 @@ interface BacktestResponse {
 export const BacktestPanel: React.FC = () => {
   const { data, isLoading, refetch, isFetching } = useQuery<BacktestResponse>({
     queryKey: ['backtest'],
-    queryFn: async () =>
-      (await (await import('../../lib/orpc')).orpcClient.research.backtest()) as unknown as BacktestResponse,
+    queryFn: async () => (await orpcClient.research.backtest()) as unknown as BacktestResponse,
     enabled: false,
   });
 

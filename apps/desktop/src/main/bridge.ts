@@ -79,6 +79,14 @@ export function startDesktopBridge(opts: DesktopBridgeOptions): DesktopBridge {
       context: {
         secrets: opts.secrets,
         notify: (msg) => showNotification(msg, opts.onActivate),
+        uiDispatch: (cmd) => {
+          const contents = lastRenderer;
+          if (!contents || contents.isDestroyed()) {
+            return { ok: false, error: '主窗口尚未就绪或已关闭。' };
+          }
+          contents.send('cbr:ui:command', cmd);
+          return { ok: true };
+        },
       },
     });
     hostPort.start();
