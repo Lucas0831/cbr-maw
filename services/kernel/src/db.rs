@@ -260,8 +260,8 @@ pub fn query_ordered(
         effective_limit + 1
     );
 
-    let mut stmt = ws
-        .conn
+    let read_conn = ws.read_conn()?;
+    let mut stmt = read_conn
         .prepare(&sql)
         .map_err(|e| KernelError::internal(format!("准备查询失败: {e}")))?;
     let param_refs: Vec<&dyn duckdb::ToSql> = params.iter().map(|p| p.as_ref()).collect();

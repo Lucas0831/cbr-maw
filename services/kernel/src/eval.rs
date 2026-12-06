@@ -597,3 +597,56 @@ mod tests {
         assert!(format!("{err}").contains("长度不一致") || format!("{err:?}").contains("长度不一致"));
     }
 }
+
+pub fn wilson_ci(params: &Value) -> Result<Value> {
+    let k = params
+        .get("k")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| KernelError::invalid_params("k required"))? as f64;
+    let n = params
+        .get("n")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| KernelError::invalid_params("n required"))? as f64;
+    let z = params.get("z").and_then(|v| v.as_f64()).unwrap_or(1.96);
+    if n <= 0.0 {
+        return Ok(json!({ "estimate": 0.0, "ci_low": 0.0, "ci_high": 0.0, "n": 0, "k": 0 }));
+    }
+    let p = k / n;
+    let z2 = z * z;
+    let denom = 1.0 + z2 / n;
+    let center = (p + z2 / (2.0 * n)) / denom;
+    let half = (z / denom) * ((p * (1.0 - p) / n + z2 / (4.0 * n * n)).max(0.0)).sqrt();
+    Ok(json!({
+        "estimate": p,
+        "ci_low": (center - half).max(0.0),
+        "ci_high": (center + half).min(1.0),
+        "n": n as u64,
+        "k": k as u64,
+    }))
+}
+
+pub fn mean_ci(params: &Value) -> Result<Value> {
+    let arr = params
+        .get("values")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| KernelError::invalid_params("values array required"))?;
+    let vals: Vec<f64> = arr.iter().filter_map(|v| v.as_f64()).filter(|v| v.is_finite()).collect();
+    let n = vals.len();
+    if n == 0 {
+        return Ok(json!({ "estimate": 0.0, "ci_low": 0.0, "ci_high": 0.0, "n": 0 }));
+    }
+    let nf = n as f64;
+    let mean = vals.iter().sum::<f64>() / nf;
+    if n == 1 {
+        return Ok(json!({ "estimate": mean, "ci_low": mean, "ci_high": mean, "n": 1 }));
+    }
+    let z = params.get("z").and_then(|v| v.as_f64()).unwrap_or(1.96);
+    let var = vals.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (nf - 1.0);
+    let se = (var / nf).sqrt();
+    Ok(json!({
+        "estimate": mean,
+        "ci_low": mean - z * se,
+        "ci_high": mean + z * se,
+        "n": n,
+    }))
+}

@@ -73,8 +73,8 @@ describe('withProgressiveRetry', () => {
   });
 
   it('不可重试错误立即抛出', async () => {
-    const fn = vi.fn().mockRejectedValue({ status: 401 });
-    await expect(withProgressiveRetry(fn, { policy: { maxAttempts: 3 } })).rejects.toEqual({
+    const fn = vi.fn().mockRejectedValue(Object.assign(new Error('HTTP 401'), { status: 401 }));
+    await expect(withProgressiveRetry(fn, { policy: { maxAttempts: 3 } })).rejects.toMatchObject({
       status: 401,
     });
     expect(fn).toHaveBeenCalledTimes(1);

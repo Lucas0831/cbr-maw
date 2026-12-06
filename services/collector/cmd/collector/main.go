@@ -22,9 +22,6 @@ import (
 
 func main() {
 	// 自更新子命令必须在 sidecar 主流程之前分流。
-	if len(os.Args) > 1 && os.Args[1] == "--selfupdate" {
-		os.Exit(runSelfUpdate(os.Args[2:]))
-	}
 
 	fs := flag.NewFlagSet("collector", flag.ExitOnError)
 	workspace := fs.String("workspace", "", "工作区绝对路径")

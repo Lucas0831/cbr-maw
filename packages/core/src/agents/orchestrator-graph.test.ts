@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { InvestigationOrchestrator } from './orchestrator.js';
 import type { OrchestratorDeps } from './orchestrator.js';
-import type { JevJudgeClient } from '../llm/jev.js';
 import type { SlotRouter } from '../llm/slot-router.js';
 import type { SidecarSupervisor } from '../sidecar/supervisor.js';
 
@@ -95,22 +94,24 @@ function fakeRouter(): SlotRouter {
   } as unknown as SlotRouter;
 }
 
-function fakeJev(): JevJudgeClient {
-  return {
-    verifyClaim: async () => ({
-      choice: 'confirmed',
-      confidence: 0.9,
-      rationale: '夹具核验通过',
-      judge_available: true,
-    }),
-  } as unknown as JevJudgeClient;
-}
-
 function buildOrchestrator(dataHome: string, events: Array<{ stage: string; kind: string }>) {
   const deps: OrchestratorDeps = {
     kernel: fakeKernel(),
     router: fakeRouter(),
-    jev: fakeJev(),
+    decisionPort: {
+      model: 'fake-jev',
+      decide: async (req) => ({
+        answers: Object.fromEntries(
+          Object.keys(req.questions).map((k) => [
+            k,
+            { type: 'choice' as const, choice: 'confirmed', probabilities: { confirmed: 0.9 } },
+          ]),
+        ),
+        model: 'fake-jev',
+        cached: false,
+        latencyMs: 1,
+      }),
+    },
     rolesConfig,
     promptsDir: path.join(repoRoot, 'configs/prompts'),
     dataHome,

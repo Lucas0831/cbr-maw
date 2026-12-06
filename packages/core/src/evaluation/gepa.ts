@@ -184,6 +184,7 @@ export async function createAxGepaEngine(opts: NonNullable<GepaOptions['ax']> = 
       'GEPA 需要 DEEPSEEK_API_KEY / OPENAI_API_KEY 才能调用优化器；离线请注入确定性 GepaEngine。',
     );
   }
+  // biome-ignore lint/style/noRestrictedImports: 仅限离线 GEPA 脚本通过此适配器调用
   const mod = (await import('@ax-llm/ax')) as unknown as AxModule;
   const service = mod.ai({
     name: 'openai',

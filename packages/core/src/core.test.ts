@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PermissionGate } from './agents/gate/permission-gate.js';
-import { JevJudgeClient } from './llm/jev.js';
+import { createDecisionPort, verifyClaimWithPort } from './llm/decision-port.js';
 import { FileSecretStore } from './secrets/secret-store.js';
 import { runAblationExperiment, exportExperimentReport } from './experiments/runner.js';
 
@@ -21,8 +21,8 @@ describe('core domain', () => {
   });
 
   it('falls back honestly to RuleGate when JEV key is missing', async () => {
-    const jev = new JevJudgeClient(new FileSecretStore('/tmp/cbr-test-empty'));
-    const res = await jev.verifyClaim('市场压力抬升', 'ev_1: CFSI=1.2');
+    const port = createDecisionPort({ secrets: new FileSecretStore('/tmp/cbr-test-empty') });
+    const res = await verifyClaimWithPort(port, '市场压力抬升', 'ev_1: CFSI=1.2');
     expect(res.judge_available).toBe(false);
     expect(res.confidence).toBeNull();
     // 治理红线：裁判不可用时证据非空也绝不判 confirmed，统一 undecided。

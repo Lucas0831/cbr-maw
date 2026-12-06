@@ -11,7 +11,7 @@ license = "MIT"
 [dependencies]
 duckdb = { version = "1", features = ["bundled", "chrono"] }
 serde = { version = "1", features = ["derive"] }
-# float_roundtrip：与 Python/旧版一致地解析高精度浮点（默认实现会丢末位，
+# float_roundtrip：与基准向量一致地解析高精度浮点（默认实现会丢末位，
 # 例如 38.050000000000004 → 38.05，直接破坏哈希与分位并列判定）。
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.11"

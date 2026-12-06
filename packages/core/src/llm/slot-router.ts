@@ -1,6 +1,6 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
-import { generateText, streamText } from 'ai';
+import { extractJsonMiddleware, generateText, parsePartialJson, streamText, wrapLanguageModel } from 'ai';
 import type { SecretStore } from '../secrets/secret-store.js';
 
 export type ModelSlot = 'long_context_causal' | 'strict_tool_call' | 'multimodal_fast' | 'reflection';
@@ -153,7 +153,8 @@ export class SlotRouter {
     latencyMs: number;
   }> {
     const started = Date.now();
-    const { model } = await this.resolveModel(params.slot);
+    const { model: rawModel } = await this.resolveModel(params.slot);
+    const model = wrapLanguageModel({ model: rawModel as never, middleware: extractJsonMiddleware() });
     try {
       const res = await generateText({
         model,
@@ -167,10 +168,9 @@ export class SlotRouter {
         throw new LlmFailure('truncated', '模型在输出结论前耗尽 token 预算，请在设置中提高单次生成上限。');
       }
 
-      const stripped = stripJsonFence(res.text);
       let parsed: unknown;
       try {
-        parsed = JSON.parse(stripped);
+        parsed = JSON.parse(res.text);
       } catch {
         throw new LlmFailure('invalidOutput', '模型输出不是合法 JSON，已按零 Mock 规范拒收。');
       }
@@ -215,7 +215,8 @@ export class SlotRouter {
     latencyMs: number;
   }> {
     const started = Date.now();
-    const { model } = await this.resolveModel(params.slot);
+    const { model: rawModel } = await this.resolveModel(params.slot);
+    const model = wrapLanguageModel({ model: rawModel as never, middleware: extractJsonMiddleware() });
     try {
       const res = streamText({
         model,
@@ -230,26 +231,35 @@ export class SlotRouter {
       for await (const chunk of res.textStream) {
         if (params.abortSignal?.aborted) throw new LlmFailure('timeout', '研判已停止。', false);
         buffer += chunk;
-        for (const [key, field] of FIELD_KEYS) {
-          const partials = partialStringValues(buffer, key);
-          partials.forEach((value, index) => {
-            const id = `${key}:${index}`;
+        const { value: partial } = await parsePartialJson(buffer);
+        if (partial && typeof partial === 'object' && !Array.isArray(partial)) {
+          const obj = partial as Record<string, unknown>;
+          const emitStr = (id: string, field: 'headline' | 'rationale' | 'claim', val: unknown) => {
+            if (typeof val !== 'string') return;
             const prev = emitted.get(id) ?? 0;
-            if (value.length > prev) {
-              params.onFieldDelta?.({ field, delta: value.slice(prev) });
-              emitted.set(id, value.length);
+            if (val.length > prev) {
+              params.onFieldDelta?.({ field, delta: val.slice(prev) });
+              emitted.set(id, val.length);
             }
-          });
+          };
+          emitStr('headline:0', 'headline', obj.headline);
+          emitStr('action_rationale:0', 'rationale', obj.action_rationale);
+          if (Array.isArray(obj.claims)) {
+            obj.claims.forEach((c, idx) => {
+              if (c && typeof c === 'object') {
+                emitStr(`text:${idx}`, 'claim', (c as Record<string, unknown>).text);
+              }
+            });
+          }
         }
       }
       const text = await res.text;
       if (!text.trim()) {
         throw new LlmFailure('truncated', '模型在输出结论前耗尽 token 预算，请在设置中提高单次生成上限。');
       }
-      const stripped = stripJsonFence(text);
       let parsed: unknown;
       try {
-        parsed = JSON.parse(stripped);
+        parsed = JSON.parse(text);
       } catch {
         throw new LlmFailure('invalidOutput', '模型输出不是合法 JSON，已按零 Mock 规范拒收。');
       }
@@ -291,76 +301,4 @@ export class SlotRouter {
       abortSignal: params.abortSignal,
     });
   }
-}
-
-/** 自然语言字段映射：JSON 键 → 前端呈现字段。 */
-const FIELD_KEYS: Array<[string, 'headline' | 'rationale' | 'claim']> = [
-  ['headline', 'headline'],
-  ['action_rationale', 'rationale'],
-  ['text', 'claim'],
-];
-
-/**
- * 从可能被截断的 JSON 文本中提取某个键的所有字符串值（按出现顺序）。
- * 只做容错扫描，不要求 JSON 合法；未闭合字符串返回已到达的部分。
- */
-function partialStringValues(buffer: string, key: string): string[] {
-  const out: string[] = [];
-  const needle = `"${key}"`;
-  let from = 0;
-  for (;;) {
-    const k = buffer.indexOf(needle, from);
-    if (k < 0) break;
-    let i = k + needle.length;
-    while (i < buffer.length && /\s/.test(buffer[i] ?? '')) i += 1;
-    if (buffer[i] !== ':') {
-      from = k + needle.length;
-      continue;
-    }
-    i += 1;
-    while (i < buffer.length && /\s/.test(buffer[i] ?? '')) i += 1;
-    if (buffer[i] !== '"') {
-      from = k + needle.length;
-      continue;
-    }
-    i += 1;
-    let value = '';
-    let closed = false;
-    while (i < buffer.length) {
-      const ch = buffer[i] as string;
-      if (ch === '"') {
-        closed = true;
-        break;
-      }
-      if (ch === '\\') {
-        const next = buffer[i + 1];
-        if (next === undefined) break;
-        if (next === 'u') {
-          const hex = buffer.slice(i + 2, i + 6);
-          if (!/^[0-9a-fA-F]{4}$/.test(hex)) break;
-          value += String.fromCharCode(Number.parseInt(hex, 16));
-          i += 6;
-          continue;
-        }
-        const map: Record<string, string> = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f' };
-        value += map[next] ?? next;
-        i += 2;
-        continue;
-      }
-      value += ch;
-      i += 1;
-    }
-    out.push(value);
-    if (!closed) break;
-    from = i + 1;
-  }
-  return out;
-}
-
-function stripJsonFence(raw: string): string {
-  const t = raw.trim();
-  if (!t.startsWith('```')) return t;
-  const start = t.indexOf('{');
-  const end = t.lastIndexOf('}');
-  return start >= 0 && end > start ? t.slice(start, end + 1) : t;
 }

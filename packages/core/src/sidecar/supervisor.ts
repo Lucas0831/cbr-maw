@@ -1,7 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { CONTRACT_VERSION } from '@cbr-maw/contracts';
-import { JSONRPCClient, JSONRPCServer } from 'json-rpc-2.0';
+import { JSONRPCClient } from 'json-rpc-2.0';
 
 export interface SidecarOptions {
   name: 'kernel' | 'collector';
@@ -247,6 +247,3 @@ export class SidecarSupervisor {
     return this.opts.workspace;
   }
 }
-
-// Keep unused import referenced for future bidirectional notifications
-export { JSONRPCServer };

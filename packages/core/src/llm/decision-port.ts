@@ -1,7 +1,19 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { experimental_decide } from 'ai';
 import type { SecretStore } from '../secrets/secret-store.js';
+
+type Experimental_DecisionModelV4 = Extract<
+  Parameters<typeof experimental_decide>[0]['model'],
+  { doDecide: unknown }
+>;
+type Experimental_DecisionModelV4Answer = Awaited<
+  ReturnType<Experimental_DecisionModelV4['doDecide']>
+>['answers'][string];
+type Experimental_DecisionModelV4Question = Parameters<
+  Experimental_DecisionModelV4['doDecide']
+>[0]['questions'][string];
 
 /**
  * JEV 统一决策层（DecisionPort）。
@@ -122,11 +134,78 @@ class JevDecisionPort implements DecisionPort {
   readonly model: string;
   private readonly cache = new Map<string, CachedAnswer>();
   private readonly timeoutMs: number;
+  private readonly decisionModel: Experimental_DecisionModelV4;
 
   constructor(private readonly opts: DecisionPortOptions) {
     this.model = opts.model ?? process.env.JEV_MODEL ?? 'jev-1.14.0';
     this.timeoutMs = opts.timeoutMs ?? 15_000;
     this.loadCache();
+    this.decisionModel = {
+      specificationVersion: 'v4',
+      provider: 'typesafe',
+      modelId: this.model,
+      supportedQuestionTypes: ['choice', 'boolean', 'score'],
+      doDecide: async (options) => {
+        const key0 = await this.opts.secrets.get('TYPESAFE_API_KEY');
+        if (!key0) {
+          return {
+            answers: refusalFor(options.questions as unknown as Record<string, DecisionQuestion>) as Record<
+              string,
+              Experimental_DecisionModelV4Answer
+            >,
+            warnings: [{ type: 'other', message: 'TYPESAFE_API_KEY missing' }],
+          };
+        }
+        const baseUrl = (this.opts.baseUrl ?? process.env.JEV_BASE_URL ?? 'https://api.typesafe.ai').replace(
+          /\/$/,
+          '',
+        );
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+        options.abortSignal?.addEventListener('abort', () => controller.abort(), { once: true });
+        try {
+          const stateText = typeof options.state === 'string' ? options.state : JSON.stringify(options.state);
+          const resp = await fetch(`${baseUrl}/v1/systemone`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${key0}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify(
+              toSystemOneBody(this.model, {
+                state: stateText,
+                questions: options.questions as unknown as Record<string, DecisionQuestion>,
+              }),
+            ),
+            signal: controller.signal,
+          });
+          if (!resp.ok) {
+            return {
+              answers: refusalFor(options.questions as unknown as Record<string, DecisionQuestion>) as Record<
+                string,
+                Experimental_DecisionModelV4Answer
+              >,
+              warnings: [{ type: 'other', message: `http_${resp.status}` }],
+            };
+          }
+          const data = await resp.json();
+          return {
+            answers: parseAnswers(
+              data,
+              options.questions as unknown as Record<string, DecisionQuestion>,
+            ) as Record<string, Experimental_DecisionModelV4Answer>,
+            warnings: [],
+          };
+        } catch {
+          return {
+            answers: refusalFor(options.questions as unknown as Record<string, DecisionQuestion>) as Record<
+              string,
+              Experimental_DecisionModelV4Answer
+            >,
+            warnings: [{ type: 'other', message: 'request_failed' }],
+          };
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+    };
   }
 
   private get cacheFile(): string | null {
@@ -167,52 +246,33 @@ class JevDecisionPort implements DecisionPort {
       return { answers: hit.answers, model: hit.model, cached: true, latencyMs: 0 };
     }
 
-    const key0 = await this.opts.secrets.get('TYPESAFE_API_KEY');
-    if (!key0) {
-      const answers = refusalFor(req.questions);
-      this.trace({ ts: new Date().toISOString(), key, model: this.model, outcome: 'no_key', answers });
-      return { answers, model: this.model, cached: false, latencyMs: Date.now() - started };
-    }
-
-    const baseUrl = (this.opts.baseUrl ?? process.env.JEV_BASE_URL ?? 'https://api.typesafe.ai').replace(
-      /\/$/,
-      '',
-    );
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    req.abortSignal?.addEventListener('abort', () => controller.abort(), { once: true });
-
     try {
-      const resp = await fetch(`${baseUrl}/v1/systemone`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${key0}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(toSystemOneBody(this.model, req)),
-        signal: controller.signal,
+      const result = await experimental_decide({
+        model: this.decisionModel,
+        state: req.state,
+        questions: req.questions as Record<string, Experimental_DecisionModelV4Question>,
+        abortSignal: req.abortSignal,
+        maxRetries: 0,
       });
-      if (!resp.ok) {
-        const answers = refusalFor(req.questions);
-        this.trace({
-          ts: new Date().toISOString(),
-          key,
-          model: this.model,
-          outcome: `http_${resp.status}`,
-          answers,
-        });
-        return { answers, model: this.model, cached: false, latencyMs: Date.now() - started };
-      }
-      const data = await resp.json();
-      const answers = parseAnswers(data, req.questions);
+      const answers = result.answers as unknown as Record<string, DecisionAnswer>;
+      const hasNonRefusal = Object.values(answers).some((a) => a.type !== 'refusal');
       const entry: CachedAnswer = { answers, model: this.model, at: new Date().toISOString() };
-      this.cache.set(key, entry);
-      this.persistCache();
-      this.trace({ ts: entry.at, key, model: this.model, outcome: 'ok', answers });
+      if (hasNonRefusal) {
+        this.cache.set(key, entry);
+        this.persistCache();
+      }
+      this.trace({
+        ts: entry.at,
+        key,
+        model: this.model,
+        outcome: hasNonRefusal ? 'ok' : 'refusal',
+        answers,
+      });
       return { answers, model: this.model, cached: false, latencyMs: Date.now() - started };
     } catch {
       const answers = refusalFor(req.questions);
       this.trace({ ts: new Date().toISOString(), key, model: this.model, outcome: 'error', answers });
       return { answers, model: this.model, cached: false, latencyMs: Date.now() - started };
-    } finally {
-      clearTimeout(timer);
     }
   }
 }
@@ -244,6 +304,58 @@ export function interpretChoice(
     return { choice: null, confidence, undecided: true };
   }
   return { choice: answer.choice, confidence, undecided: false };
+}
+
+export interface JevVerdict {
+  choice: 'confirmed' | 'refuted' | 'uncertain' | 'undecided';
+  confidence: number | null;
+  judge_available: boolean;
+  rationale: string;
+}
+
+export async function verifyClaimWithPort(
+  port: DecisionPort | undefined,
+  claimText: string,
+  evidenceText: string,
+): Promise<JevVerdict> {
+  if (!port) {
+    return {
+      choice: 'undecided',
+      confidence: null,
+      judge_available: false,
+      rationale: '裁判不可用（未使用模型判断，无置信度）：未配置 DecisionPort，需人工审核。',
+    };
+  }
+  const res = await port.decide({
+    state: JSON.stringify({ claim: claimText, evidence: evidenceText }),
+    questions: {
+      verdict: {
+        type: 'choice',
+        instructions: '判断该风险主张是否得到所附证据的严格支持。',
+        criteria: {
+          confirmed: '证据明确支持该主张',
+          refuted: '证据与该主张相矛盾',
+          uncertain: '证据不足以判定',
+        },
+      },
+    },
+  });
+  const ans = res.answers.verdict;
+  if (!ans || ans.type !== 'choice') {
+    return {
+      choice: 'undecided',
+      confidence: null,
+      judge_available: false,
+      rationale: '裁判不可用（未使用模型判断，无置信度）：返回非 choice 或拒绝，需人工审核。',
+    };
+  }
+  const choice = ans.choice === 'confirmed' || ans.choice === 'refuted' ? ans.choice : 'uncertain';
+  return {
+    choice,
+    confidence: ans.probabilities?.[ans.choice] ?? null,
+    judge_available: true,
+    rationale: `JEV 语义裁判 (${res.model}) 判定为 ${choice}`,
+  };
 }
 
 export interface ClaimVerdictInput {

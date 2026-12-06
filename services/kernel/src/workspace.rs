@@ -158,6 +158,13 @@ impl Workspace {
         Ok(ws)
     }
 
+    /// 创建只读查询用共享连接句柄（底层共享同一 DuckDB 实例，避免只读查询与主写句柄争用）。
+    pub fn read_conn(&self) -> Result<Connection> {
+        self.conn
+            .try_clone()
+            .map_err(|e| KernelError::internal(format!("克隆只读连接失败: {e}")))
+    }
+
     fn initialize_schema(&self) -> Result<()> {
         self.conn
             .execute_batch(SCHEMA_SQL)

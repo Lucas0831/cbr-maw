@@ -1,8 +1,11 @@
 import type { AciErr, AnalysisMode, DecisionCard } from '@cbr-maw/contracts';
 import { shouldEscalateToHuman } from '../llm/control-points.js';
+import type { OsintBridge } from '../runtime/context.js';
 import type { SidecarSupervisor } from '../sidecar/supervisor.js';
 import { aciErr } from './envelope.js';
+import { handleVerbFetch } from './fetch-verb.js';
 import type { AciContext, AciGate } from './gate.js';
+import { handleVerbRead } from './read-handlers.js';
 
 /**
  * ACI 动词实现（8 个常驻动词）。
@@ -46,6 +49,8 @@ export interface VerbDeps {
   gate: AciGate;
   /** 会话工作区绝对路径。 */
   workspaceDir: string;
+  /** 桌面端安全域 B OSINT 沙箱桥（由 Main oRPC 提供）。 */
+  osint?: OsintBridge;
   /** 可选：本地待审收件箱（桌面端注入；服务端无 UI 时可缺省）。 */
   inbox?: import('../collab/inbox.js').ProposalInbox;
   /** 可选：JEV 决策层，用于 L0 动作的 HITL 升级判定；缺省不做升级判定。 */
@@ -85,14 +90,6 @@ export interface VerbResult {
   payload: unknown;
   /** 是否污染了上下文（读到不可信内容）。 */
   tainted?: boolean;
-}
-
-function unsupported(verb: string): AciErr {
-  return aciErr({
-    kind: 'E_INVALID_PARAMS',
-    reason: `动词 ${verb} 在当前宿主未启用`,
-    hint: '该能力依赖桌面端 OSINT 沙箱或人审收件箱；浏览器/服务端模式暂不可用。',
-  });
 }
 
 /**
@@ -188,199 +185,16 @@ export async function verbRead(
   ctx: AciContext,
   input: { uri: string; offset?: number; limit?: number },
 ): Promise<VerbResult> {
-  const { parseUri } = await import('./uri.js');
-  const parsed = parseUri(input.uri);
-  if (!parsed) {
-    return {
-      payload: aciErr({
-        kind: 'E_INVALID_PARAMS',
-        reason: `无法解析 URI：${input.uri}`,
-        hint: 'URI 形如 series://<id>、ev://<id>、kb://<chunk>、ws://<rel_path>、view://current。',
-      }),
-    };
-  }
-  const offset = Math.max(input.offset ?? 0, 0);
-  const limit = Math.min(Math.max(input.limit ?? 40, 1), 200);
-
-  if (parsed.scheme === 'view') {
-    return {
-      payload: {
-        ok: true,
-        handle: input.uri,
-        as_of: ctx.asOf,
-        summary: 'view://current 由前端在下一轮对话中注入，服务端不持有页面快照。',
-        preview: null,
-      },
-    };
-  }
-
-  if (parsed.scheme === 'series') {
-    try {
-      const res = (await deps.kernel.request('db.query', {
-        view: 'series_catalog',
-        filters: { series_id: parsed.path },
-        as_of: ctx.asOf,
-        limit: 1,
-      })) as { columns?: string[]; rows?: unknown[][] };
-      if (!res?.rows?.length) {
-        const suggestions = await suggestSeries(deps, parsed.path);
-        return {
-          payload: aciErr({
-            kind: 'E_NOT_FOUND',
-            reason: `序列 ${parsed.path} 不在目录中`,
-            hint: '用返回的 suggestions 中的合法 series_id 重试。',
-            suggestions,
-          }),
-        };
-      }
-      return {
-        payload: {
-          ok: true,
-          handle: input.uri,
-          as_of: ctx.asOf,
-          summary: `序列目录元信息（${res.columns?.join(', ') ?? ''}）`,
-          preview: res.rows[0],
-          provenance: { source: 'series_catalog' },
-        },
-      };
-    } catch (err) {
-      return {
-        payload: aciErr({
-          kind: 'E_DATA_MISSING',
-          reason: err instanceof Error ? err.message : String(err),
-          hint: '内核未就绪或工作区为空。',
-          retryable: true,
-        }),
-      };
-    }
-  }
-
-  if (parsed.scheme === 'ws') {
-    const { createArtifactStore } = await import('./envelope.js');
-    const store = createArtifactStore(deps.workspaceDir);
-    const content = store.read(parsed.path);
-    if (content === null) {
-      return {
-        payload: aciErr({
-          kind: 'E_NOT_FOUND',
-          reason: `工作区文件不存在：${parsed.path}`,
-          hint: '先用 note 写入，或检查 ws:// 路径拼写。',
-        }),
-      };
-    }
-    const lines = content.split('\n');
-    const slice = lines.slice(offset, offset + limit).join('\n');
-    return {
-      payload: {
-        ok: true,
-        handle: input.uri,
-        as_of: ctx.asOf,
-        summary: `工作区文件 ${parsed.path}（第 ${offset}-${offset + limit} 行 / 共 ${lines.length} 行）`,
-        preview: slice,
-        cursor: offset + limit < lines.length ? String(offset + limit) : null,
-        provenance: { source: 'workspace' },
-      },
-    };
-  }
-
-  if (parsed.scheme === 'bb') {
-    // 黑板条目：仅已晋升（promoted）的提案对正式读取可见；候选/驳回显式报错。
-    if (!deps.inbox) {
-      return {
-        payload: aciErr({
-          kind: 'E_NOT_FOUND',
-          reason: '黑板读取需要本地收件箱（桌面端运行时）',
-          hint: '当前宿主未启用提案收件箱；请使用 find 检索已入库材料。',
-        }),
-      };
-    }
-    const proposal = deps.inbox.get(parsed.path);
-    if (!proposal) {
-      return {
-        payload: aciErr({
-          kind: 'E_NOT_FOUND',
-          reason: `黑板条目 ${parsed.path} 不存在`,
-          hint: '用 find targets=["blackboard"] 检索已晋升条目。',
-        }),
-      };
-    }
-    if (proposal.status !== 'promoted') {
-      return {
-        payload: aciErr({
-          kind: 'E_PERMISSION_DENIED',
-          reason: `黑板条目 ${parsed.path} 状态为 ${proposal.status}，尚未晋升`,
-          hint: '候选提案需经本地收件箱人工批准后方可正式读取。',
-        }),
-      };
-    }
-    return {
-      payload: {
-        ok: true,
-        handle: input.uri,
-        as_of: ctx.asOf,
-        summary: `黑板条目 ${parsed.path}（${proposal.target}/${proposal.kind}）`,
-        preview: {
-          content: proposal.payload,
-          evidence_uris: proposal.evidence_uris,
-          max_source_as_of: proposal.max_source_as_of,
-          provenance: proposal.provenance,
-        },
-        provenance: { source: 'blackboard', derived_from: proposal.max_source_as_of },
-      },
-    };
-  }
-
-  // ev / kb / mem / wiki / web / run：由 harness 的存储适配层按需接入；
-  // 在尚未接线时显式报错，而不是返回空壳数据。
-  return {
-    payload: aciErr({
-      kind: 'E_NOT_FOUND',
-      reason: `${parsed.scheme}:// 资源读取尚未接线`,
-      hint: '当前可用：series://（目录元信息）、ws://（会话工作区）、bb://（已晋升黑板）、view://current。',
-    }),
-  };
+  return handleVerbRead(deps, ctx, input);
 }
 
-async function suggestSeries(deps: VerbDeps, q: string): Promise<string[]> {
-  try {
-    const res = (await deps.kernel.request('series.suggest', { q, limit: 3 })) as {
-      suggestions?: Array<{ series_id?: string }>;
-    };
-    return (res?.suggestions ?? [])
-      .map((s) => s.series_id)
-      .filter((id): id is string => typeof id === 'string')
-      .map((id) => `series://${id}`);
-  } catch {
-    return [];
-  }
-}
-
-/** `fetch`：外部抓取。静态走 Go cbr-net；浏览器渲染走桌面 OSINT 沙箱。 */
+/** `fetch`：外部抓取。浏览器渲染走桌面 OSINT 沙箱。 */
 export async function verbFetch(
   deps: VerbDeps,
   ctx: AciContext,
   input: { url: string; mode: 'static' | 'browser'; extract?: string; capture_xhr?: boolean },
 ): Promise<VerbResult> {
-  const human = deps.gate.requiresHumanForEgress(ctx, { url: input.url });
-  if (human) {
-    return {
-      payload: aciErr({
-        kind: 'E_NEED_LOGIN',
-        reason: human,
-        hint: '调用 ask_human 触发审批卡，由用户确认后再抓取。',
-      }),
-    };
-  }
-  if (input.mode === 'browser') {
-    return { payload: unsupported('fetch(browser)') };
-  }
-  return {
-    payload: aciErr({
-      kind: 'E_NOT_FOUND',
-      reason: '静态抓取尚未接线到 cbr-net',
-      hint: '当前版本先用 knowledge.recall 检索已入库材料；OSINT 抓取在 Phase 2 上线。',
-    }),
-  };
+  return handleVerbFetch(deps, ctx, input);
 }
 
 /** `note`：创建、追加或局部编辑会话工作区文件。 */

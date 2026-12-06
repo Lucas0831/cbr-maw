@@ -7,10 +7,10 @@ import type {
   EvidenceItem,
   RiskLevel,
   RoleRiskCard,
+  RoleStreamEvent,
   RunEvent,
   SemanticCheck,
   StageSnapshot,
-  RoleStreamEvent,
 } from '@cbr-maw/contracts';
 import { Annotation, type BaseCheckpointSaver, END, START, StateGraph } from '@langchain/langgraph';
 import type { CoverageAssessment } from '../research/coverage.js';
