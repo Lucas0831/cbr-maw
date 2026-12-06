@@ -1,44 +1,51 @@
+import type { MarketColorConvention } from '@cbr-maw/contracts';
 import { Button, Dialog, DialogContent, DialogHiddenTitle, Kbd } from '@cbr-maw/design-system';
-import { useQuery } from '@tanstack/react-query';
-import { Check, CircleDot } from 'lucide-react';
+import { Check, CircleDot, Monitor, Moon, Sun } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type React from 'react';
 import { useEffect, useState } from 'react';
 import { WindowControls } from '../../components/WindowControls';
-import { desktopBridge } from '../../lib/desktop';
 import { useSetSpace } from '../../lib/nav';
-import { orpcClient } from '../../lib/orpc';
-import { useUiStore } from '../../store/ui';
-import { ModelRegistryWorkbench } from '../models/ModelRegistryWorkbench';
-import type { RegistryResponse } from '../models/types';
-import { WelcomeStepAppearance } from './WelcomeStepAppearance';
-import { WelcomeStepOverview } from './WelcomeStepOverview';
-import { type StartMode, WelcomeStepReady } from './WelcomeStepReady';
+import { type ThemePreference, useUiStore } from '../../store/ui';
+import { WelcomeModelStep } from './WelcomeModelStep';
 
-type StepId = 'welcome' | 'appearance' | 'key' | 'branch';
+type StepId = 'welcome' | 'appearance' | 'model';
 
-const STEPS: ReadonlyArray<{ id: StepId; code: string; label: string; title: string; subtitle: string }> = [
-  { id: 'welcome', code: '01', label: '概览', title: '', subtitle: '' },
+const STEPS: ReadonlyArray<{ id: StepId; label: string }> = [
+  { id: 'welcome', label: '欢迎' },
+  { id: 'appearance', label: '外观' },
+  { id: 'model', label: '接入模型' },
+];
+
+const THEME_OPTIONS: ReadonlyArray<{
+  id: ThemePreference;
+  label: string;
+  keyHint: string;
+  icon: React.FC<{ className?: string; strokeWidth?: number }>;
+}> = [
+  { id: 'dark', label: '暗色', keyHint: '1', icon: Moon },
+  { id: 'light', label: '浅色', keyHint: '2', icon: Sun },
+  { id: 'system', label: '跟随系统', keyHint: '3', icon: Monitor },
+];
+
+const CONVENTION_OPTIONS: ReadonlyArray<{
+  value: MarketColorConvention;
+  label: string;
+  upClass: string;
+  downClass: string;
+}> = [
+  { value: 'cn', label: '红涨绿跌', upClass: 'text-[var(--danger-ink)]', downClass: 'text-[var(--ok-ink)]' },
   {
-    id: 'appearance',
-    code: '02',
-    label: '外观',
-    title: '外观与配色',
-    subtitle: '',
+    value: 'intl',
+    label: '绿涨红跌',
+    upClass: 'text-[var(--ok-ink)]',
+    downClass: 'text-[var(--danger-ink)]',
   },
   {
-    id: 'key',
-    code: '03',
-    label: '模型',
-    title: '接入模型',
-    subtitle: '配置任意平台密钥，或按研判环节分别指定模型。',
-  },
-  {
-    id: 'branch',
-    code: '04',
-    label: '就绪',
-    title: '准备就绪',
-    subtitle: '',
+    value: 'mono',
+    label: '单色',
+    upClass: 'text-[var(--text-secondary)]',
+    downClass: 'text-[var(--text-tertiary)]',
   },
 ];
 
@@ -55,62 +62,22 @@ export const WelcomeOverlay: React.FC = () => {
     completeOnboarding,
   } = useUiStore();
   const setSpace = useSetSpace();
-
   const [step, setStep] = useState<StepId>('welcome');
-  const [startMode, setStartMode] = useState<StartMode>('checklist');
-
-  const isMac = desktopBridge()?.platform === 'darwin';
-  const stepIndex = STEPS.findIndex((s) => s.id === step);
-  const currentMeta = STEPS[stepIndex] ?? STEPS[0];
-
-  const {
-    data: status,
-    isFetching: statusFetching,
-    refetch: refetchStatus,
-  } = useQuery({
-    queryKey: ['init-status'],
-    queryFn: () => orpcClient.system.initStatus(),
-    enabled: welcomeOpen,
-  });
-
-  const { data: registryRes } = useQuery({
-    queryKey: ['llm-registry'],
-    queryFn: () => orpcClient.system.llmRegistryGet() as Promise<RegistryResponse>,
-    enabled: welcomeOpen,
-  });
 
   useEffect(() => {
-    if (!welcomeOpen) {
-      setStep('welcome');
-    }
+    if (!welcomeOpen) setStep('welcome');
   }, [welcomeOpen]);
 
   const finishOnboarding = () => {
-    completeOnboarding({ mode: startMode });
+    completeOnboarding({ mode: 'checklist' });
     setSpace('situation');
-  };
-
-  const goNext = () => {
-    if (step === 'welcome') setStep('appearance');
-    else if (step === 'appearance') setStep('key');
-    else if (step === 'key') setStep('branch');
-    else finishOnboarding();
-  };
-
-  const goPrev = () => {
-    if (step === 'appearance') setStep('welcome');
-    else if (step === 'key') setStep('appearance');
-    else if (step === 'branch') setStep('key');
   };
 
   useEffect(() => {
     if (!welcomeOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const inEditable = Boolean(
-        target?.closest('input, textarea, select, [role="dialog"]:not([aria-label="首次启动配置"])'),
-      );
-      if (inEditable) return;
+      if (target?.closest('input, textarea, select')) return;
 
       if (step === 'appearance') {
         if (e.key === '1') setThemePreference('dark');
@@ -119,17 +86,20 @@ export const WelcomeOverlay: React.FC = () => {
       }
 
       if (e.key === 'Enter' && !target?.closest('button')) {
-        e.preventDefault();
-        goNext();
+        if (step === 'welcome') {
+          e.preventDefault();
+          setStep('appearance');
+        } else if (step === 'appearance') {
+          e.preventDefault();
+          setStep('model');
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, [welcomeOpen, step, setThemePreference]);
 
   if (!welcomeOpen) return null;
-
-  const primaryLabel = step === 'welcome' ? '开始配置' : step === 'branch' ? '进入工作台' : '继续';
 
   return (
     <Dialog open={welcomeOpen}>
@@ -137,159 +107,173 @@ export const WelcomeOverlay: React.FC = () => {
         variant="fullscreen"
         dismissible={false}
         ariaLabel="首次启动配置"
-        className="flex flex-col overflow-hidden bg-[var(--surface-sunken)]"
+        className="bg-[var(--surface-base)]"
       >
         <DialogHiddenTitle>首次启动配置</DialogHiddenTitle>
 
-        {/* 顶部固定步进导航栏 */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-4 [-webkit-app-region:drag]">
-          <div className={`flex items-center gap-2 ${isMac ? 'pl-20' : ''}`}>
-            <span className="inline-flex size-5 items-center justify-center rounded-[5px] bg-[var(--accent-primary)]">
-              <CircleDot className="size-3 text-[var(--accent-ink)]" strokeWidth={2.2} />
-            </span>
-            <span className="text-body font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
-              CBR-MAW
-            </span>
-          </div>
+        <div className="flex min-h-full flex-col items-center justify-center px-6 py-12">
+          <div className="flex w-full max-w-[440px] flex-col items-center text-center">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex size-5 items-center justify-center rounded-[5px] bg-[var(--accent-primary)]">
+                <CircleDot className="size-3 text-[var(--accent-ink)]" strokeWidth={2.2} />
+              </span>
+              <span className="text-body font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                CBR-MAW
+              </span>
+            </div>
 
-          <nav
-            aria-label="配置步骤"
-            className="hidden items-center gap-1.5 [-webkit-app-region:no-drag] sm:flex"
-          >
-            {STEPS.map((s, idx) => {
-              const active = s.id === step;
-              const passed = idx < stepIndex;
-              return (
-                <div key={s.id} className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setStep(s.id)}
-                    aria-current={active ? 'step' : undefined}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-dense transition-colors duration-[var(--dur-fast)] ${
-                      active
-                        ? 'bg-[var(--surface-elevated)] font-medium text-[var(--text-primary)]'
-                        : passed
-                          ? 'text-[var(--text-secondary)] hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)]'
-                          : 'text-[var(--text-tertiary)] hover:bg-[var(--surface-inset)] hover:text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <span
-                      className={`inline-flex size-4 items-center justify-center rounded-full font-mono-code text-meta ${
-                        active
-                          ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)]'
-                          : passed
-                            ? 'bg-[var(--ok-tint)] text-[var(--ok-ink)]'
-                            : 'border border-[var(--border-default)] text-[var(--text-tertiary)]'
-                      }`}
-                    >
-                      {passed ? <Check className="size-2.5" strokeWidth={2.4} /> : idx + 1}
-                    </span>
-                    <span>{s.label}</span>
-                  </button>
-                  {idx < STEPS.length - 1 ? (
-                    <span aria-hidden className="h-px w-4 bg-[var(--border-subtle)]" />
-                  ) : null}
-                </div>
-              );
-            })}
-          </nav>
-
-          <div className="flex items-center [-webkit-app-region:no-drag]">
-            <WindowControls />
-          </div>
-        </header>
-
-        {/* 中部自适应全画布 */}
-        <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--surface-sunken)] bg-grid-hairline">
-          <div className="mx-auto flex min-h-full w-full max-w-[1160px] flex-col justify-center px-6 py-7 lg:px-8">
             <AnimatePresence mode="wait">
               <motion.div
                 key={step}
                 initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }}
                 animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0 }}
                 exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: EASE }}
-                className="w-full"
+                transition={{ duration: 0.16, ease: EASE }}
+                className="flex w-full flex-col items-center"
               >
-                {currentMeta.title ? (
-                  <div className="mb-5 text-left">
-                    <h1 className="text-title font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
-                      {currentMeta.title}
-                    </h1>
-                    {currentMeta.subtitle ? (
-                      <p className="mt-1 text-dense text-[var(--text-tertiary)]">{currentMeta.subtitle}</p>
-                    ) : null}
-                  </div>
-                ) : null}
-
                 {step === 'welcome' ? (
-                  <WelcomeStepOverview
-                    status={status}
-                    isFetching={statusFetching}
-                    onRefreshStatus={() => void refetchStatus()}
-                  />
+                  <>
+                    <h1 className="mt-8 text-display font-semibold leading-[1.18] tracking-[-0.025em] text-balance text-[var(--text-primary)]">
+                      跨境金融风险
+                      <br />
+                      <span className="text-[var(--text-tertiary)]">看清每天的变化</span>
+                    </h1>
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      className="mt-10 w-full max-w-[220px]"
+                      onClick={() => setStep('appearance')}
+                    >
+                      开始配置
+                    </Button>
+                  </>
                 ) : null}
 
                 {step === 'appearance' ? (
-                  <WelcomeStepAppearance
-                    themePreference={themePreference}
-                    onSelectTheme={setThemePreference}
-                    colorConvention={colorConvention}
-                    onSelectConvention={setColorConvention}
-                  />
+                  <>
+                    <h1 className="mt-7 text-title font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+                      选择外观
+                    </h1>
+
+                    <fieldset
+                      aria-label="外观主题"
+                      className="m-0 mt-7 grid w-full grid-cols-3 gap-2.5 border-0 p-0"
+                    >
+                      {THEME_OPTIONS.map((opt) => {
+                        const selected = themePreference === opt.id;
+                        const Icon = opt.icon;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => setThemePreference(opt.id)}
+                            className={`flex flex-col items-start gap-2.5 rounded-lg border p-3 text-left transition-[border-color,background-color] duration-[var(--dur-fast)] ${
+                              selected
+                                ? 'border-[var(--accent-primary)] bg-[var(--surface-elevated)] ring-1 ring-[var(--accent-primary)]'
+                                : 'border-[var(--border-default)] bg-[var(--surface-inset)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            <div className="flex w-full items-center justify-between">
+                              <Icon className="size-4 text-[var(--text-secondary)]" strokeWidth={1.6} />
+                              {selected ? (
+                                <Check className="size-3.5 text-[var(--text-primary)]" strokeWidth={2.2} />
+                              ) : (
+                                <Kbd>{opt.keyHint}</Kbd>
+                              )}
+                            </div>
+                            <span className="text-dense font-medium text-[var(--text-primary)]">
+                              {opt.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </fieldset>
+
+                    <div className="mt-5 w-full text-left">
+                      <span className="text-meta text-[var(--text-tertiary)]">涨跌配色</span>
+                      <fieldset
+                        aria-label="涨跌配色"
+                        className="m-0 mt-1.5 grid grid-cols-3 gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-inset)] p-1"
+                      >
+                        {CONVENTION_OPTIONS.map((opt) => {
+                          const selected = colorConvention === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setColorConvention(opt.value)}
+                              className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-dense transition-colors duration-[var(--dur-fast)] ${
+                                selected
+                                  ? 'bg-[var(--surface-base)] font-medium text-[var(--text-primary)] shadow-[var(--shadow-e1)]'
+                                  : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              <span>{opt.label}</span>
+                              <span className="text-meta" aria-hidden>
+                                <span className={opt.upClass}>▲</span>
+                                <span className={opt.downClass}>▼</span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </fieldset>
+                    </div>
+
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      className="mt-8 w-full max-w-[220px]"
+                      onClick={() => setStep('model')}
+                    >
+                      继续
+                    </Button>
+                  </>
                 ) : null}
 
-                {step === 'key' ? (
-                  <div className="h-[min(560px,calc(100dvh-230px))] min-h-[420px]">
-                    <ModelRegistryWorkbench />
-                  </div>
-                ) : null}
-
-                {step === 'branch' ? (
-                  <WelcomeStepReady
-                    themePreference={themePreference}
-                    colorConvention={colorConvention}
-                    llmConfigured={Boolean(status?.llm_configured)}
-                    llmProvider={status?.llm_provider}
-                    llmModel={status?.llm_model}
-                    lockModels={registryRes?.registry.lockModels}
-                    obsCount={status?.workspace_obs_count ?? 0}
-                    seriesCount={status?.workspace_series_count ?? 0}
-                    startMode={startMode}
-                    onSelectStartMode={setStartMode}
-                    onJumpStep={(target) => setStep(target)}
-                  />
+                {step === 'model' ? (
+                  <>
+                    <h1 className="mt-7 text-title font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+                      接入模型
+                    </h1>
+                    <div className="mt-6 w-full">
+                      <WelcomeModelStep onComplete={finishOnboarding} />
+                    </div>
+                  </>
                 ) : null}
               </motion.div>
             </AnimatePresence>
+
+            <nav aria-label="引导步骤" className="mt-10 flex items-center justify-center gap-1">
+              {STEPS.map((s, idx) => {
+                const active = s.id === step;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-label={`第 ${idx + 1} 步：${s.label}`}
+                    aria-current={active ? 'step' : undefined}
+                    onClick={() => setStep(s.id)}
+                    className="inline-flex items-center justify-center rounded-full p-1.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <span
+                      aria-hidden
+                      className={`block h-1.5 rounded-full transition-[width,background-color] duration-[var(--dur-base)] ease-[var(--ease-out)] ${
+                        active
+                          ? 'w-6 bg-[var(--accent-primary)]'
+                          : 'w-1.5 bg-[var(--border-strong)] hover:bg-[var(--text-tertiary)]'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </nav>
           </div>
         </div>
 
-        {/* 底部固定操作栏 */}
-        <footer className="flex h-16 shrink-0 items-center justify-between gap-4 border-t border-[var(--border-subtle)] bg-[var(--surface-base)] px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            {step !== 'welcome' ? (
-              <Button variant="ghost" size="md" onClick={goPrev}>
-                上一步
-              </Button>
-            ) : null}
-            <span className="hidden items-center gap-1.5 text-meta text-[var(--text-tertiary)] sm:inline-flex">
-              <Kbd>Enter</Kbd>
-              继续
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            {step === 'key' ? (
-              <Button variant="ghost" size="md" onClick={() => setStep('branch')}>
-                暂不配置
-              </Button>
-            ) : null}
-            <Button variant="primary" size="lg" onClick={goNext}>
-              {primaryLabel}
-            </Button>
-          </div>
-        </footer>
+        <div aria-hidden className="fixed inset-x-0 top-0 h-12 [-webkit-app-region:drag]" />
+        <WindowControls className="fixed right-0 top-0 z-50" />
       </DialogContent>
     </Dialog>
   );
