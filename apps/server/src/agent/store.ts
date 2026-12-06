@@ -283,6 +283,17 @@ export class AgentStore {
     return copy[idx];
   }
 
+  /** 记录/清除当前会话挂起的人工动作；用于刷新后恢复确认卡。 */
+  setPendingAction(id: string, pending: AgentSession['pending_action']): AgentSession | null {
+    const list = this.readIndex();
+    const idx = list.findIndex((s) => s.id === id);
+    if (idx < 0) return null;
+    const copy = [...list];
+    copy[idx] = { ...copy[idx], pending_action: pending, updated_at: nowIso() };
+    this.writeIndex(copy);
+    return copy[idx];
+  }
+
   markSeen(id: string): AgentSession | null {
     const list = this.readIndex();
     const idx = list.findIndex((s) => s.id === id);

@@ -35,7 +35,7 @@ import { ArrowUpDown, Database, FileUp, RefreshCw, Search } from 'lucide-react';
 import React from 'react';
 import { fetchLibrarySources, fetchSituationOverview } from '../../lib/api';
 import { useCaseStore } from '../../store/case';
-import { useRegisterPageContext } from '../../store/pageContext';
+import { useRegisterPageContext, useRegisterViewContext } from '../../store/pageContext';
 import { UploadWizard } from './UploadWizard';
 
 const DIMENSIONS = [
@@ -191,6 +191,13 @@ export const LibraryView: React.FC = () => {
     { label: '缺口', value: String(coverage?.gaps.length ?? 0) },
     { label: '记忆命中', value: hits.length > 0 ? String(hits.length) : '—' },
   ]);
+
+  useRegisterViewContext({
+    resources: selectedSource ? [`kb://${selectedSource.id}`] : [],
+    selection: selectedSource
+      ? { kind: 'row', uri: `kb://${selectedSource.id}`, text: selectedSource.name }
+      : null,
+  });
 
   return (
     <Tabs

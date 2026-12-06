@@ -2,7 +2,7 @@ import type { ViewContext } from '@cbr-maw/contracts';
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { buildCommandTable } from '../lib/commands';
-import { isSpace, SPACE_META, type SpaceId } from '../lib/spaces';
+import { SPACE_META } from '../lib/spaces';
 
 /**
  * 当前主画面的结构化上下文。
@@ -79,15 +79,33 @@ export function useRegisterViewContext(input: ViewContextInput) {
 
 /**
  * 组装发给 Copilot 的结构化 `ViewContext`。
- * 动作列表取当前空间的命令表子集，确保「面板能做」与「Copilot 能做」是同一套。
+ * 导航覆盖全部空间；动作来自命令表与当前页面注册的真实动作，
+ * 确保「页面能做」与「Copilot 能看到」是同一套。
  */
-export function composeViewContext(page: PageContext, view: ViewContextInput, asOf: string): ViewContext {
-  const spaceId = isSpace(page.space) ? (page.space as SpaceId) : null;
-  const actions = buildCommandTable({
-    spaces: spaceId ? [{ id: spaceId, label: SPACE_META[spaceId].label }] : [],
-  })
-    .filter((c) => c.group === '动作' || c.id === `ui.navigate.${spaceId}`)
-    .map((c) => c.id);
+export function composeViewContext(
+  page: PageContext,
+  view: ViewContextInput,
+  asOf: string,
+  pageActions: Array<{ id: string; label: string; risk: 'L0' | 'L1' | 'L2'; enabled?: boolean }> = [],
+): ViewContext {
+  const commands = buildCommandTable({
+    spaces: Object.values(SPACE_META).map((space) => ({ id: space.id, label: space.label })),
+  }).filter((command) => command.group === '动作' || command.id.startsWith('ui.navigate.'));
+
+  const catalog = [
+    ...commands.map((command) => ({
+      id: command.id,
+      label: command.label,
+      risk: command.risk,
+      enabled: command.enabled ?? true,
+    })),
+    ...pageActions.map((action) => ({
+      id: action.id,
+      label: action.label,
+      risk: action.risk,
+      enabled: action.enabled ?? true,
+    })),
+  ].filter((action, index, list) => list.findIndex((item) => item.id === action.id) === index);
 
   return {
     space: page.space,
@@ -97,6 +115,7 @@ export function composeViewContext(page: PageContext, view: ViewContextInput, as
     resources: view.resources ?? [],
     selection: view.selection ?? null,
     ...(view.visible_range ? { visible_range: view.visible_range } : {}),
-    actions,
+    actions: catalog.map((action) => action.id),
+    action_catalog: catalog,
   };
 }

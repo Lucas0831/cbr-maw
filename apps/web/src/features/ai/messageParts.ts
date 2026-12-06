@@ -78,7 +78,7 @@ export function groupSteps(parts: AgentMessagePart[]): StepGroup[] {
       current.reasoning += part.text;
     } else if (part.type === 'text') {
       current.text += part.text;
-    } else {
+    } else if (part.type === 'tool') {
       current.tools.push(part.trace);
     }
   }

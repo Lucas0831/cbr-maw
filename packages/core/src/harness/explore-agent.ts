@@ -4,12 +4,14 @@ import { z } from 'zod';
 import { createDomainTools, DOMAIN_TOOL_NAMES, searchDomainTools } from '../aci/domain-tools.js';
 import type { AciContext, AciGate } from '../aci/gate.js';
 import {
+  type HumanBridge,
   type VerbDeps,
   type VerbResult,
   verbAskHuman,
   verbCite,
   verbFetch,
   verbFind,
+  verbInvestigate,
   verbNote,
   verbPropose,
   verbRead,
@@ -31,7 +33,7 @@ import type { ThreadStore } from './thread-store.js';
 /**
  * 探索轨道。
  *
- * 拓扑：7 个常驻动词 + `tool_search` + 按需激活的 9 个领域工具。
+ * 拓扑：8 个常驻动词 + `tool_search` + 按需激活的 9 个领域工具。
  * 为什么没有 `compute`：见 `aci/domain-tools.ts` 顶部说明。
  *
  * 关键实现点：
@@ -53,6 +55,10 @@ export interface ExploreAgentDeps {
   promptId?: string;
   /** 可选：JEV 决策层，驱动探索停止 / HITL 升级 / 相关性过滤 / UI 模板路由。 */
   decisionPort?: DecisionPort;
+  /** 可选：人工动作桥；Copilot 注入后 `ask_human` 会挂起等待点击。 */
+  humanBridge?: HumanBridge;
+  /** 可选：嵌套协同研判运行器；注入后 `investigate` 可在本轮内直接发起研判。 */
+  investigationRunner?: VerbDeps['investigationRunner'];
   /** 探索步数硬上限（确定性，不消耗决策层）；默认 8。 */
   maxSteps?: number;
   /** OSINT 抓取相关性保留阈值（0–1）；低于该值的内容不进入主上下文。 */
@@ -188,13 +194,15 @@ export function buildAciContext(unit: ResearchUnit, roleId: string, tainted: boo
   };
 }
 
-/** 构建 7 个常驻动词 + tool_search + 领域工具的工具集。 */
+/** 构建 8 个常驻动词 + tool_search + 领域工具的工具集。 */
 export function buildToolset(deps: ExploreAgentDeps, ctx: AciContext): Record<string, Tool> {
   const verbDeps: VerbDeps = {
     kernel: deps.kernel,
     gate: deps.gate,
     workspaceDir: ctx.workspaceDir,
     decisionPort: deps.decisionPort,
+    humanBridge: deps.humanBridge,
+    investigationRunner: deps.investigationRunner,
   };
 
   const coreVerbs = {
@@ -257,13 +265,28 @@ export function buildToolset(deps: ExploreAgentDeps, ctx: AciContext): Record<st
       execute: async (args) => (await verbPropose(verbDeps, ctx, args)).payload,
     }),
     ask_human: tool({
-      description: '触发桌面端 HITL 审批卡（写操作 / need_login / L2 高风险动作）。',
+      description:
+        '请求人工确认并等待点击（L1 本地写 / L2 高风险）。必须带上 action_catalog 里的 action_id；不要声称动作已执行。',
       inputSchema: z.object({
         reason: z.string(),
         action_preview: z.string(),
         risk_level: z.enum(['L1', 'L2']),
+        action_id: z.string().optional(),
       }),
       execute: async (args) => (await verbAskHuman(verbDeps, ctx, args)).payload,
+    }),
+    investigate: tool({
+      description:
+        '在当前对话内发起三主体协同研判（监管 / 机构 / 投资者并行取证与交叉核验）。' +
+        '需求不明确时先向用户确认时点与协作模式；返回 run:// 句柄与结构化摘要。',
+      inputSchema: z.object({
+        as_of: z.string().optional(),
+        mode: z.enum(['collaborative', 'independent', 'single']).optional(),
+        weak_evidence: z.boolean().optional(),
+        scope: z.string().optional(),
+        note: z.string().optional(),
+      }),
+      execute: async (args) => (await verbInvestigate(verbDeps, ctx, args)).payload,
     }),
   };
 
@@ -289,7 +312,7 @@ export async function runExploreTurn(
   const tools = buildToolset(deps, ctx);
   const toolCalls: Array<{ name: string; input: unknown }> = [];
 
-  // 初始只常驻 7 动词 + tool_search；领域工具通过 tool_search 在后续 step 激活。
+  // 初始只常驻 8 动词 + tool_search；领域工具通过 tool_search 在后续 step 激活。
   let activeTools: string[] = [
     'find',
     'read',
@@ -298,6 +321,7 @@ export async function runExploreTurn(
     'cite',
     'propose',
     'ask_human',
+    'investigate',
     'tool_search',
   ];
   const discovered = new Set<string>();
@@ -353,6 +377,7 @@ export async function runExploreTurn(
         'cite',
         'propose',
         'ask_human',
+        'investigate',
         'tool_search',
         ...discovered,
       ];

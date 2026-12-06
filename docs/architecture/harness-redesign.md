@@ -220,7 +220,7 @@ export interface AgentSession {
 | `bb://<entry_id>` | 正式黑板强类型条目 | 按 `info_permissions` + `pit_strict` 过滤 |
 | `ws://<rel_path>` | 当前会话工作区文件/笔记/大结果产物 | 物理隔离在 `sessions/<id>/workspace` |
 | `web://snap/<snap_id>` | 网页/XHR/截图捕获快照 | 经 `cbr-net` 或 Chromium 沙箱落盘并脱敏 |
-| `view://current` | 当前桌面窗口结构化 `ViewContext` | 供 Copilot 读取完整页面与选区对象 |
+| `view://current` | 当前桌面窗口结构化 `ViewContext`（含 `action_catalog`：`id / label / risk / enabled`） | 供 Copilot 读取完整页面、选区对象与可执行动作 |
 | `run://<run_id>` | 历史研判决策卡与事件轨迹 | 只读回溯 |
 
 ### 7.2 八个常驻正交动词 + 按需工具发现
@@ -231,14 +231,25 @@ Agent 默认上下文中只常驻 8 个通用动词（固定 token 极低）；9
 | --- | --- | --- |
 | `find` | 跨资源发现与混合召回（底层对接 `knowledge.recall` 与序列目录） | `query`, `targets[]`（URI 前缀）, `mode`, `limit`, `cursor?` |
 | `read` | 按 URI 或句柄切片读取（含 `view://current`、大表翻页、网页快照分块） | `uri`, `offset?`, `limit?`, `fields?`, `cursor?` |
-| `compute` | 调用已加载的确定性工具或会话态势派生计算，产出 `ev://` 句柄 | `tool`, `params`, `idempotency_key?` |
+| `investigate` | 在当前对话内发起三主体协同研判；过程事件写入同一 SSE，只回传结构化摘要与 `run://` 句柄 | `as_of?`, `mode?`, `weak_evidence?`, `scope?`, `note?` |
 | `fetch` | 发起外部抓取（`static` 走 Go `cbr-net`，`browser` 走 Chromium 沙箱捕获 DOM/XHR/截图） | `url`, `mode`, `extract?`, `capture_xhr?` |
 | `note` | 创建、追加或精准局部编辑会话工作区文件（`ws://`） | `path`, `op` (`write`/`append`/`patch`), `content` |
 | `cite` | 将草稿主张绑定到 `ev://` / `kb://` / `web://` 并实时核验引用合法性 | `claim_text`, `claim_type`, `evidence_uris[]` |
 | `propose` | 向正式黑板或本地 L2 Wiki / Skill 收件箱提交带溯源提案 | `target` (`blackboard`/`wiki`/`skill`), `kind`, `payload`, `evidence_uris[]` |
-| `ask_human` | 触发桌面端 HITL 审批卡（写操作 / `need_login` 弹登录窗 / L2 高风险动作） | `reason`, `action_preview`, `risk_level` (`L1`/`L2`) |
+| `ask_human` | 触发桌面端 HITL 审批卡（写操作 / `need_login` 弹登录窗 / L2 高风险动作）；有 `action_id` 时挂起当前 run 等待点击 | `reason`, `action_preview`, `risk_level` (`L1`/`L2`), `action_id?` |
 
 > **上下文硬注入规则**：`as_of`、`pit_strict`、`session_id`、`role_id` 全部由 Harness 从运行态注入，不向模型暴露字段；同时修改 [services/kernel/src/lib.rs](../../services/kernel/src/lib.rs) 让 `kb.search` 与 `tools.invoke` 缺少 `as_of` 时直接报 `E_INVALID_PARAMS`，消灭缺省值兜底。
+>
+> **挂起继续**：`ask_human` 在注入 `HumanBridge` 时以 Promise 等待人工点击；服务端通过 SSE `action_request` 下发动作卡，`POST /api/agent/action` 解决同一 Promise，run 在原 SSE 内继续。挂起期间每 30 秒心跳、10 分钟超时；run 快照带 `pending_action`，断线重连后可恢复动作卡。
+>
+> **嵌套研判**：宿主向 `VerbDeps` 注入 `investigationRunner` 后，`investigate` 直接驱动编排器；阶段事件以 `stage_snapshot` / `role_stream` 写入当前 run 的 SSE，研判块与画布共用同一事件源。R0 三主体并行，角色思考只下线自然语言字段（headline / rationale / claim），原始 JSON 不外泄。
+
+### 7.2.1 阶段快照与停止语义
+
+- 每个阶段结束推送一条 `StageSnapshot`：`run_id`、`stage`、`status`、`summary`，以及该阶段已确定的 `role_cards` / `shared_evidence` / `semantic_checks` / `conflicts` / `confidence` / `coverage` 子集；缺失字段留空，不补默认值。
+- 快照落盘到 `traces/<run_id>.snapshots.json`，只存阶段产物，不存 token 流；历史回看读这份文件即可还原画布。
+- 停止信号在阶段边界与流式回调中检查：命中后抛出 `InvestigationStoppedError`，保留已达阶段快照，标「未完成 · 未通过交付核验」，不生成决策卡。
+
 
 ### 7.3 统一返回信封与可自纠错报错
 

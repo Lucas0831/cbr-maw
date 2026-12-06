@@ -1,11 +1,11 @@
-import type { AciErr } from '@cbr-maw/contracts';
+import type { AciErr, AnalysisMode, DecisionCard } from '@cbr-maw/contracts';
 import { shouldEscalateToHuman } from '../llm/control-points.js';
 import type { SidecarSupervisor } from '../sidecar/supervisor.js';
 import { aciErr } from './envelope.js';
 import type { AciContext, AciGate } from './gate.js';
 
 /**
- * ACI 动词实现（7 个常驻动词）。
+ * ACI 动词实现（8 个常驻动词）。
  *
  * 设计取舍：
  * - **没有 `compute` 包装层**。9 个确定性工具作为一级工具由 `tool_search`
@@ -14,6 +14,32 @@ import type { AciContext, AciGate } from './gate.js';
  * - `as_of` / `pit_strict` / `session_id` / `role_id` 全部由 Harness 注入，
  *   从不向模型暴露这些字段。
  */
+
+export interface HumanDecision {
+  decision: 'approved' | 'rejected' | 'timeout';
+  /** 人工执行后的简短结果，供模型继续推理。 */
+  result?: string;
+  /** L2 是否完成二次确认。 */
+  confirmed?: boolean;
+}
+
+/** Copilot 挂起等待人工点击的桥；没有桥时 `ask_human` 保持旧行为。 */
+export interface HumanBridge {
+  request(input: {
+    reason: string;
+    action_preview: string;
+    risk_level: 'L1' | 'L2';
+    action_id?: string;
+  }): Promise<HumanDecision>;
+}
+
+/** 嵌套协同研判的执行结果；由宿主注入的运行器返回。 */
+export interface InvestigationRunResult {
+  run_id: string;
+  status: 'done' | 'stopped' | 'failed';
+  card: DecisionCard | null;
+  summary: string;
+}
 
 export interface VerbDeps {
   kernel: SidecarSupervisor;
@@ -24,12 +50,34 @@ export interface VerbDeps {
   inbox?: import('../collab/inbox.js').ProposalInbox;
   /** 可选：JEV 决策层，用于 L0 动作的 HITL 升级判定；缺省不做升级判定。 */
   decisionPort?: import('../llm/decision-port.js').DecisionPort;
+  /** 可选：人工动作桥；Copilot 聊天注入后 `ask_human` 会挂起等待点击。 */
+  humanBridge?: HumanBridge;
   /** 提案的额外溯源（agent_id / scope），缺省用会话派生值。 */
   provenance?: { agent_id?: string; scope?: import('@cbr-maw/contracts').SessionScope };
+  /**
+   * 可选：嵌套协同研判运行器。由宿主注入，内部驱动编排器并把阶段事件
+   * 推给同一 SSE 流；缺省时 `investigate` 显式报错，不伪造结论。
+   */
+  investigationRunner?: (input: {
+    asOf: string;
+    mode: AnalysisMode;
+    weakEvidence: boolean;
+    scope?: string;
+    note?: string;
+  }) => Promise<InvestigationRunResult>;
 }
 
-/** 7 个常驻动词的名称（不含 `tool_search`，它由 harness 单独注册）。 */
-export const CORE_VERBS = ['find', 'read', 'fetch', 'note', 'cite', 'propose', 'ask_human'] as const;
+/** 8 个常驻动词的名称（不含 `tool_search`，它由 harness 单独注册）。 */
+export const CORE_VERBS = [
+  'find',
+  'read',
+  'fetch',
+  'note',
+  'cite',
+  'propose',
+  'ask_human',
+  'investigate',
+] as const;
 export type CoreVerb = (typeof CORE_VERBS)[number];
 
 export interface VerbResult {
@@ -523,13 +571,44 @@ export async function verbPropose(
   };
 }
 
-/** `ask_human`：触发桌面端 HITL 审批卡。 */
+/** `ask_human`：触发人工确认；Copilot 会挂起等待点击，其余调用保持即时回执。 */
 export async function verbAskHuman(
-  _deps: VerbDeps,
+  deps: VerbDeps,
   ctx: AciContext,
-  input: { reason: string; action_preview: string; risk_level: 'L1' | 'L2' },
+  input: {
+    reason: string;
+    action_preview: string;
+    risk_level: 'L1' | 'L2';
+    action_id?: string;
+  },
 ): Promise<VerbResult> {
   // 门卫硬约束：L1/L2 由权限表静态触发，JEV 只能升级不能降级。
+  if (deps.humanBridge) {
+    const decision = await deps.humanBridge.request(input);
+    return {
+      payload: {
+        ok: decision.decision !== 'timeout',
+        decision: decision.decision,
+        confirmed: decision.confirmed ?? false,
+        result: decision.result ?? null,
+        as_of: ctx.asOf,
+        summary:
+          decision.decision === 'approved'
+            ? `人工已批准并执行：${input.action_preview}`
+            : decision.decision === 'rejected'
+              ? `人工已驳回：${input.reason}`
+              : `等待人工确认超时：${input.reason}`,
+        preview: {
+          action_id: input.action_id ?? null,
+          risk_level: input.risk_level,
+          action_preview: input.action_preview,
+        },
+        provenance: { source: 'hitl' },
+      },
+      tainted: false,
+    };
+  }
+
   return {
     payload: {
       ok: true,
@@ -541,4 +620,85 @@ export async function verbAskHuman(
     },
     tainted: false,
   };
+}
+
+/**
+ * `investigate`：在同一轮对话内发起三主体协同研判。
+ *
+ * 结果只回传结构化摘要与 `run://` 句柄；过程事件由注入的运行器直接写入
+ * 当前 SSE，因此不使用本动词的 payload 承载阶段明细。
+ */
+export async function verbInvestigate(
+  deps: VerbDeps,
+  ctx: AciContext,
+  input: {
+    as_of?: string;
+    mode?: AnalysisMode;
+    weak_evidence?: boolean;
+    scope?: string;
+    note?: string;
+  },
+): Promise<VerbResult> {
+  if (!deps.investigationRunner) {
+    return {
+      payload: aciErr({
+        kind: 'E_NOT_FOUND',
+        reason: '当前宿主未启用协同研判运行器',
+        hint: '该能力需要服务端注入编排器；请改用 find / read 获取现有研判档案。',
+      }),
+    };
+  }
+  const asOf = input.as_of ?? ctx.asOf;
+  try {
+    const res = await deps.investigationRunner({
+      asOf,
+      mode: input.mode ?? 'collaborative',
+      weakEvidence: input.weak_evidence ?? false,
+      scope: input.scope,
+      note: input.note,
+    });
+    if (res.status === 'stopped') {
+      return {
+        payload: aciErr({
+          kind: 'E_TIMEOUT',
+          reason: `研判已停止：${res.summary}`,
+          hint: '阶段快照已保留；如需完整结论请重新发起。',
+          retryable: true,
+        }),
+      };
+    }
+    const card = res.card;
+    return {
+      payload: {
+        ok: true,
+        handle: `run://${res.run_id}`,
+        as_of: asOf,
+        summary: res.summary,
+        preview: card
+          ? {
+              run_id: card.run_id,
+              risk_level: card.risk_level,
+              confidence: card.confidence,
+              cfsi: card.cfsi_value,
+              headline: card.headline,
+              actions: card.role_cards.map((r) => ({
+                role: r.role,
+                action: r.recommended_action,
+                label: r.action_label_zh,
+              })),
+            }
+          : { run_id: res.run_id },
+        provenance: { source: 'investigation-orchestrator' },
+      },
+    };
+  } catch (err) {
+    return {
+      payload: aciErr({
+        kind: 'E_DATA_MISSING',
+        reason: `研判未产出结论：${err instanceof Error ? err.message : String(err)}`,
+        hint: '检查内核与模型配置；缺失数据不会用默认值补齐。',
+        retryable: true,
+      }),
+    };
+  }
 }

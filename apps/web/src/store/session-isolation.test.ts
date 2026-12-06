@@ -4,7 +4,7 @@ import { useRunStore } from './run';
 
 /**
  * 会话隔离验收：
- * 两个不同会话切换时，研判卡、时点、对话与流式事件互不串台。
+ * 两个不同会话切换时，研判卡、时点与流式事件互不串台。
  */
 
 function resetStores() {
@@ -18,10 +18,22 @@ function resetStores() {
   });
   useRunStore.setState({
     activeKey: '__default__',
-    byKey: { __default__: { isRunning: false, runEvents: [], chatTurns: [] } },
+    byKey: {
+      __default__: {
+        isRunning: false,
+        runEvents: [],
+        snapshots: [],
+        roleStreams: [],
+        hoverRole: null,
+        focusRole: null,
+      },
+    },
     isRunning: false,
     runEvents: [],
-    chatTurns: [],
+    snapshots: [],
+    roleStreams: [],
+    hoverRole: null,
+    focusRole: null,
   });
 }
 
@@ -55,25 +67,24 @@ describe('session-scoped state isolation', () => {
     expect(useCaseStore.getState().currentCard?.run_id).toBe('run_s2');
   });
 
-  it('keeps chat turns and run events separate per session', () => {
+  it('keeps run events separate per session', () => {
     useRunStore.getState().bindSession('s1');
-    useRunStore.getState().addChatTurn({ id: 'm1', role: 'user', content: '会话一的问题' });
     useRunStore.getState().setRunEvents([
       { ts: 't', run_id: 'run_s1', stage: 'R0', kind: 'stage_start', message: 'x' } as never,
     ]);
 
     useRunStore.getState().bindSession('s2');
-    // 新会话对话为空，不串入 s1 的内容。
-    expect(useRunStore.getState().chatTurns).toHaveLength(0);
     expect(useRunStore.getState().runEvents).toHaveLength(0);
-    useRunStore.getState().addChatTurn({ id: 'm2', role: 'user', content: '会话二的问题' });
+    useRunStore.getState().setRunEvents([
+      { ts: 't', run_id: 'run_s2', stage: 'R0', kind: 'stage_start', message: 'y' } as never,
+    ]);
 
     useRunStore.getState().bindSession('s1');
-    expect(useRunStore.getState().chatTurns.map((t) => t.content)).toEqual(['会话一的问题']);
     expect(useRunStore.getState().runEvents).toHaveLength(1);
+    expect(useRunStore.getState().runEvents[0]?.run_id).toBe('run_s1');
 
     useRunStore.getState().bindSession('s2');
-    expect(useRunStore.getState().chatTurns.map((t) => t.content)).toEqual(['会话二的问题']);
+    expect(useRunStore.getState().runEvents[0]?.run_id).toBe('run_s2');
   });
 
   it('binds the default slice for a null session without inheriting the previous one', () => {

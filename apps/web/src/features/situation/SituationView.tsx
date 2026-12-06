@@ -31,7 +31,7 @@ import { fetchSituationOverview, type SituationDimension } from '../../lib/api';
 import { useSetSpace } from '../../lib/nav';
 import { useCssVars } from '../../lib/useCssVar';
 import { useCaseStore } from '../../store/case';
-import { useRegisterPageContext } from '../../store/pageContext';
+import { useRegisterPageContext, useRegisterViewContext } from '../../store/pageContext';
 
 const DIM_ORDER = ['equity', 'bond', 'credit', 'fx', 'crossborder', 'global'] as const;
 
@@ -193,6 +193,10 @@ export const SituationView: React.FC = () => {
   const deteriorating = rankedDims.filter((d) => typeof d.delta === 'number' && d.delta >= 2).slice(0, 3);
   const easing = rankedDims.filter((d) => typeof d.delta === 'number' && d.delta <= -2).slice(0, 3);
   const missing = cfsi?.missing_dims ?? [];
+  const horizonMissing =
+    typeof horizons?.h5 !== 'number' ||
+    typeof horizons?.h10 !== 'number' ||
+    typeof horizons?.h20 !== 'number';
 
   const radarValues = DIM_ORDER.map((key) => {
     const hit = dims.find((d) => d.key === key);
@@ -210,6 +214,10 @@ export const SituationView: React.FC = () => {
     { label: '覆盖', value: coverage ? `${coverage.dimsCovered}/${coverage.dimsTotal} 维` : '—' },
     { label: '最近研判', value: latest ? fmtAgo(latest.created_at) : '无' },
   ]);
+
+  useRegisterViewContext({
+    resources: latest ? [`run://${latest.run_id}`] : [],
+  });
 
   const openRun = (runId: string) => {
     void navigate({
@@ -250,7 +258,12 @@ export const SituationView: React.FC = () => {
                 <RefreshCw className={`size-3 ${isFetching ? 'animate-spin' : ''}`} strokeWidth={1.6} />
                 刷新
               </Button>
-              <Button variant="primary" size="md" onClick={() => setSpace('investigation')}>
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => setSpace('investigation')}
+                data-tutorial="situation-start"
+              >
                 <Activity className="size-3.5" strokeWidth={1.8} />
                 发起研判
               </Button>
@@ -259,7 +272,10 @@ export const SituationView: React.FC = () => {
         />
 
         {/* 今日态势条：压力位置 / 预警窗口 / 需要你处理 */}
-        <section className="grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,1fr)]">
+        <section
+          data-tutorial="situation-today"
+          className="grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,1fr)]"
+        >
           <Surface padding="sm">
             <div className="flex items-center justify-between gap-2">
               <span className="text-dense font-semibold text-[var(--text-primary)]">压力分位</span>
@@ -319,6 +335,11 @@ export const SituationView: React.FC = () => {
                 );
               })}
             </div>
+            {horizonMissing ? (
+              <p className="mt-1.5 text-meta leading-relaxed text-[var(--text-tertiary)]">
+                未接入的期限缺少预测数据，补齐资料库后重算。
+              </p>
+            ) : null}
           </Surface>
 
           <Surface padding="sm">
@@ -380,7 +401,7 @@ export const SituationView: React.FC = () => {
         ) : null}
 
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
-          <Surface>
+          <Surface data-tutorial="situation-dims">
             <SectionHead icon={<Activity className="size-3.5" strokeWidth={1.6} />} title="六维压力结构" />
             {isLoading ? (
               <Skeleton className="h-[280px] w-full" />
@@ -390,7 +411,7 @@ export const SituationView: React.FC = () => {
                 title="当前时点没有可用维度"
                 description="先在资料库补齐数据。"
                 action={
-                  <Button variant="primary" size="sm" onClick={() => setSpace('library')}>
+                  <Button variant="secondary" size="sm" onClick={() => setSpace('library')}>
                     去资料库
                   </Button>
                 }
@@ -598,8 +619,9 @@ export const SituationView: React.FC = () => {
             <EmptyState
               icon={<Users className="size-6" strokeWidth={1.5} />}
               title="尚未研判三主体影响"
+              description="完成一次研判后，这里按监管、机构、投资者展示影响与建议动作。"
               action={
-                <Button variant="primary" size="sm" onClick={() => setSpace('investigation')}>
+                <Button variant="secondary" size="sm" onClick={() => setSpace('investigation')}>
                   发起研判
                 </Button>
               }
@@ -663,8 +685,9 @@ export const SituationView: React.FC = () => {
               <EmptyState
                 icon={<GitBranch className="size-6" strokeWidth={1.5} />}
                 title="尚未生成传导链"
+                description="完成一次研判后，这里显示驱动链、主导因素与模态贡献。"
                 action={
-                  <Button variant="primary" size="sm" onClick={() => setSpace('investigation')}>
+                  <Button variant="secondary" size="sm" onClick={() => setSpace('investigation')}>
                     发起研判
                   </Button>
                 }
@@ -766,8 +789,9 @@ export const SituationView: React.FC = () => {
               <EmptyState
                 icon={<Clock className="size-6" strokeWidth={1.5} />}
                 title="还没有研判记录"
+                description="完成第一次研判后，这里按时间记录结论与定级。"
                 action={
-                  <Button variant="primary" size="sm" onClick={() => setSpace('investigation')}>
+                  <Button variant="secondary" size="sm" onClick={() => setSpace('investigation')}>
                     开始第一次研判
                   </Button>
                 }
@@ -802,7 +826,7 @@ export const SituationView: React.FC = () => {
 
         <footer className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[var(--border-subtle)] pt-2.5 text-meta text-[var(--text-tertiary)]">
           <Tooltip content="训练期经验 CDF 映射的压力分位，不是绝对风险度量" side="top">
-            <span className="font-mono-code">cfsi-v1</span>
+            <span>跨境压力指数（CFSI）</span>
           </Tooltip>
           {latest ? <span className="ml-auto">最近结论 {latest.run_id.slice(0, 16)}</span> : null}
         </footer>

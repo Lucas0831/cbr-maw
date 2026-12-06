@@ -1,5 +1,5 @@
 import { A2uiSurfaceRenderer } from '@cbr-maw/a2ui-react';
-import type { AgentMessage } from '@cbr-maw/contracts';
+import type { AgentMessage, PendingAction } from '@cbr-maw/contracts';
 import { cn } from '@cbr-maw/design-system';
 import type React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -7,7 +7,9 @@ import { useStickToBottom } from 'use-stick-to-bottom';
 import { submitA2uiAction } from '../../lib/api';
 import { getScrollTop, makeScrollKey, setScrollTop } from '../../lib/scrollMemory';
 import type { ChatSlice } from '../../store/chat';
+import { ActionRequestCard } from './ActionRequestCard';
 import { ActivityTimeline, TimelineEscapeContext } from './ActivityTimeline';
+import { InvestigationBlock } from './InvestigationBlock';
 import { MessageActions, VersionSwitcher } from './MessageControls';
 import { partsOf } from './messageParts';
 import type { OpenUiAction } from './openui';
@@ -39,6 +41,7 @@ const MessageRow: React.FC<{
   busyAction: string | null;
   disabled: boolean;
   pinned?: boolean;
+  resolveEvidence?: (evidenceId: string) => { value: number; unit?: string } | null;
 }> = ({
   message,
   versions,
@@ -50,8 +53,11 @@ const MessageRow: React.FC<{
   busyAction,
   disabled,
   pinned = false,
+  resolveEvidence,
 }) => {
   if (message.role === 'user') {
+    // 页面按钮触发的隐藏指令只用于回溯，不进入可见消息流。
+    if (message.hidden_user) return null;
     return (
       <div
         data-msg-role="user"
@@ -75,10 +81,18 @@ const MessageRow: React.FC<{
   }
 
   const citations = uniqueCitations(message.citations);
+  const parts = partsOf(message);
+  const investigations = parts.filter(
+    (part): part is Extract<typeof part, { type: 'investigation' }> => part.type === 'investigation',
+  );
+  const timelineParts = parts.filter((part) => part.type !== 'investigation');
   return (
     <div data-msg-role="assistant" className="group relative">
+      {investigations.map((part) => (
+        <InvestigationBlock key={`inv-${part.run_id || part.step}`} part={part} />
+      ))}
       <ActivityTimeline
-        parts={partsOf(message)}
+        parts={timelineParts}
         streaming={false}
         stopReason={message.stop_reason}
         onAction={onAction}
@@ -90,6 +104,7 @@ const MessageRow: React.FC<{
             <A2uiSurfaceRenderer
               key={id}
               surfaceId={id}
+              resolveEvidence={resolveEvidence}
               onAction={async (actionId, key) => {
                 await submitA2uiAction(actionId, key);
               }}
@@ -133,18 +148,27 @@ const LiveAssistant: React.FC<{
   slice: ChatSlice;
   onAction: (action: OpenUiAction) => void;
   busyAction: string | null;
-}> = ({ slice, onAction, busyAction }) => (
-  <div className="space-y-1.5">
-    <ActivityTimeline
-      parts={slice.parts}
-      streaming
-      statusText={slice.statusText}
-      onAction={onAction}
-      busyAction={busyAction}
-    />
-    {slice.retry ? <RetryNotice progress={slice.retry} /> : null}
-  </div>
-);
+}> = ({ slice, onAction, busyAction }) => {
+  const investigations = slice.parts.filter(
+    (part): part is Extract<typeof part, { type: 'investigation' }> => part.type === 'investigation',
+  );
+  const timelineParts = slice.parts.filter((part) => part.type !== 'investigation');
+  return (
+    <div className="space-y-1.5">
+      {investigations.map((part) => (
+        <InvestigationBlock key={`live-${part.run_id || part.step}`} part={part} live />
+      ))}
+      <ActivityTimeline
+        parts={timelineParts}
+        streaming
+        statusText={slice.statusText}
+        onAction={onAction}
+        busyAction={busyAction}
+      />
+      {slice.retry ? <RetryNotice progress={slice.retry} /> : null}
+    </div>
+  );
+};
 
 export const ConversationView: React.FC<{
   variant: 'dock' | 'stage';
@@ -157,6 +181,13 @@ export const ConversationView: React.FC<{
   onEdit: (message: AgentMessage) => void;
   onRegenerate: (message: AgentMessage) => void;
   onSwitchVersion: (messageId: string) => void;
+  onResolvePendingAction?: (
+    pending: PendingAction,
+    decision: 'approve' | 'reject',
+    confirmed: boolean,
+  ) => void;
+  pendingBusy?: boolean;
+  resolveEvidence?: (evidenceId: string) => { value: number; unit?: string } | null;
 }> = ({
   variant,
   sessionId,
@@ -168,6 +199,9 @@ export const ConversationView: React.FC<{
   onEdit,
   onRegenerate,
   onSwitchVersion,
+  onResolvePendingAction,
+  pendingBusy = false,
+  resolveEvidence,
 }) => {
   // 自动跟随交给 use-stick-to-bottom；吸顶靠给回答区一个「至少一屏」的最小高度：
   // 发出新提问后回答区撑满剩余视口，把用户消息顶在上方留白处，
@@ -344,6 +378,7 @@ export const ConversationView: React.FC<{
                     busyAction={busyAction}
                     disabled={disabled}
                     pinned={running && message.id === lastUserId}
+                    resolveEvidence={resolveEvidence}
                   />
                 </div>
               ))}
@@ -356,6 +391,15 @@ export const ConversationView: React.FC<{
                 <div className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-tint)] px-3 py-2 text-meta leading-relaxed text-[var(--danger-ink)]">
                   {slice.error}
                 </div>
+              ) : null}
+              {slice?.pendingAction ? (
+                <ActionRequestCard
+                  pending={slice.pendingAction}
+                  busy={pendingBusy}
+                  onResolve={(decision, confirmed) =>
+                    onResolvePendingAction?.(slice.pendingAction as PendingAction, decision, confirmed)
+                  }
+                />
               ) : null}
             </div>
           )}

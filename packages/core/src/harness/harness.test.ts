@@ -26,6 +26,7 @@ const baseSession: AgentSession = {
   last_run_status: 'idle',
   last_run_at: null,
   unread: false,
+  pending_action: null,
 };
 
 describe('research unit', () => {

@@ -8,11 +8,15 @@ import {
   type AgentMessagePart,
   type AgentRunSnapshot,
   type AgentToolTrace,
+  type AnalysisMode,
   type CampaignMeta,
   CONTRACT_VERSION,
   type DecisionCard,
   type EvalPredictionResult,
   type InitStatus,
+  type PendingAction,
+  type RoleStreamEvent,
+  type StageSnapshot,
 } from '@cbr-maw/contracts';
 import {
   AciGate,
@@ -37,8 +41,11 @@ import {
   exportDecisionBriefMarkdown,
   exportExperimentReport,
   FileSecretStore,
+  type HumanBridge,
+  type HumanDecision,
   handleDroppedFile,
   InvestigationOrchestrator,
+  InvestigationStoppedError,
   JevJudgeClient,
   loadRegistry,
   MonitorService,
@@ -259,12 +266,24 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     content: string;
     retry: AgentRunSnapshot['retry'];
     error: string | null;
+    /** 等待人工点击的页面动作；非空时 run 正挂起。 */
+    pendingAction: PendingAction | null;
     listeners: Set<(event: string, data: unknown) => void>;
     done: Promise<void>;
     resolveDone: () => void;
   }
   const runs = new Map<string, RunState>();
   const sessionRun = new Map<string, string>();
+
+  interface PendingWaiter {
+    run: RunState;
+    pending: PendingAction;
+    timer: ReturnType<typeof setTimeout>;
+    heartbeat: ReturnType<typeof setInterval>;
+    resolve: (decision: HumanDecision) => void;
+  }
+  /** requestId → 正在等待人工点击的 run；进程重启会丢失，靠 session 快照提示重试。 */
+  const pendingActions = new Map<string, PendingWaiter>();
 
   const snapshotOf = (run: RunState): AgentRunSnapshot => ({
     run_id: run.runId,
@@ -278,6 +297,7 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     content: run.content,
     retry: run.retry,
     error: run.error,
+    pending_action: run.pendingAction,
   });
 
   const emit = (run: RunState, event: string, data: unknown) => {
@@ -294,6 +314,10 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     const run = runs.get(runId);
     if (!run) return false;
     run.controller.abort();
+    // 挂起等待人工点击时也要立即收尾，否则停止要等到超时才生效。
+    for (const waiter of pendingActions.values()) {
+      if (waiter.run === run) waiter.resolve({ decision: 'timeout', result: '运行已停止' });
+    }
     return true;
   };
   const stopSessionRun = (sessionId: string) => {
@@ -673,23 +697,143 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     }
   });
 
+  /**
+   * 把一次协同研判写进 chat run 的「研判块」：
+   * - 阶段快照与角色思考增量实时进入 `investigation` part；
+   * - 同一批事件通过 SSE 让画布与对话同时更新；
+   * - 结束后只落结构化结果，不存逐 token 流。
+   */
+  const executeInvestigationBlock = async (
+    run: RunState,
+    params: { asOf: string; mode: AnalysisMode; weakEvidence: boolean; scope?: string; note?: string },
+    existing?: Extract<AgentMessagePart, { type: 'investigation' }>,
+  ): Promise<DecisionCard | null> => {
+    const block: Extract<AgentMessagePart, { type: 'investigation' }> = existing ?? {
+      type: 'investigation',
+      step: 0,
+      run_id: '',
+      status: 'running',
+      snapshots: [],
+      streams: [],
+      card: null,
+    };
+    if (!existing) run.parts.push(block);
+    emit(run, 'investigation_start', { block_id: run.assistantId });
+
+    // 角色增量按 60–80ms 合并一次，避免逐字事件挤爆 SSE。
+    let lastStreamAt = 0;
+    const pendingStreams: RoleStreamEvent[] = [];
+    const flushStreams = () => {
+      if (pendingStreams.length === 0) return;
+      const batch = pendingStreams.splice(0, pendingStreams.length);
+      lastStreamAt = Date.now();
+      for (const ev of batch) emit(run, 'role_stream', { block_id: run.assistantId, ...ev });
+    };
+
+    try {
+      const card = await orchestrator.run({
+        asOf: params.asOf,
+        flags: AblationFlagsSchema.parse({ mode: params.mode, weak_evidence: params.weakEvidence }),
+        abortSignal: run.controller.signal,
+        onEvent: (ev) => {
+          block.run_id = ev.run_id;
+          try {
+            const runDir = path.join(dataHome, 'runs');
+            fs.mkdirSync(runDir, { recursive: true });
+            fs.appendFileSync(path.join(runDir, `${ev.run_id}.jsonl`), `${JSON.stringify(ev)}\n`, 'utf8');
+          } catch {
+            /* 记录失败不应中断研判。 */
+          }
+          emit(run, 'run_event', { block_id: run.assistantId, ...ev });
+        },
+        onSnapshot: (snap: StageSnapshot) => {
+          block.run_id = snap.run_id;
+          const index = block.snapshots.findIndex((item) => item.stage === snap.stage);
+          if (index >= 0) block.snapshots[index] = snap;
+          else block.snapshots.push(snap);
+          emit(run, 'stage_snapshot', { block_id: run.assistantId, snapshot: snap });
+        },
+        onRoleStream: (ev: RoleStreamEvent) => {
+          block.run_id = ev.run_id;
+          const existing = block.streams.find((item) => item.role === ev.role && item.field === ev.field);
+          if (existing) existing.text += ev.delta;
+          else block.streams.push({ role: ev.role, field: ev.field, text: ev.delta });
+          pendingStreams.push(ev);
+          if (Date.now() - lastStreamAt >= 60) flushStreams();
+        },
+      });
+      flushStreams();
+      block.status = 'done';
+      block.card = card;
+      block.run_id = card.run_id;
+      // 阶段快照单独落盘：历史回看只读这部分，不含 token 流。
+      try {
+        fs.writeFileSync(
+          path.join(dataHome, 'traces', `${card.run_id}.snapshots.json`),
+          JSON.stringify({ run_id: card.run_id, snapshots: block.snapshots }, null, 2),
+          'utf8',
+        );
+      } catch {
+        /* 快照落盘失败不改变本次结论。 */
+      }
+      emit(run, 'investigation_done', {
+        block_id: run.assistantId,
+        run_id: card.run_id,
+        status: 'done',
+        card,
+      });
+      return card;
+    } catch (err) {
+      flushStreams();
+      const stopped = err instanceof InvestigationStoppedError || run.controller.signal.aborted;
+      block.status = stopped ? 'stopped' : 'failed';
+      emit(run, 'investigation_done', {
+        block_id: run.assistantId,
+        run_id: block.run_id,
+        status: block.status,
+        card: null,
+      });
+      if (stopped) return null;
+      throw err;
+    }
+  };
+
   app.post('/api/investigations/run', async (c) => {
     const body = (await c.req.json()) as {
       asOf: string;
       campaignId?: string;
       /** 断点续跑线程：同一 threadId 再次提交时从最近检查点继续。 */
       threadId?: string;
+      mode?: AnalysisMode;
+      weak_evidence?: boolean;
       flags?: unknown;
     };
-    const flags = AblationFlagsSchema.parse(body.flags ?? {});
+    const flags = AblationFlagsSchema.parse({
+      mode: body.mode ?? 'collaborative',
+      weak_evidence: body.weak_evidence ?? false,
+      ...(body.flags as Record<string, unknown> | undefined),
+    });
     return streamSSE(c, async (stream) => {
+      const snapshots: StageSnapshot[] = [];
+      let runId = '';
+      let lastStreamAt = 0;
+      const pendingStreams: RoleStreamEvent[] = [];
+      const flushStreams = () => {
+        if (pendingStreams.length === 0) return;
+        for (const ev of pendingStreams.splice(0, pendingStreams.length)) {
+          void stream.writeSSE({ event: 'role_stream', data: JSON.stringify(ev) });
+        }
+        lastStreamAt = Date.now();
+      };
       try {
         const card = await orchestrator.run({
           asOf: body.asOf,
           campaignId: body.campaignId,
           threadId: body.threadId,
           flags,
+          abortSignal: c.req.raw.signal,
           onEvent: async (ev) => {
+            runId = ev.run_id;
             // 先落盘再推送：桌面端崩溃/关窗后仍能回放整条过程链。
             try {
               const runDir = path.join(dataHome, 'runs');
@@ -700,12 +844,41 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
             }
             await stream.writeSSE({ event: 'run_event', data: JSON.stringify(ev) });
           },
+          onSnapshot: async (snap) => {
+            const index = snapshots.findIndex((item) => item.stage === snap.stage);
+            if (index >= 0) snapshots[index] = snap;
+            else snapshots.push(snap);
+            await stream.writeSSE({ event: 'stage_snapshot', data: JSON.stringify(snap) });
+          },
+          onRoleStream: async (ev) => {
+            pendingStreams.push(ev);
+            if (Date.now() - lastStreamAt < 60) return;
+            for (const item of pendingStreams.splice(0, pendingStreams.length)) {
+              await stream.writeSSE({ event: 'role_stream', data: JSON.stringify(item) });
+            }
+            lastStreamAt = Date.now();
+          },
         });
+        flushStreams();
+        try {
+          fs.writeFileSync(
+            path.join(dataHome, 'traces', `${card.run_id}.snapshots.json`),
+            JSON.stringify({ run_id: card.run_id, snapshots }, null, 2),
+            'utf8',
+          );
+        } catch {
+          /* 快照落盘失败不改变本次结论。 */
+        }
         await stream.writeSSE({ event: 'decision_card', data: JSON.stringify(card) });
       } catch (err) {
+        const stopped = err instanceof InvestigationStoppedError;
         await stream.writeSSE({
           event: 'error',
-          data: JSON.stringify({ message: err instanceof Error ? err.message : String(err) }),
+          data: JSON.stringify({
+            message: stopped ? '已停止，阶段快照保留' : err instanceof Error ? err.message : String(err),
+            stopped,
+            run_id: runId,
+          }),
         });
       }
     });
@@ -739,6 +912,18 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
     const p = path.join(dataHome, 'traces', `${c.req.param('id')}.json`);
     if (!fs.existsSync(p)) return c.json({ error: '未找到研判记录' }, 404);
     return c.json(JSON.parse(fs.readFileSync(p, 'utf8')));
+  });
+
+  /** 阶段快照回放：只含各阶段产物，不含 token 流。 */
+  app.get('/api/investigations/:id/snapshots', (c) => {
+    const p = path.join(dataHome, 'traces', `${c.req.param('id')}.snapshots.json`);
+    if (!fs.existsSync(p)) return c.json({ run_id: c.req.param('id'), snapshots: [] });
+    try {
+      const data = JSON.parse(fs.readFileSync(p, 'utf8')) as { snapshots?: StageSnapshot[] };
+      return c.json({ run_id: c.req.param('id'), snapshots: data.snapshots ?? [] });
+    } catch {
+      return c.json({ run_id: c.req.param('id'), snapshots: [] });
+    }
   });
 
   /** 过程板历史回放：读取落盘的 RunEvent 序列。 */
@@ -818,6 +1003,158 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
 
   app.post('/api/agent/runs/:id/stop', (c) => c.json({ ok: stopRun(c.req.param('id')) }));
   app.post('/api/agent/sessions/:id/stop', (c) => c.json({ ok: stopSessionRun(c.req.param('id')) }));
+
+  /**
+   * 页面按钮触发：把协同研判作为隐藏指令并入当前会话的同一 run。
+   * 不经过模型二次决策，直接由编排器驱动；过程与画布共用同一事件源。
+   */
+  app.post('/api/agent/sessions/:id/investigate', async (c) => {
+    const id = c.req.param('id');
+    const session = agentStore.get(id);
+    if (!session) return c.json({ error: '未找到该会话' }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as {
+      asOf?: string;
+      mode?: AnalysisMode;
+      weak_evidence?: boolean;
+      scope?: string;
+      note?: string;
+    };
+    // 同一会话同时只允许一个 run：先停旧 run 并等它落盘。
+    await stopSessionRunAndWait(id);
+
+    const asOf = body.asOf ?? session.as_of ?? new Date().toISOString();
+    const mode = body.mode ?? 'collaborative';
+    const modeLabel = mode === 'independent' ? '三主体独立对照' : mode === 'single' ? '单智能体基准' : '三主体协同';
+    const all = agentStore.messages(id);
+    const parentId = session.leaf_message_id ?? all[all.length - 1]?.id ?? null;
+    const userMessage: AgentMessage = {
+      id: newMessageId(),
+      session_id: id,
+      role: 'user',
+      content: `协同研判 ${asOf.slice(0, 10)} · ${modeLabel}`,
+      created_at: new Date().toISOString(),
+      citations: [],
+      tools: [],
+      surface_ids: [],
+      parts: [],
+      parent_id: parentId,
+      stop_reason: 'done',
+      hidden_user: true,
+    };
+    agentStore.append(userMessage);
+
+    const assistantId = newMessageId();
+    const runId = `run_${newMessageId()}`;
+    const run: RunState = {
+      runId,
+      sessionId: id,
+      assistantId,
+      userMessage,
+      controller: new AbortController(),
+      phase: 'thinking',
+      statusText: '协同研判中',
+      startedAt: Date.now(),
+      parts: [],
+      content: '',
+      retry: null,
+      error: null,
+      pendingAction: null,
+      listeners: new Set(),
+      done: Promise.resolve(),
+      resolveDone: () => undefined,
+    };
+    run.done = new Promise<void>((resolve) => {
+      run.resolveDone = resolve;
+    });
+    runs.set(runId, run);
+    sessionRun.set(id, runId);
+    agentStore.setRunStatus(id, 'running', { unread: false });
+
+    return streamSSE(c, async (stream) => {
+      const listener = (event: string, data: unknown) => {
+        void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => undefined);
+      };
+      run.listeners.add(listener);
+      await stream.writeSSE({
+        event: 'session',
+        data: JSON.stringify({
+          session: agentStore.get(id),
+          run_id: runId,
+          assistant_id: assistantId,
+          user_message: userMessage,
+        }),
+      });
+      try {
+        const card = await executeInvestigationBlock(run, {
+          asOf,
+          mode,
+          weakEvidence: body.weak_evidence ?? false,
+          scope: body.scope,
+          note: body.note,
+        });
+        const stopped = run.controller.signal.aborted || !card;
+        const assistant: AgentMessage = {
+          id: assistantId,
+          session_id: id,
+          role: 'assistant',
+          content: card ? card.headline : '研判已停止，阶段快照已保留。',
+          created_at: new Date().toISOString(),
+          citations: card ? [{ id: `run://${card.run_id}`, kind: 'card', title: card.headline }] : [],
+          tools: [],
+          usage: card
+            ? {
+                tool_calls: card.role_cards.reduce((n, r) => n + r.tool_calls_count, 0),
+                recall_hits: card.evidence.length,
+                memory_writes: 0,
+                latency_ms: card.total_latency_ms,
+                total_tokens: card.total_tokens,
+              }
+            : undefined,
+          surface_ids: [],
+          parts: run.parts,
+          context_note: `协同研判 · 时点 ${asOf.slice(0, 10)} · ${modeLabel}`,
+          parent_id: userMessage.id,
+          stop_reason: stopped ? 'stopped' : 'done',
+        };
+        agentStore.append(assistant);
+        const status = stopped ? 'stopped' : 'done';
+        agentStore.setRunStatus(id, status, { unread: true });
+        run.phase = status;
+        run.statusText = stopped ? '已停止' : '已完成';
+        emit(run, status, { message: assistant, session: agentStore.get(id) });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const stopped = err instanceof InvestigationStoppedError;
+        const stopReason = stopped ? 'stopped' : 'failed';
+        const assistant: AgentMessage = {
+          id: assistantId,
+          session_id: id,
+          role: 'assistant',
+          content: stopped ? '研判已停止，阶段快照已保留。' : `协同研判失败：${message}`,
+          created_at: new Date().toISOString(),
+          citations: [],
+          tools: [],
+          surface_ids: [],
+          parts: run.parts,
+          parent_id: userMessage.id,
+          stop_reason: stopReason,
+        };
+        agentStore.append(assistant);
+        agentStore.setRunStatus(id, stopReason, { unread: true });
+        run.phase = stopReason;
+        run.statusText = stopped ? '已停止' : '研判失败';
+        emit(run, stopped ? 'stopped' : 'error', {
+          message: stopped ? '已停止' : message,
+          session: agentStore.get(id),
+        });
+      } finally {
+        run.listeners.delete(listener);
+        runs.delete(runId);
+        if (sessionRun.get(id) === runId) sessionRun.delete(id);
+        run.resolveDone();
+      }
+    });
+  });
 
   app.patch('/api/agent/sessions/:id', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { title?: string; pinned?: boolean };
@@ -1464,6 +1801,17 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
         title?: string;
         facts?: Array<{ label?: string; value?: string }>;
       };
+      viewContext?: {
+        space?: string;
+        route?: string;
+        title?: string;
+        as_of?: string;
+        resources?: string[];
+        selection?: { kind?: string; uri?: string; text?: string } | null;
+        visible_range?: { start: string; end: string };
+        actions?: string[];
+        action_catalog?: Array<{ id: string; label: string; risk: 'L0' | 'L1' | 'L2'; enabled?: boolean }>;
+      };
       history?: Array<{ role: 'user' | 'assistant'; content: string }>;
       /** 编辑某条历史用户消息：在原位置生成新分支。 */
       editOf?: string;
@@ -1558,6 +1906,7 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       content: '',
       retry: null,
       error: null,
+      pendingAction: null,
       listeners: new Set(),
       done: Promise.resolve(),
       resolveDone: () => undefined,
@@ -1672,7 +2021,120 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
         const cardLine = body.contextCard
           ? `当前研判：等级=${body.contextCard.risk_level}，CFSI=${body.contextCard.cfsi_value ?? 'N/A'}，${body.contextCard.headline}`
           : '';
-        const prompt = [pageLine, cardLine, question].filter(Boolean).join('\n\n');
+        const viewLine = body.viewContext
+          ? [
+              `当前视图：${body.viewContext.title ?? body.pageContext?.title ?? ''}（${body.viewContext.route ?? body.viewContext.space ?? ''}）`,
+              (body.viewContext.resources ?? []).length
+                ? `屏上对象：${(body.viewContext.resources ?? []).slice(0, 8).join('、')}`
+                : '',
+              body.viewContext.selection
+                ? `当前选中：${body.viewContext.selection.kind ?? ''} ${body.viewContext.selection.uri ?? ''} ${body.viewContext.selection.text ?? ''}`.trim()
+                : '',
+              (body.viewContext.action_catalog ?? []).length
+                ? `可用动作：\n${(body.viewContext.action_catalog ?? [])
+                    .filter((a) => a.enabled !== false)
+                    .slice(0, 10)
+                    .map((a) => `- ${a.label}（${a.id}，${a.risk}）`)
+                    .join('\n')}\nL0 可放进 Actions；L1/L2 必须调用 ask_human 并带 action_id。`
+                : '',
+            ]
+              .filter(Boolean)
+              .join('\n')
+          : '';
+        const prompt = [pageLine, viewLine, cardLine, question].filter(Boolean).join('\n\n');
+
+        const actionCatalog = (body.viewContext?.action_catalog ?? []).filter(
+          (action) => action.enabled !== false,
+        );
+        const humanBridge: HumanBridge = {
+          request: (input) =>
+            new Promise<HumanDecision>((resolve) => {
+              const action = input.action_id
+                ? actionCatalog.find((item) => item.id === input.action_id)
+                : undefined;
+              if (!action || action.risk === 'L0') {
+                resolve({
+                  decision: 'rejected',
+                  result: '动作不在当前页面可用目录中；请改用目录里的 L1/L2 动作。',
+                });
+                return;
+              }
+              const requestId = `act_${newMessageId()}`;
+              const pending: PendingAction = {
+                request_id: requestId,
+                session_id: active.id,
+                run_id: runId,
+                action_id: action.id,
+                label: action.label,
+                risk: action.risk,
+                reason: input.reason,
+                action_preview: input.action_preview,
+                created_at: new Date().toISOString(),
+                status: 'pending',
+              };
+              run.pendingAction = pending;
+              agentStore.setPendingAction(active.id, pending);
+              setPhase('waiting', '等待人工确认');
+
+              const heartbeat = setInterval(() => emit(run, 'heartbeat', { ts: Date.now() }), 30_000);
+              let timer: ReturnType<typeof setTimeout> | null = null;
+              let settled = false;
+              const finish = (decision: HumanDecision) => {
+                if (settled) return;
+                settled = true;
+                clearInterval(heartbeat);
+                if (timer) clearTimeout(timer);
+                pendingActions.delete(requestId);
+                run.pendingAction = null;
+                agentStore.setPendingAction(active.id, null);
+                emit(run, 'action_resolved', {
+                  request_id: requestId,
+                  status: decision.decision,
+                  result: decision.result ?? null,
+                });
+                resolve(decision);
+              };
+              timer = setTimeout(
+                () => {
+                  pending.status = 'expired';
+                  finish({ decision: 'timeout', result: '等待人工确认超时' });
+                },
+                10 * 60 * 1000,
+              );
+              pendingActions.set(requestId, { run, pending, timer, heartbeat, resolve: finish });
+              emit(run, 'action_request', pending);
+            }),
+        };
+
+        const investigationRunner = async (input: {
+          asOf: string;
+          mode: AnalysisMode;
+          weakEvidence: boolean;
+          scope?: string;
+          note?: string;
+        }) => {
+          // 模型调用 investigate 时把研判块插入同一轮对话；过程事件与画布共用一路 SSE。
+          setPhase('tool', '协同研判中');
+          const block: Extract<AgentMessagePart, { type: 'investigation' }> = {
+            type: 'investigation',
+            step: currentStep,
+            run_id: '',
+            status: 'running',
+            snapshots: [],
+            streams: [],
+            card: null,
+          };
+          const card = await executeInvestigationBlock(run, input, block);
+          const status: 'done' | 'stopped' = card ? 'done' : 'stopped';
+          return {
+            run_id: card?.run_id ?? block.run_id,
+            status,
+            card,
+            summary: card
+              ? `研判完成：${card.risk_level}，置信度 ${card.confidence.toFixed(2)}，证据 ${card.evidence.length} 条`
+              : '研判已停止，阶段快照保留',
+          };
+        };
 
         const out = await runExploreTurn(
           {
@@ -1684,6 +2146,8 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
             repoRoot,
             promptId: 'copilot_chat',
             decisionPort,
+            humanBridge,
+            investigationRunner,
           },
           {
             unit,
@@ -1850,6 +2314,16 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
           emit(run, 'error', { message, session: agentStore.get(active.id) });
         }
       } finally {
+        for (const [requestId, waiter] of pendingActions) {
+          if (waiter.run !== run) continue;
+          clearInterval(waiter.heartbeat);
+          clearTimeout(waiter.timer);
+          pendingActions.delete(requestId);
+          waiter.pending.status = 'expired';
+          waiter.pending.result = '运行已结束';
+        }
+        run.pendingAction = null;
+        agentStore.setPendingAction(active.id, null);
         runs.delete(runId);
         if (sessionRun.get(active.id) === runId) sessionRun.delete(active.id);
         run.resolveDone();
@@ -1901,6 +2375,50 @@ export function createCbrApp(opts: CreateCbrAppOptions) {
       run.listeners.delete(listener);
       await queue.catch(() => undefined);
     });
+  });
+
+  /** 人工确认挂起动作：resolve 同一 run 里等待的 Promise，agent 继续生成。 */
+  app.post('/api/agent/action', async (c) => {
+    const body = (await c.req.json()) as {
+      sessionId?: string;
+      requestId?: string;
+      decision?: 'approve' | 'reject';
+      confirmed?: boolean;
+      result?: string;
+    };
+    if (!body.sessionId || !body.requestId || !body.decision) {
+      return c.json({ error: '缺少 sessionId / requestId / decision' }, 400);
+    }
+    const waiter = pendingActions.get(body.requestId);
+    if (!waiter) return c.json({ error: '动作已结束或不存在' }, 404);
+    if (waiter.pending.session_id !== body.sessionId) {
+      return c.json({ error: '动作不属于该会话' }, 403);
+    }
+    if (waiter.pending.risk === 'L2' && body.decision === 'approve' && body.confirmed !== true) {
+      return c.json({ error: 'L2 动作需要二次确认' }, 400);
+    }
+    waiter.pending.status = body.decision === 'approve' ? 'approved' : 'rejected';
+    waiter.pending.result = body.result;
+    agentStore.appendEvent({
+      ts: new Date().toISOString(),
+      session_id: waiter.pending.session_id,
+      kind: 'tool',
+      name: 'human.action',
+      status: 'ok',
+      detail: {
+        request_id: waiter.pending.request_id,
+        action_id: waiter.pending.action_id,
+        decision: body.decision,
+        confirmed: body.confirmed ?? false,
+        result: body.result ?? null,
+      },
+    });
+    waiter.resolve({
+      decision: body.decision === 'approve' ? 'approved' : 'rejected',
+      result: body.result,
+      confirmed: body.confirmed,
+    });
+    return c.json({ ok: true });
   });
 
   app.post('/api/files/upload', async (c) => {

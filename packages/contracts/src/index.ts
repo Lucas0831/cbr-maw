@@ -302,6 +302,48 @@ export const RunEventSchema = z.object({
 });
 export type RunEvent = z.infer<typeof RunEventSchema>;
 
+// ---------------------------------------------------------------------------
+// 研判过程可视化：阶段快照与角色思考增量
+// 阶段快照只携带该阶段已确定的产物子集；缺失字段留空，不补默认值。
+// ---------------------------------------------------------------------------
+
+export const StageSnapshotSchema = z.object({
+  run_id: z.string(),
+  stage: z.enum(['MI', 'MEMORY', 'R0', 'R1', 'R2', 'R3', 'R4', 'R5']),
+  ts: z.string(),
+  status: z.enum(['running', 'done', 'stopped', 'failed']).default('done'),
+  summary: z.string().optional(),
+  role_cards: z.array(RoleRiskCardSchema).optional(),
+  shared_evidence: z.array(EvidenceItemSchema).optional(),
+  semantic_checks: z.array(SemanticCheckSchema).optional(),
+  conflicts: z.array(ConflictRecordSchema).optional(),
+  confidence: z
+    .object({
+      value: z.number(),
+      limiting: z.array(z.string()).default([]),
+    })
+    .optional(),
+  coverage: z
+    .object({
+      tier: z.enum(['official', 'reference', 'insufficient']),
+      dims_covered: z.number(),
+      dims_total: z.number(),
+      label: z.string(),
+    })
+    .optional(),
+});
+export type StageSnapshot = z.infer<typeof StageSnapshotSchema>;
+
+export const RoleStreamEventSchema = z.object({
+  run_id: z.string(),
+  stage: z.literal('R0').default('R0'),
+  role: RoleIdSchema,
+  field: z.enum(['headline', 'rationale', 'claim']),
+  delta: z.string(),
+  ts: z.string(),
+});
+export type RoleStreamEvent = z.infer<typeof RoleStreamEventSchema>;
+
 export const AblationFlagsSchema = z.object({
   mode: AnalysisModeSchema.default('collaborative'),
   enable_mi_memory: z.boolean().default(true),
@@ -486,11 +528,39 @@ export const AgentCitationSchema = z.object({
   title: z.string(),
   excerpt: z.string().optional(),
   source: z.string().optional(),
+  /** 引用来自哪次研判；跨 run 打开证据时用。 */
+  run_id: z.string().optional(),
   score: z.number().nullable().optional(),
   /** 记忆/知识条目的可用时点，用于说明「为什么此刻能看到它」。 */
   available_at: z.string().optional(),
 });
 export type AgentCitation = z.infer<typeof AgentCitationSchema>;
+
+/** 等待人工确认的页面动作；L1/L2 由 agent 发起、人点击后继续。 */
+export const PendingActionSchema = z.object({
+  request_id: z.string(),
+  session_id: z.string(),
+  run_id: z.string(),
+  action_id: z.string(),
+  label: z.string(),
+  risk: z.enum(['L1', 'L2']),
+  reason: z.string(),
+  action_preview: z.string(),
+  created_at: z.string(),
+  status: z.enum(['pending', 'approved', 'rejected', 'expired']).default('pending'),
+  result: z.string().optional(),
+});
+export type PendingAction = z.infer<typeof PendingActionSchema>;
+
+export const AgentActionDecisionSchema = z.object({
+  sessionId: z.string(),
+  requestId: z.string(),
+  decision: z.enum(['approve', 'reject']),
+  /** L2 必须显式二次确认。 */
+  confirmed: z.boolean().optional(),
+  result: z.string().optional(),
+});
+export type AgentActionDecision = z.infer<typeof AgentActionDecisionSchema>;
 
 export const AgentToolTraceSchema = z.object({
   id: z.string(),
@@ -532,6 +602,24 @@ export const AgentMessagePartSchema = z.discriminatedUnion('type', [
     step: z.number().int().min(0),
     trace: AgentToolTraceSchema,
   }),
+  /** 同一会话内嵌套的协同研判块：过程随阶段快照增长，结束后折叠为摘要卡。 */
+  z.object({
+    type: z.literal('investigation'),
+    step: z.number().int().min(0),
+    run_id: z.string(),
+    status: z.enum(['running', 'done', 'stopped', 'failed']),
+    snapshots: z.array(StageSnapshotSchema).default([]),
+    streams: z
+      .array(
+        z.object({
+          role: RoleIdSchema,
+          field: z.enum(['headline', 'rationale', 'claim']),
+          text: z.string(),
+        }),
+      )
+      .default([]),
+    card: DecisionCardSchema.nullable().default(null),
+  }),
 ]);
 export type AgentMessagePart = z.infer<typeof AgentMessagePartSchema>;
 
@@ -556,6 +644,8 @@ export const AgentMessageSchema = z.object({
   parent_id: z.string().nullable().default(null),
   /** 本轮终止原因；done 为正常完成，其余用于前端显式标注「已停止 / 生成失败」。 */
   stop_reason: z.enum(['done', 'stopped', 'failed']).default('done'),
+  /** 页面按钮触发的隐藏指令：只落盘用于回溯，前端不渲染该用户消息。 */
+  hidden_user: z.boolean().default(false).optional(),
 });
 export type AgentMessage = z.infer<typeof AgentMessageSchema>;
 
@@ -627,6 +717,8 @@ export const AgentSessionSchema = z.object({
   last_run_at: z.string().nullable().default(null),
   /** 运行在他处完成、尚未打开查看；进入会话即清除。 */
   unread: z.boolean().default(false),
+  /** 等待人工确认的页面动作；为空表示没有挂起。 */
+  pending_action: PendingActionSchema.nullable().default(null),
 });
 export type AgentSession = z.infer<typeof AgentSessionSchema>;
 
@@ -643,7 +735,7 @@ export interface AgentSessionDetail {
 export interface AgentRunSnapshot {
   run_id: string;
   session_id: string;
-  phase: 'thinking' | 'tool' | 'answering' | 'retry' | 'done' | 'stopped' | 'failed';
+  phase: 'thinking' | 'tool' | 'answering' | 'waiting' | 'retry' | 'done' | 'stopped' | 'failed';
   status_text: string;
   started_at: number;
   user_message: AgentMessage;
@@ -652,6 +744,7 @@ export interface AgentRunSnapshot {
   content: string;
   retry: { attempt: number; max_attempts: number; delay_ms: number; reason: string } | null;
   error: string | null;
+  pending_action: PendingAction | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -717,6 +810,18 @@ export const ViewSelectionSchema = z.object({
 });
 export type ViewSelection = z.infer<typeof ViewSelectionSchema>;
 
+export const ViewActionRiskSchema = z.enum(['L0', 'L1', 'L2']);
+export type ViewActionRisk = z.infer<typeof ViewActionRiskSchema>;
+
+/** 当前视图可执行的命令；agent 只能从目录里选，执行前仍会二次校验。 */
+export const ViewActionSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  risk: ViewActionRiskSchema,
+  enabled: z.boolean().default(true),
+});
+export type ViewAction = z.infer<typeof ViewActionSchema>;
+
 export const ViewContextSchema = z.object({
   space: z.string(),
   route: z.string(),
@@ -728,6 +833,8 @@ export const ViewContextSchema = z.object({
   visible_range: z.object({ start: z.string(), end: z.string() }).optional(),
   /** 当前视图可触发的命令 ID。 */
   actions: z.array(z.string()).default([]),
+  /** 命令目录：带标签与风险，供 agent 选择 L0 动作或发起 L1/L2 确认。 */
+  action_catalog: z.array(ViewActionSchema).default([]),
 });
 export type ViewContext = z.infer<typeof ViewContextSchema>;
 

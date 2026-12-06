@@ -1,84 +1,132 @@
-import { A2uiSurfaceRenderer, useA2uiStore } from '@cbr-maw/a2ui-react';
-import { Alert, Button, Field, IconButton, riskMeta, Select, Tooltip } from '@cbr-maw/design-system';
+import type { EvidenceItem, RoleId } from '@cbr-maw/contracts';
+import { Alert, Badge, Button, RiskBadge, Select, Tooltip, cn, riskMeta } from '@cbr-maw/design-system';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { FileUp, Play, Send, ShieldAlert, X } from 'lucide-react';
-import React, { useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  Play,
+  ShieldAlert,
+  Square,
+  XCircle,
+} from 'lucide-react';
+import React, { useState } from 'react';
 import {
   addAnnotation,
   addReview,
+  createAgentSession,
   fetchAnnotations,
   fetchInvestigation,
+  fetchInvestigationSnapshots,
   fetchRunEvents,
-  runInvestigationStream,
-  streamAgentChat,
-  submitA2uiAction,
   submitHitl,
-  uploadDroppedFile,
 } from '../../lib/api';
-import { makeEvidenceResolver } from '../../lib/evidenceResolver';
 import { useSetSpace } from '../../lib/nav';
 import type { Search } from '../../router';
 import { useAgentSessionStore } from '../../store/agentSession';
 import { useCaseStore } from '../../store/case';
+import { useChatStore } from '../../store/chat';
+import { useRegisterPageActions } from '../../store/pageActions';
 import { useRegisterPageContext, useRegisterViewContext } from '../../store/pageContext';
 import { useRunStore } from '../../store/run';
-import { DecisionDossier } from './DecisionDossier';
 import { EvidenceDrawer } from './EvidenceDrawer';
+import { ModulePopover } from './ModulePopover';
 import { ProcessBoard } from './ProcessBoard';
+import {
+  ActorPanel,
+  AnnotationPanel,
+  ConfidencePanel,
+  ConflictPanel,
+  CoveragePanel,
+  EvidencePanel,
+  ReviewPanel,
+  VerificationPanel,
+} from './panels';
 
 const MODE_OPTIONS = [
-  { value: 'collaborative', label: '三主体协同' },
-  { value: 'independent', label: '三主体独立对照' },
-  { value: 'single', label: '单智能体基准' },
+  { value: 'collaborative', label: '三主体协同', hint: '各自分析，再对证据出联合结论' },
+  { value: 'independent', label: '三主体独立对照', hint: '各自出卡，不做冲突仲裁' },
+  { value: 'single', label: '单智能体基准', hint: '实验对照，不做协同' },
 ] as const;
+
+type PanelKey = 'actor' | 'conflict' | 'confidence' | 'verification' | 'coverage' | 'annotation' | 'review' | 'evidence';
+
+const PANEL_TITLE: Record<PanelKey, string> = {
+  actor: '主体结论',
+  conflict: '跨主体分歧',
+  confidence: '置信度分解',
+  verification: '核验清单',
+  coverage: '损失与覆盖',
+  annotation: '研判标注',
+  review: '复核签批',
+  evidence: '证据清单',
+};
+
+/** 摘要条芯片：所有档案模块都从这里或画布节点打开。 */
+const Chip: React.FC<{
+  label: string;
+  value?: string;
+  tone?: 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
+  onClick?: () => void;
+  active?: boolean;
+}> = ({ label, value, tone = 'neutral', onClick, active }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={cn(
+      'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-meta transition-colors duration-[var(--dur-fast)]',
+      tone === 'ok'
+        ? 'border-[var(--ok-border)] bg-[var(--ok-tint)] text-[var(--ok-ink)]'
+        : tone === 'warn'
+          ? 'border-[var(--warn-border)] bg-[var(--warn-tint)] text-[var(--warn-ink)]'
+          : tone === 'danger'
+            ? 'border-[var(--danger-border)] bg-[var(--danger-tint)] text-[var(--danger-ink)]'
+            : tone === 'info'
+              ? 'border-[var(--info-border)] bg-[var(--info-tint)] text-[var(--info-ink)]'
+              : 'border-[var(--border-default)] bg-[var(--surface-inset)] text-[var(--text-secondary)]',
+      active ? 'border-[var(--border-strong)] ring-1 ring-[var(--focus-ring)]' : 'hover:border-[var(--border-strong)]',
+    )}
+  >
+    <span>{label}</span>
+    {value ? <span className="font-mono-code tabular-nums">{value}</span> : null}
+  </button>
+);
 
 export const InvestigationView: React.FC = () => {
   const setSpace = useSetSpace();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const {
-    asOf,
-    setAsOf,
-    analysisMode,
-    setAnalysisMode,
-    currentCard,
-    setCurrentCard,
-    inspectedEvidence,
-    setInspectedEvidence,
-  } = useCaseStore();
+  const { asOf, setAsOf, analysisMode, setAnalysisMode, currentCard, setCurrentCard, inspectedEvidence, setInspectedEvidence } =
+    useCaseStore();
 
-  const activeSessionId = useAgentSessionStore((s) => s.activeSessionId);
-  const setActiveSessionId = useAgentSessionStore((s) => s.setActiveSessionId);
+  const sessionId = useAgentSessionStore((s) => s.activeSessionId);
+  const startInvestigation = useChatStore((s) => s.startInvestigation);
+  const stopChat = useChatStore((s) => s.stop);
 
   const {
     isRunning,
-    setIsRunning,
     runEvents,
-    pushRunEvent,
+    snapshots,
+    roleStreams,
+    hoverRole,
+    focusRole,
     setRunEvents,
-    clearRunEvents,
-    chatTurns,
-    addChatTurn,
-    appendToLastAssistant,
-    flushChat,
+    setSnapshots,
+    setHoverRole,
+    setFocusRole,
   } = useRunStore();
 
-  const applyA2ui = useA2uiStore((s) => s.applyMessage);
   const search = useSearch({ strict: false }) as Partial<Search>;
 
-  const [input, setInput] = useState('');
-  const [dragging, setDragging] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [annBusy, setAnnBusy] = useState(false);
   const [reviewComment, setReviewComment] = useState('');
   const [hitlBusy, setHitlBusy] = useState(false);
   const [hitlMsg, setHitlMsg] = useState<string | null>(null);
-  const runAbort = useRef<AbortController | null>(null);
-  const chatAbort = useRef<AbortController | null>(null);
-  const lastThreadId = useRef<string | null>(null);
-  const [resumeThreadId, setResumeThreadId] = useState<string | null>(null);
+  const [openPanel, setOpenPanel] = useState<PanelKey | null>(null);
+  const [actorRole, setActorRole] = useState<RoleId>('regulator');
 
   const runId = currentCard?.run_id;
   const resumeStage = runEvents[runEvents.length - 1]?.stage ?? null;
@@ -95,11 +143,14 @@ export const InvestigationView: React.FC = () => {
           },
           { label: '冲突', value: String(currentCard.verification.unresolved_conflicts) },
           { label: '证据', value: String(currentCard.evidence.length) },
+          {
+            label: '模式',
+            value: MODE_OPTIONS.find((option) => option.value === analysisMode)?.label ?? analysisMode,
+          },
         ]
       : [{ label: '时点', value: new Date(asOf).toLocaleDateString('zh-CN') }],
   );
 
-  // 结构化视图上下文：屏幕上正在展示的研判与选中证据，供 Copilot 精准引用。
   useRegisterViewContext({
     resources: currentCard ? [`run://${currentCard.run_id}`] : [],
     selection: inspectedEvidence ? { kind: 'evidence', uri: `ev://${inspectedEvidence.evidence_id}` } : null,
@@ -112,7 +163,6 @@ export const InvestigationView: React.FC = () => {
   });
   const annList = annData?.annotations ?? [];
 
-  // 深链接 ?run=xxx：直接打开某次研判。
   const { data: linkedCard } = useQuery({
     queryKey: ['investigation', search.run],
     queryFn: () => fetchInvestigation(search.run as string),
@@ -122,7 +172,7 @@ export const InvestigationView: React.FC = () => {
     if (linkedCard) setCurrentCard(linkedCard);
   }, [linkedCard, setCurrentCard]);
 
-  // 历史过程回放：打开旧研判时把服务端落盘的 RunEvent 重新装回过程板。
+  // 历史回放：事件与阶段快照分开取，快照只含阶段产物。
   const { data: historicalEvents } = useQuery({
     queryKey: ['run-events', search.run],
     queryFn: () => fetchRunEvents(search.run as string),
@@ -133,11 +183,15 @@ export const InvestigationView: React.FC = () => {
     if (historicalEvents && !isRunning) setRunEvents(historicalEvents);
   }, [historicalEvents, isRunning, setRunEvents]);
 
-  // 切换研究单元后，旧的失败断点不应被误续跑。
+  const { data: historicalSnapshots } = useQuery({
+    queryKey: ['run-snapshots', search.run],
+    queryFn: () => fetchInvestigationSnapshots(search.run as string),
+    enabled: Boolean(search.run) && !isRunning,
+    staleTime: 60_000,
+  });
   React.useEffect(() => {
-    setResumeThreadId(null);
-    lastThreadId.current = null;
-  }, [activeSessionId]);
+    if (historicalSnapshots && !isRunning) setSnapshots(historicalSnapshots);
+  }, [historicalSnapshots, isRunning, setSnapshots]);
 
   React.useEffect(() => {
     if (!currentCard?.run_id) return;
@@ -150,52 +204,21 @@ export const InvestigationView: React.FC = () => {
     });
   }, [currentCard?.run_id, search.run, navigate]);
 
-  const handleRunInvestigation = async (opts?: { resume?: boolean }) => {
-    const controller = new AbortController();
-    runAbort.current = controller;
-    setIsRunning(true);
+  /** 页面按钮只触发隐藏 run：不产生可见用户消息，研判块出现在对话流里。 */
+  const handleStart = async () => {
     setRunError(null);
-    // 续跑复用失败那次的 threadId，让 LangGraph 从最近检查点继续；
-    // 新开会话/重跑一律换新 thread，避免误接旧断点。
-    const threadId =
-      opts?.resume && lastThreadId.current
-        ? lastThreadId.current
-        : `thread-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    lastThreadId.current = threadId;
-    if (!opts?.resume) clearRunEvents();
-    try {
-      await runInvestigationStream({
-        asOf,
-        mode: analysisMode,
-        signal: controller.signal,
-        threadId,
-        onEvent: (ev) => pushRunEvent(ev),
-        onCard: (card) => {
-          setCurrentCard(card);
-          setResumeThreadId(null);
-        },
-        onError: (msg) => {
-          setRunError(msg);
-          setResumeThreadId(threadId);
-        },
-      });
-    } catch (err) {
-      if (!controller.signal.aborted) {
-        setRunError(err instanceof Error ? err.message : String(err));
-        setResumeThreadId(threadId);
-      }
-    } finally {
-      runAbort.current = null;
-      setIsRunning(false);
-      flushChat();
+    let id = sessionId;
+    if (!id) {
+      const created = await createAgentSession(`研判 ${new Date(asOf).toLocaleDateString('zh-CN')}`);
+      useAgentSessionStore.getState().setActiveSessionId(created.id);
+      id = created.id;
     }
+    await startInvestigation(id, { asOf, mode: analysisMode });
   };
 
-  const handleCancelRun = () => {
-    runAbort.current?.abort();
-    runAbort.current = null;
-    setIsRunning(false);
-    setRunError('已取消。已产生的事件和证据保留。');
+  const handleStop = () => {
+    if (!sessionId) return;
+    void stopChat(sessionId);
   };
 
   const handleAddAnnotation = async (text: string): Promise<boolean> => {
@@ -218,8 +241,8 @@ export const InvestigationView: React.FC = () => {
     }
   };
 
-  const handleHitl = async (status: 'approved' | 'rejected' | 'overridden') => {
-    if (!currentCard) return;
+  const handleHitl = async (status: 'approved' | 'rejected' | 'overridden'): Promise<string> => {
+    if (!currentCard) return '当前没有可复核的研判';
     setHitlBusy(true);
     setHitlMsg(null);
     try {
@@ -227,136 +250,357 @@ export const InvestigationView: React.FC = () => {
       const res = await submitHitl(currentCard.run_id, status);
       if ('error' in res) {
         setHitlMsg(res.error);
-      } else {
-        setCurrentCard(res);
-        setHitlMsg('裁决已记录');
+        return `裁决失败：${res.error}`;
       }
+      setCurrentCard(res);
+      setHitlMsg('裁决已记录');
+      return `裁决已记录：${status}`;
     } catch (err) {
-      setHitlMsg(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setHitlMsg(message);
+      return `裁决失败：${message}`;
     } finally {
       setHitlBusy(false);
     }
   };
 
-  const handleSendChat = async (questionText?: string) => {
-    const q = (questionText ?? input).trim();
-    if (!q) return;
-    if (!questionText) setInput('');
-    addChatTurn({ id: `u_${Date.now()}`, role: 'user', content: q });
-    addChatTurn({ id: `a_${Date.now()}`, role: 'assistant', content: '' });
+  useRegisterPageActions([
+    {
+      id: 'page.investigation.start',
+      label: '开始协同研判',
+      risk: 'L1',
+      enabled: !isRunning,
+      run: () => handleStart().then(() => '已发起协同研判'),
+    },
+    {
+      id: 'page.investigation.mode.collaborative',
+      label: '切换到三主体协同',
+      risk: 'L1',
+      run: () => {
+        setAnalysisMode('collaborative');
+        return '已切换到三主体协同';
+      },
+    },
+    {
+      id: 'page.investigation.mode.independent',
+      label: '切换到三主体独立对照',
+      risk: 'L1',
+      run: () => {
+        setAnalysisMode('independent');
+        return '已切换到三主体独立对照';
+      },
+    },
+    {
+      id: 'page.investigation.mode.single',
+      label: '切换到单智能体基准',
+      risk: 'L1',
+      run: () => {
+        setAnalysisMode('single');
+        return '已切换到单智能体基准';
+      },
+    },
+    {
+      id: 'page.investigation.approve',
+      label: '通过并归档研判',
+      risk: 'L1',
+      enabled: currentCard?.hitl_status === 'pending' && !hitlBusy,
+      run: () => handleHitl('approved'),
+    },
+    {
+      id: 'page.investigation.reject',
+      label: '驳回研判',
+      risk: 'L1',
+      enabled: currentCard?.hitl_status === 'pending' && !hitlBusy,
+      run: () => handleHitl('rejected'),
+    },
+    {
+      id: 'page.investigation.request_evidence',
+      label: '要求补证',
+      risk: 'L1',
+      enabled: currentCard?.hitl_status === 'pending' && !hitlBusy,
+      run: () => handleHitl('overridden'),
+    },
+  ]);
 
-    let latestSurfaceId: string | undefined;
-    const controller = new AbortController();
-    chatAbort.current = controller;
-    try {
-      await streamAgentChat({
-        sessionId: activeSessionId ?? undefined,
-        question: q,
-        contextCard: currentCard,
-        asOf,
-        history: chatTurns.map((t) => ({ role: t.role, content: t.content })),
-        signal: controller.signal,
-        onSession: (event) => setActiveSessionId(event.session.id),
-        onStepStart: () => undefined,
-        onStepEnd: () => undefined,
-        onTool: () => undefined,
-        onDelta: (d) => appendToLastAssistant(d),
-        onReasoning: () => undefined,
-        onA2ui: (msg) => {
-          if (msg.type === 'createSurface') latestSurfaceId = msg.surfaceId;
-          applyA2ui(msg);
-          if (latestSurfaceId) appendToLastAssistant('', latestSurfaceId);
-        },
-        onDone: () => undefined,
-        onError: (msg) => appendToLastAssistant(`\n[错误] ${msg}`),
+  const pending: Array<{ key: string; label: string; panel: PanelKey }> = [];
+  if (currentCard) {
+    if (currentCard.hitl_status === 'pending') pending.push({ key: 'hitl', label: '人工裁决待办', panel: 'review' });
+    if (currentCard.verification.unresolved_conflicts > 0)
+      pending.push({
+        key: 'conflicts',
+        label: `${currentCard.verification.unresolved_conflicts} 项冲突未解决`,
+        panel: 'conflict',
       });
-    } catch (err) {
-      if (controller.signal.aborted) appendToLastAssistant('\n[已停止生成]');
-      else appendToLastAssistant(`\n[错误] ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      chatAbort.current = null;
-      flushChat();
+    if (!currentCard.verification.passed) pending.push({ key: 'verification', label: '核验未通过', panel: 'verification' });
+    if (currentCard.coverage && currentCard.coverage.tier !== 'official')
+      pending.push({
+        key: 'coverage',
+        label: `${currentCard.coverage.dims_covered}/${currentCard.coverage.dims_total} 维覆盖`,
+        panel: 'coverage',
+      });
+  }
+
+  const panelOf = (key: PanelKey) => {
+    if (!currentCard) return null;
+    switch (key) {
+      case 'actor':
+        return <ActorPanel card={currentCard} role={actorRole} onInspectEvidence={setInspectedEvidence} />;
+      case 'conflict':
+        return <ConflictPanel card={currentCard} />;
+      case 'confidence':
+        return <ConfidencePanel card={currentCard} />;
+      case 'verification':
+        return (
+          <VerificationPanel
+            card={currentCard}
+            onRerun={() => void handleStart()}
+            onGoSettings={() => setSpace('settings')}
+          />
+        );
+      case 'coverage':
+        return (
+          <CoveragePanel
+            card={currentCard}
+            onGoLibrary={() => setSpace('library')}
+            onOpenResearch={() => setSpace('experiments')}
+          />
+        );
+      case 'annotation':
+        return <AnnotationPanel annotations={annList} annBusy={annBusy} onAdd={handleAddAnnotation} />;
+      case 'review':
+        return (
+          <ReviewPanel
+            card={currentCard}
+            reviewComment={reviewComment}
+            setReviewComment={setReviewComment}
+            hitlBusy={hitlBusy}
+            hitlMsg={hitlMsg}
+            onHitl={(status) => void handleHitl(status)}
+            onRerun={() => void handleStart()}
+          />
+        );
+      case 'evidence':
+        return <EvidencePanel card={currentCard} />;
+      default:
+        return null;
     }
   };
 
-  const handleDrop = async (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    addChatTurn({ id: `u_file_${Date.now()}`, role: 'user', content: `上传资料：《${file.name}》` });
-    const res = await uploadDroppedFile(file);
-    addChatTurn({
-      id: `a_file_${Date.now()}`,
-      role: 'assistant',
-      content: res.summary ?? '文件已处理。',
-    });
+  const panelAnchor = (key: PanelKey, node: React.ReactNode, width = 380) => (
+    <ModulePopover
+      open={openPanel === key}
+      onClose={() => setOpenPanel(null)}
+      title={PANEL_TITLE[key]}
+      anchor={node}
+      width={key === 'review' ? 420 : width}
+      side="bottom"
+      align="end"
+    >
+      {panelOf(key)}
+    </ModulePopover>
+  );
+
+  const primaryLabel = isRunning ? '停止研判' : currentCard?.hitl_status === 'pending' ? '复核签批' : currentCard ? '重新研判' : '开始协同研判';
+  const onPrimary = () => {
+    if (isRunning) {
+      handleStop();
+      return;
+    }
+    if (currentCard?.hitl_status === 'pending') {
+      setOpenPanel('review');
+      return;
+    }
+    void handleStart();
   };
 
   return (
-    <section
-      aria-label="研判工作台"
-      className="relative flex h-full w-full flex-col overflow-hidden"
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={(e) => void handleDrop(e)}
-    >
-      {dragging && (
-        <div className="pointer-events-none absolute inset-0 z-[var(--z-overlay)] flex items-center justify-center border-2 border-dashed border-[var(--info-solid)] bg-[var(--surface-sunken)]/90">
-          <div className="flex flex-col items-center gap-2 text-center">
-            <FileUp className="size-7 text-[var(--info-ink)]" strokeWidth={1.5} />
-            <span className="text-dense font-medium text-[var(--info-ink)]">松开即导入</span>
-            <span className="text-meta text-[var(--text-tertiary)]">CSV / Excel / PDF / 文本</span>
-          </div>
-        </div>
-      )}
-
-      {/* 上下文条：档案、时点、模式、唯一主动作 */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-3 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-meta text-[var(--text-tertiary)]">时点</span>
-          <span className="text-dense tabular-nums text-[var(--text-secondary)]">
-            {new Date(asOf).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-meta"
-            onClick={() => setAsOf(new Date().toISOString())}
-          >
+    <section aria-label="研判工作台" className="relative flex h-full w-full flex-col overflow-hidden">
+      {/* 上下文条：时点与协作模式 */}
+      <div
+        data-tutorial="investigation-context"
+        className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-3 py-1.5"
+      >
+        <span className="text-meta text-[var(--text-tertiary)]">时点</span>
+        <span className="text-dense tabular-nums text-[var(--text-secondary)]">
+          {new Date(asOf).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}
+        </span>
+        <Tooltip content="把分析时点拨回现在；刷新只重取当前时点" side="bottom">
+          <Button variant="ghost" size="sm" className="h-6 px-1.5 text-meta" onClick={() => setAsOf(new Date().toISOString())}>
             回到当前
           </Button>
+        </Tooltip>
+        <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" aria-hidden />
+        <span className="text-meta text-[var(--text-tertiary)]">协作模式</span>
+        <Select
+          value={analysisMode}
+          onValueChange={(v) => setAnalysisMode(v as typeof analysisMode)}
+          ariaLabel="协作模式"
+          size="sm"
+          options={MODE_OPTIONS.map((o) => ({ value: o.value, label: o.label, hint: o.hint }))}
+        />
+        <span className="ml-auto text-meta text-[var(--text-tertiary)]">
+          {isRunning ? '侧边工作台正在协同思考，画布实时更新' : '研判过程即主视图；模块明细点开浮层查看'}
+        </span>
+      </div>
 
-          <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" aria-hidden />
+      {/* 摘要条：结论、概率、置信度、核验、待处理与唯一主操作 */}
+      <div
+        data-tutorial="investigation-summary"
+        className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-3 py-2"
+      >
+        {currentCard ? (
+          <>
+            <RiskBadge level={currentCard.risk_level} />
+            <span className="min-w-0 max-w-[46ch] truncate text-dense font-medium text-[var(--text-primary)]" title={currentCard.headline}>
+              {currentCard.headline}
+            </span>
+            <span className="font-mono-code text-meta text-[var(--text-tertiary)]">
+              CFSI {currentCard.cfsi_value?.toFixed(1) ?? '—'}
+            </span>
+            <span className="font-mono-code text-meta text-[var(--text-tertiary)]">提前期 {currentCard.lead_time_days} 日</span>
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  ['5 日', currentCard.horizon_probs.h5],
+                  ['10 日', currentCard.horizon_probs.h10],
+                  ['20 日', currentCard.horizon_probs.h20],
+                ] as const
+              ).map(([label, v]) => (
+                <span
+                  key={label}
+                  className="rounded bg-[var(--surface-inset)] px-1.5 py-0.5 text-meta text-[var(--text-secondary)]"
+                >
+                  {label} <span className="font-mono-code tabular-nums text-[var(--text-primary)]">{typeof v === 'number' ? `${(v * 100).toFixed(1)}%` : '—'}</span>
+                </span>
+              ))}
+            </div>
 
-          <span className="text-meta text-[var(--text-tertiary)]">协作模式</span>
-          <Select
-            value={analysisMode}
-            onValueChange={(v) => setAnalysisMode(v as typeof analysisMode)}
-            ariaLabel="协作模式"
-            size="sm"
-            options={MODE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-          />
-        </div>
+            {panelAnchor(
+              'confidence',
+              <span className="inline-flex">
+                <Chip
+                  label="置信度"
+                  value={currentCard.confidence.toFixed(2)}
+                  tone={currentCard.confidence >= 0.75 ? 'ok' : currentCard.confidence >= 0.5 ? 'warn' : 'danger'}
+                  active={openPanel === 'confidence'}
+                  onClick={() => setOpenPanel(openPanel === 'confidence' ? null : 'confidence')}
+                />
+              </span>,
+            )}
 
-        <div className="flex shrink-0 items-center gap-2">
+            {panelAnchor(
+              'coverage',
+              <span className="inline-flex">
+                <Chip
+                  label={currentCard.coverage ? currentCard.coverage.label : '覆盖'}
+                  value={
+                    currentCard.coverage
+                      ? `${currentCard.coverage.dims_covered}/${currentCard.coverage.dims_total}`
+                      : undefined
+                  }
+                  tone={
+                    currentCard.coverage?.tier === 'official'
+                      ? 'ok'
+                      : currentCard.coverage?.tier === 'reference'
+                        ? 'warn'
+                        : 'danger'
+                  }
+                  active={openPanel === 'coverage'}
+                  onClick={() => setOpenPanel(openPanel === 'coverage' ? null : 'coverage')}
+                />
+              </span>,
+            )}
+
+            {panelAnchor(
+              'verification',
+              <span className="inline-flex flex-wrap gap-1">
+                {(
+                  [
+                    ['PIT 泄漏', currentCard.verification.pit_leakage_count === 0, String(currentCard.verification.pit_leakage_count)],
+                    [
+                      'LLM 自产数值',
+                      currentCard.verification.numeric_consistency_ok,
+                      currentCard.verification.numeric_consistency_ok ? '0' : '见核验',
+                    ],
+                    [
+                      '证据绑定',
+                      currentCard.verification.citation_ok,
+                      currentCard.verification.citation_ok ? '100%' : '未达标',
+                    ],
+                    ['越权', currentCard.verification.permission_violations === 0, String(currentCard.verification.permission_violations)],
+                  ] as const
+                ).map(([label, ok, value]) => (
+                  <span
+                    key={label}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-meta',
+                      ok
+                        ? 'border-[var(--ok-border)] bg-[var(--ok-tint)] text-[var(--ok-ink)]'
+                        : 'border-[var(--danger-border)] bg-[var(--danger-tint)] text-[var(--danger-ink)]',
+                    )}
+                    title={`${label}：${value}`}
+                  >
+                    {ok ? <CheckCircle2 className="size-2.5" strokeWidth={2} /> : <XCircle className="size-2.5" strokeWidth={2} />}
+                    {label} {value}
+                  </span>
+                ))}
+              </span>,
+            )}
+
+            {panelAnchor(
+              'annotation',
+              <span className="inline-flex">
+                <Chip
+                  label="标注"
+                  value={String(annList.length)}
+                  active={openPanel === 'annotation'}
+                  onClick={() => setOpenPanel(openPanel === 'annotation' ? null : 'annotation')}
+                />
+              </span>,
+            )}
+
+            {pending.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setOpenPanel(pending[0]?.panel ?? null)}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--warn-border)] bg-[var(--warn-tint)] px-1.5 py-0.5 text-meta text-[var(--warn-ink)] transition-colors duration-[var(--dur-fast)] hover:border-[var(--border-strong)]"
+                title={pending.map((item) => item.label).join('；')}
+              >
+                <AlertTriangle className="size-2.5" strokeWidth={2} />
+                待处理 {pending.length}
+                <ChevronDown className="size-2.5" strokeWidth={2} />
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--ok-border)] bg-[var(--ok-tint)] px-1.5 py-0.5 text-meta text-[var(--ok-ink)]">
+                <CheckCircle2 className="size-2.5" strokeWidth={2} />
+                无待处理项
+              </span>
+            )}
+
+            {panelAnchor('actor', <span aria-hidden className="inline-block size-0" />, 420)}
+            {panelAnchor('conflict', <span aria-hidden className="inline-block size-0" />, 400)}
+            {panelAnchor('evidence', <span aria-hidden className="inline-block size-0" />, 400)}
+          </>
+        ) : (
+          <span className="text-dense text-[var(--text-tertiary)]">
+            {isRunning ? '正在协同研判…' : '尚无决策档案。点击「开始协同研判」，过程会实时显示在画布与右侧对话里。'}
+          </span>
+        )}
+
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           {isRunning ? (
-            <Button variant="danger" size="md" onClick={handleCancelRun}>
-              <X className="size-3" strokeWidth={1.8} />
-              取消
-            </Button>
+            <Badge tone="info" pill={false}>
+              运行中
+            </Badge>
           ) : null}
           <Button
-            variant="primary"
+            variant={isRunning ? 'danger' : 'primary'}
             size="md"
-            onClick={() => void handleRunInvestigation()}
-            loading={isRunning}
+            onClick={onPrimary}
+            data-tutorial="investigation-run"
           >
-            {!isRunning && <Play className="size-3" strokeWidth={1.8} />}
-            {isRunning ? '研判中' : '开始协同研判'}
+            {isRunning ? <Square className="size-3" strokeWidth={2} /> : <Play className="size-3" strokeWidth={1.8} />}
+            {primaryLabel}
           </Button>
         </div>
       </div>
@@ -368,144 +612,36 @@ export const InvestigationView: React.FC = () => {
           icon={<ShieldAlert className="size-4" strokeWidth={1.6} />}
           title={runError}
           action={
-            resumeThreadId ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void handleRunInvestigation({ resume: true })}
-              >
-                从 {resumeStage ?? '断点'} 续跑
-              </Button>
-            ) : (
-              <Button variant="secondary" size="sm" onClick={() => setSpace('settings')}>
-                前往设置
-              </Button>
-            )
+            <Button variant="secondary" size="sm" onClick={() => void handleStart()}>
+              {resumeStage ? `从 ${resumeStage} 重跑` : '重试'}
+            </Button>
           }
         />
       ) : null}
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto xl:grid-cols-[minmax(0,1fr)_460px] xl:overflow-hidden">
-        <div className="flex min-h-0 flex-col xl:h-full">
-          <div className="h-[420px] shrink-0 p-3 xl:h-auto xl:min-h-0 xl:flex-1 xl:overflow-hidden">
-            <ProcessBoard
-              events={runEvents}
-              card={currentCard}
-              isRunning={isRunning}
-              resumeStage={resumeThreadId ? resumeStage : null}
-              onResume={resumeThreadId ? () => void handleRunInvestigation({ resume: true }) : undefined}
-            />
-          </div>
-
-          {/* 底部对话：追问与 A2UI 卡片 */}
-          <div className="flex h-[250px] shrink-0 flex-col border-t border-[var(--border-subtle)] bg-[var(--surface-base)]">
-            <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5">
-              <div className="flex items-center gap-2">
-                <span className="text-meta font-medium text-[var(--text-secondary)]">对话</span>
-              </div>
-              {chatTurns.length === 0 ? (
-                <div className="flex max-w-[55%] flex-wrap justify-end gap-1">
-                  {['解释主要分歧', '哪些证据最关键', '给出下一步行动'].map((p) => (
-                    <Button
-                      key={p}
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void handleSendChat(p)}
-                      className="h-6 rounded-full px-2 text-meta"
-                    >
-                      {p}
-                    </Button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
-              {chatTurns.length === 0 ? (
-                <p className="text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]">
-                  运行研判后可在这里追问。
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {chatTurns.map((t) => (
-                    <div
-                      key={t.id}
-                      className={
-                        t.role === 'user'
-                          ? 'ml-10 rounded-lg border border-[var(--border-default)] bg-[var(--surface-elevated)] px-2.5 py-2 text-dense leading-relaxed text-[var(--text-primary)]'
-                          : 'mr-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2 text-dense leading-relaxed text-[var(--text-secondary)]'
-                      }
-                    >
-                      <div className="whitespace-pre-wrap text-pretty">{t.content || '…'}</div>
-                      {t.surfaceId ? (
-                        <A2uiSurfaceRenderer
-                          surfaceId={t.surfaceId}
-                          resolveEvidence={makeEvidenceResolver(currentCard)}
-                          onAction={async (_actionId, idempotencyKey) => {
-                            const res = await submitA2uiAction(_actionId, idempotencyKey);
-                            addChatTurn({
-                              id: `a_act_${Date.now()}`,
-                              role: 'assistant',
-                              content: res?.deduplicated ? '这一步之前已经做过，没有重复执行。' : '已执行。',
-                            });
-                          }}
-                        />
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="shrink-0 border-t border-[var(--border-subtle)] p-2">
-              <div className="flex items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-inset)] py-1 pl-3 pr-1.5 transition-colors duration-[var(--dur-fast)] focus-within:border-[var(--border-strong)] focus-within:ring-1 focus-within:ring-[var(--focus-ring)]">
-                <Field
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void handleSendChat();
-                    }
-                  }}
-                  aria-label="追问研判结论"
-                  placeholder="追问，或拖入文件…"
-                  className="w-full border-0 bg-transparent px-0 py-1.5 focus-visible:outline-none"
-                />
-                <Tooltip content="发送（Enter）" side="top">
-                  <IconButton
-                    label="发送"
-                    onClick={() => void handleSendChat()}
-                    disabled={!input.trim()}
-                    className="bg-[var(--accent-primary)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] hover:text-[var(--accent-ink)] disabled:opacity-40"
-                  >
-                    <Send className="size-3.5" strokeWidth={1.8} />
-                  </IconButton>
-                </Tooltip>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <DecisionDossier
+      <div data-tutorial="investigation-process" className="min-h-0 flex-1 overflow-hidden p-3">
+        <ProcessBoard
+          events={runEvents}
           card={currentCard}
-          annotations={annList}
-          reviewComment={reviewComment}
-          setReviewComment={setReviewComment}
-          hitlBusy={hitlBusy}
-          hitlMsg={hitlMsg}
-          onHitl={(status) => void handleHitl(status)}
-          annBusy={annBusy}
-          onAddAnnotation={handleAddAnnotation}
-          onInspectEvidence={(item) => setInspectedEvidence(item)}
-          onRerun={() => void handleRunInvestigation()}
-          onGoLibrary={() => setSpace('library')}
-          onGoSettings={() => setSpace('settings')}
-          onOpenResearch={() => setSpace('experiments')}
+          isRunning={isRunning}
+          snapshots={snapshots}
+          roleStreams={roleStreams}
+          hoverRole={hoverRole}
+          focusRole={focusRole}
+          onHoverRole={setHoverRole}
+          onSelectActor={(role) => {
+            setActorRole(role);
+            setFocusRole(role);
+            setOpenPanel('actor');
+          }}
+          onSelectStage={(panel) => setOpenPanel(panel as PanelKey)}
+          onSelectConflict={() => setOpenPanel('conflict')}
+          resumeStage={resumeStage}
+          onResume={!isRunning ? () => void handleStart() : undefined}
         />
       </div>
 
-      <EvidenceDrawer evidence={inspectedEvidence} onClose={() => setInspectedEvidence(null)} />
+      <EvidenceDrawer evidence={inspectedEvidence as EvidenceItem | null} onClose={() => setInspectedEvidence(null)} />
     </section>
   );
 };

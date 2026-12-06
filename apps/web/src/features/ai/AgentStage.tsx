@@ -1,4 +1,4 @@
-import type { AgentMessage } from '@cbr-maw/contracts';
+import type { AgentMessage, PendingAction } from '@cbr-maw/contracts';
 import { Badge, Button, formatTokenCount, IconButton, Spinner, Tooltip } from '@cbr-maw/design-system';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -11,14 +11,18 @@ import {
   fetchAgentMemory,
   fetchAgentSessions,
   runAgentDream,
+  submitAgentAction,
   triggerIntraday,
   triggerKbIndex,
   triggerSweep,
 } from '../../lib/api';
+import { useAppCommand } from '../../lib/appCommands';
+import { makeEvidenceResolver } from '../../lib/evidenceResolver';
 import { useResizableWidth } from '../../lib/useResizableWidth';
 import { useAgentSessionStore } from '../../store/agentSession';
 import { useCaseStore } from '../../store/case';
 import { useChatSlice, useChatStore } from '../../store/chat';
+import { runPageAction } from '../../store/pageActions';
 import { usePageContextStore } from '../../store/pageContext';
 import { useUiStore } from '../../store/ui';
 import { ChatComposer } from './ChatComposer';
@@ -77,6 +81,9 @@ export const AgentStage: React.FC = () => {
   const [dream, setDream] = useState<AgentDreamResponse | null>(null);
   const [dreamBusy, setDreamBusy] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [pendingBusy, setPendingBusy] = useState(false);
+  const runAppCommand = useAppCommand();
+  const evidenceResolver = useMemo(() => makeEvidenceResolver(currentCard), [currentCard]);
   const [editingUser, setEditingUser] = useState<AgentMessage | null>(null);
   const drawerOpen = useUiStore((s) => s.processDrawerOpen);
   const setDrawerOpen = useUiStore((s) => s.setProcessDrawerOpen);
@@ -241,6 +248,42 @@ export const AgentStage: React.FC = () => {
     }
   };
 
+  const resolvePendingAction = async (
+    pending: PendingAction,
+    decision: 'approve' | 'reject',
+    confirmed: boolean,
+  ) => {
+    if (!sessionId || pendingBusy) return;
+    setPendingBusy(true);
+    const note = (content: string) => useChatStore.getState().appendNote(sessionId, content);
+    try {
+      if (decision === 'reject') {
+        await submitAgentAction({ sessionId, requestId: pending.request_id, decision: 'reject' });
+        return;
+      }
+      const pageResult = await runPageAction(pending.action_id);
+      let result = pageResult.found ? pageResult.result : undefined;
+      const commandRan = !pageResult.found && runAppCommand(pending.action_id, 'human');
+      if (commandRan) result = '已执行';
+      if (!pageResult.found && !commandRan) {
+        note(`「${pending.label}」需要回对应页面执行，已跳过本次确认。`);
+        await submitAgentAction({ sessionId, requestId: pending.request_id, decision: 'reject' });
+        return;
+      }
+      await submitAgentAction({
+        sessionId,
+        requestId: pending.request_id,
+        decision: 'approve',
+        confirmed,
+        result,
+      });
+    } catch (err) {
+      note(`动作失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setPendingBusy(false);
+    }
+  };
+
   const messages = slice?.messages ?? [];
   const lastAssistant = useMemo(
     () => [...messages].reverse().find((m) => m.role === 'assistant' && m.content.trim()),
@@ -312,6 +355,11 @@ export const AgentStage: React.FC = () => {
                 sessionId && void regenerate(sessionId, message.id, requestContext())
               }
               onSwitchVersion={(id) => sessionId && void switchVersion(sessionId, id)}
+              onResolvePendingAction={(pending, decision, confirmed) =>
+                void resolvePendingAction(pending, decision, confirmed)
+              }
+              pendingBusy={pendingBusy}
+              resolveEvidence={evidenceResolver}
             />
 
             <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-base)] px-6 pb-3 pt-2">

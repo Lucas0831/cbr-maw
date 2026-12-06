@@ -6,6 +6,7 @@ import { Command } from 'cmdk';
 import { gsap } from 'gsap';
 import {
   Activity,
+  Compass,
   Database,
   FlaskConical,
   MessageSquarePlus,
@@ -36,6 +37,7 @@ import {
   fetchSeriesCatalog,
   fetchSituationOverview,
 } from '../lib/api';
+import { useAppCommand } from '../lib/appCommands';
 import { buildCommandTable, requiresApproval } from '../lib/commands';
 import { desktopBridge } from '../lib/desktop';
 import { useSetSpace } from '../lib/nav';
@@ -67,6 +69,7 @@ const NAV_ICONS: Record<SpaceId, React.FC<{ className?: string; strokeWidth?: nu
 const ACTION_ICONS: Record<string, React.FC<{ className?: string; strokeWidth?: number }>> = {
   'ui.new_investigation': MessageSquarePlus,
   'ui.open_ai': MessagesSquare,
+  'ui.restart_tutorial': Compass,
   'ui.go_now': RefreshCw,
   'ui.run_doctor': Stethoscope,
 };
@@ -213,7 +216,6 @@ export const AppShell: React.FC = () => {
     }
   }, [space, asOf]);
 
-  const clearChat = useRunStore((s) => s.clearChat);
   const clearRunEvents = useRunStore((s) => s.clearRunEvents);
 
   const bridge = desktopBridge();
@@ -325,18 +327,14 @@ export const AppShell: React.FC = () => {
   }, [cmdkOpen, setCmdkOpen, aiDockOpen, setAiDockOpen, space]);
 
   const newInvestigation = useCallback(() => {
-    clearChat();
     clearRunEvents();
     setCurrentCard(null);
     void navigate({ to: '/$space', params: { space: 'investigation' }, search: {} });
-  }, [clearChat, clearRunEvents, navigate, setCurrentCard]);
-
-  const goNow = useCallback(() => {
-    setAsOf(new Date().toISOString());
-    setSpace('situation');
-  }, [setAsOf, setSpace]);
+  }, [clearRunEvents, navigate, setCurrentCard]);
 
   const openDoctor = useCallback(() => setSpace('doctor'), [setSpace]);
+
+  const runAppCommand = useAppCommand();
 
   // 统一命令表：Cmd+K 与 Copilot 共用同一张带风险等级的表。
   const commandTable = buildCommandTable({
@@ -350,30 +348,9 @@ export const AppShell: React.FC = () => {
   const runCommand = useCallback(
     (id: string) => {
       setCmdkOpen(false);
-      if (id.startsWith('ui.navigate.')) {
-        const next = id.slice('ui.navigate.'.length);
-        if (isSpace(next)) setSpace(next);
-        return;
-      }
-      switch (id) {
-        case 'ui.new_investigation':
-          newInvestigation();
-          return;
-        case 'ui.open_ai':
-          setSpace('ai');
-          return;
-        case 'ui.go_now':
-          goNow();
-          return;
-        case 'ui.run_doctor':
-          openDoctor();
-          return;
-        default:
-          // L2（如触发采集）需审批，命令面板不直接执行；留待 Copilot ask_human。
-          return;
-      }
+      runAppCommand(id, 'human');
     },
-    [setCmdkOpen, setSpace, newInvestigation, goNow, openDoctor],
+    [runAppCommand, setCmdkOpen],
   );
 
   // 原生菜单（Electron Menu）通过 preload 转发成 DOM 事件，渲染层只负责响应。

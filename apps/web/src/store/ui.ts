@@ -9,7 +9,7 @@ import { create } from 'zustand';
 export type Theme = 'dark' | 'light';
 
 /** 新手引导步骤数：与 TutorialSpotlight 的步骤表保持一致。 */
-export const TUTORIAL_STEP_COUNT = 6;
+export const TUTORIAL_STEP_COUNT = 8;
 
 /** 首帧主题由 index.html 的内联脚本决定；这里只读取它，避免二次闪白。 */
 function initialTheme(): Theme {
@@ -45,15 +45,14 @@ interface UiState {
 
   welcomeOpen: boolean;
   setWelcomeOpen: (v: boolean) => void;
-  /** 完成首次引导：mode=tutorial 表示走了全仿真，skip 表示直接开始。 */
+  /** 完成首次引导：mode=tutorial 表示走了一遍日工作流，skip 表示直接开始。 */
   completeOnboarding: (opts: { mode: 'tutorial' | 'skip' }) => void;
   tutorialMode: 'full' | 'light';
-  onboardingOpen: boolean;
-  setOnboardingOpen: (v: boolean) => void;
   tutorialActive: boolean;
   tutorialStep: number;
   startTutorial: () => void;
   nextTutorialStep: () => void;
+  prevTutorialStep: () => void;
   stopTutorial: () => void;
 }
 
@@ -111,31 +110,22 @@ export const useUiStore = create<UiState>((set) => ({
     set({ welcomeOpen: false, tutorialMode: 'light' });
   },
   tutorialMode: 'light',
-  onboardingOpen: false,
-  setOnboardingOpen: (onboardingOpen) => {
-    if (!onboardingOpen) localStorage.setItem('cbr_onboarded', '1');
-    set({ onboardingOpen });
-  },
   tutorialActive: false,
-  tutorialStep: (() => {
-    const raw = Number(localStorage.getItem('cbr_tutorial_step') ?? '0');
-    return Number.isFinite(raw) ? Math.min(Math.max(raw, 0), TUTORIAL_STEP_COUNT - 1) : 0;
-  })(),
+  tutorialStep: 0,
   // 导航由调用方负责（路由是唯一真源），store 只改自身状态。
-  startTutorial: () => {
-    localStorage.setItem('cbr_tutorial_step', '0');
-    set({ tutorialActive: true, tutorialStep: 0 });
-  },
+  startTutorial: () => set({ tutorialActive: true, tutorialStep: 0 }),
   nextTutorialStep: () =>
     set((s) => {
       const next = s.tutorialStep + 1;
       if (next >= TUTORIAL_STEP_COUNT) {
-        localStorage.setItem('cbr_tutorial_step', '0');
         localStorage.setItem('cbr_tutorial_done', '1');
         return { tutorialActive: false, tutorialStep: 0 };
       }
-      localStorage.setItem('cbr_tutorial_step', String(next));
       return { tutorialStep: next };
     }),
-  stopTutorial: () => set({ tutorialActive: false }),
+  prevTutorialStep: () => set((s) => ({ tutorialStep: Math.max(0, s.tutorialStep - 1) })),
+  stopTutorial: () => {
+    localStorage.setItem('cbr_tutorial_done', '1');
+    set({ tutorialActive: false, tutorialStep: 0 });
+  },
 }));

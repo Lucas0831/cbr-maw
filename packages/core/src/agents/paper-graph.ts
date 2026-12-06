@@ -9,6 +9,8 @@ import type {
   RoleRiskCard,
   RunEvent,
   SemanticCheck,
+  StageSnapshot,
+  RoleStreamEvent,
 } from '@cbr-maw/contracts';
 import { Annotation, type BaseCheckpointSaver, END, START, StateGraph } from '@langchain/langgraph';
 import type { CoverageAssessment } from '../research/coverage.js';
@@ -42,6 +44,12 @@ export interface PaperRunState {
   mode: AnalysisMode;
   flags: AblationFlags;
   onEvent?: (ev: RunEvent) => void;
+  /** 阶段快照下沉：每阶段结束推送一条，供画布增量渲染。 */
+  onSnapshot?: (snap: StageSnapshot) => void;
+  /** R0 角色思考增量（只含自然语言字段）。 */
+  onRoleStream?: (ev: RoleStreamEvent) => void;
+  /** 停止信号：阶段边界与流式回调中检查。 */
+  abortSignal?: AbortSignal;
 
   /** 共享证据池（MI 信号 + R0 各主体取证）。 */
   evidencePool: Map<string, EvidenceItem>;
@@ -75,6 +83,9 @@ export const PaperStateAnnotation = Annotation.Root({
   mode: Annotation<AnalysisMode>,
   flags: Annotation<AblationFlags>,
   onEvent: Annotation<((ev: RunEvent) => void) | undefined>,
+  onSnapshot: Annotation<((snap: StageSnapshot) => void) | undefined>,
+  onRoleStream: Annotation<((ev: RoleStreamEvent) => void) | undefined>,
+  abortSignal: Annotation<AbortSignal | undefined>,
   evidencePool: Annotation<Map<string, EvidenceItem>>,
   limitations: Annotation<string[]>,
   permissionViolations: Annotation<number>,
@@ -120,6 +131,9 @@ export function createInitialPaperState(input: RunInvestigationInput): PaperRunS
     mode: input.flags.mode,
     flags: input.flags,
     onEvent: input.onEvent,
+    onSnapshot: input.onSnapshot,
+    onRoleStream: input.onRoleStream,
+    abortSignal: input.abortSignal,
     evidencePool: new Map<string, EvidenceItem>(),
     limitations: [],
     permissionViolations: 0,
@@ -182,12 +196,18 @@ export interface RunPaperGraphOptions {
  * `onEvent`，保证重启后的阶段仍然能推送过程事件；`runId` 等可序列化状态
  * 由检查点恢复，两者互不覆盖。
  */
-function withRuntimeSink(host: PaperGraphHost, onEvent: RunInvestigationInput['onEvent']): PaperGraphHost {
-  if (!onEvent) return host;
+function withRuntimeSink(
+  host: PaperGraphHost,
+  onEvent: RunInvestigationInput['onEvent'],
+  onSnapshot: RunInvestigationInput['onSnapshot'],
+  onRoleStream: RunInvestigationInput['onRoleStream'],
+  abortSignal: RunInvestigationInput['abortSignal'],
+): PaperGraphHost {
+  if (!onEvent && !onSnapshot && !onRoleStream && !abortSignal) return host;
   const wrap =
     (stage: (state: PaperRunState) => Promise<PaperRunState>) =>
     (state: PaperRunState): Promise<PaperRunState> =>
-      stage({ ...state, onEvent });
+      stage({ ...state, onEvent, onSnapshot, onRoleStream, abortSignal });
   return {
     stageMi: wrap(host.stageMi.bind(host)),
     stageMemory: wrap(host.stageMemory.bind(host)),
@@ -206,9 +226,12 @@ export async function runPaperGraph(
   input: RunInvestigationInput,
   options: RunPaperGraphOptions = {},
 ): Promise<DecisionCard> {
-  const graph = buildPaperGraph(withRuntimeSink(host, input.onEvent), {
-    checkpointer: options.checkpointer,
-  });
+  const graph = buildPaperGraph(
+    withRuntimeSink(host, input.onEvent, input.onSnapshot, input.onRoleStream, input.abortSignal),
+    {
+      checkpointer: options.checkpointer,
+    },
+  );
   const config =
     options.checkpointer && options.threadId ? { configurable: { thread_id: options.threadId } } : undefined;
 

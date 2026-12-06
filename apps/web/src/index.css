@@ -307,6 +307,30 @@
   }
 }
 
+/* ── 新手引导 ────────────────────────────────────────────────────────
+ * 每一步切换时提示卡轻微上浮显影，和遮罩挖洞一起把注意力带到目标控件。
+ */
+.tutorial-tooltip-enter {
+  animation: tutorial-tooltip-in var(--dur-slow) var(--ease-out) both;
+}
+
+@keyframes tutorial-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-tooltip-enter {
+    animation: none;
+  }
+}
+
 /*
  * 聊天滚动区：默认不显示滚动条，悬停该区域才显现。
  * 始终预留滚动条槽位（轨道透明），避免出现/消失时内容左右抖动。

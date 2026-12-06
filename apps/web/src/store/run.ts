@@ -1,33 +1,45 @@
-import type { RunEvent } from '@cbr-maw/contracts';
+import type { RoleId, RoleStreamEvent, RunEvent, StageSnapshot } from '@cbr-maw/contracts';
 import { create } from 'zustand';
 
 /**
  * 流式运行状态。SSE 每个 token 都会回调，若逐个 setState 会复制整个数组，
  * 长对话下是 O(n²)。这里用 rAF 合并：一帧内只落一次状态。
  *
- * 会话隔离：`chatTurns / runEvents / isRunning` 随会话走。
+ * 会话隔离：`runEvents / snapshots / isRunning` 随会话走。
  * 采用「活动切片 + 按会话键快照」：对外仍是扁平字段，切换会话时换入对应切片，
- * 避免一个会话的流式回答串到另一个会话。为控制内存，切片只保留最近 N 个会话。
+ * 避免一个会话的流式过程串到另一个会话。为控制内存，切片只保留最近 N 个会话。
  */
-
-export interface ChatTurn {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  surfaceId?: string;
-}
 
 const DEFAULT_KEY = '__default__';
 const MAX_KEPT_SESSIONS = 8;
 
+/** 画布与对话共享的高亮：hover 泳道 / 点选主体。 */
+export interface RoleStreamText {
+  role: RoleId;
+  field: 'headline' | 'rationale' | 'claim';
+  text: string;
+}
+
 export interface RunSlice {
   isRunning: boolean;
   runEvents: RunEvent[];
-  chatTurns: ChatTurn[];
+  /** 各阶段最新快照；同阶段后到覆盖先到。 */
+  snapshots: StageSnapshot[];
+  /** R0 三角色自然语言思考增量（已按角色+字段拼接）。 */
+  roleStreams: RoleStreamText[];
+  hoverRole: RoleId | null;
+  focusRole: RoleId | null;
 }
 
 function emptySlice(): RunSlice {
-  return { isRunning: false, runEvents: [], chatTurns: [] };
+  return {
+    isRunning: false,
+    runEvents: [],
+    snapshots: [],
+    roleStreams: [],
+    hoverRole: null,
+    focusRole: null,
+  };
 }
 
 type SliceMap = Record<string, RunSlice>;
@@ -46,45 +58,22 @@ interface RunState extends RunSlice {
   pushRunEvent: (ev: RunEvent) => void;
   setRunEvents: (events: RunEvent[]) => void;
   clearRunEvents: () => void;
-
-  addChatTurn: (t: ChatTurn) => void;
-  appendToLastAssistant: (delta: string, surfaceId?: string) => void;
-  /** 流结束时调用，确保最后一帧增量已落盘。 */
-  flushChat: () => void;
-  clearChat: () => void;
+  pushSnapshot: (snap: StageSnapshot) => void;
+  setSnapshots: (snaps: StageSnapshot[]) => void;
+  pushRoleStream: (ev: RoleStreamEvent) => void;
+  clearStreams: () => void;
+  setHoverRole: (role: RoleId | null) => void;
+  setFocusRole: (role: RoleId | null) => void;
 }
 
 export const useRunStore = create<RunState>((set, get) => {
-  let pendingText = '';
-  let pendingSurface: string | undefined;
-  let chatRaf = 0;
-
   let pendingEvents: RunEvent[] = [];
   let eventsRaf = 0;
+  let pendingStreams: RoleStreamEvent[] = [];
+  let streamsRaf = 0;
 
   /** 把活动字段写回当前键的切片；顺带裁剪过旧会话，避免内存无限增长。 */
   const commit = (patch: Partial<RunSlice>) => set((s) => commitState(s, patch));
-
-  const flushChat = () => {
-    chatRaf = 0;
-    if (!pendingText && !pendingSurface) return;
-    const delta = pendingText;
-    const surfaceId = pendingSurface;
-    pendingText = '';
-    pendingSurface = undefined;
-    set((s) => {
-      const turns = s.chatTurns;
-      const last = turns[turns.length - 1];
-      if (!last || last.role !== 'assistant') return s;
-      const next = turns.slice();
-      next[turns.length - 1] = {
-        ...last,
-        content: last.content + delta,
-        surfaceId: surfaceId ?? last.surfaceId,
-      };
-      return commitState(s, { chatTurns: next });
-    });
-  };
 
   const flushEvents = () => {
     eventsRaf = 0;
@@ -92,6 +81,23 @@ export const useRunStore = create<RunState>((set, get) => {
     const batch = pendingEvents;
     pendingEvents = [];
     set((s) => commitState(s, { runEvents: s.runEvents.concat(batch) }));
+  };
+
+  const flushStreams = () => {
+    streamsRaf = 0;
+    if (pendingStreams.length === 0) return;
+    const batch = pendingStreams;
+    pendingStreams = [];
+    set((s) => {
+      const next = s.roleStreams.map((item) => ({ ...item }));
+      for (const ev of batch) {
+        if (!ev.delta) continue;
+        const index = next.findIndex((item) => item.role === ev.role && item.field === ev.field);
+        if (index >= 0) next[index].text += ev.delta;
+        else next.push({ role: ev.role, field: ev.field, text: ev.delta });
+      }
+      return commitState(s, { roleStreams: next });
+    });
   };
 
   return {
@@ -120,21 +126,28 @@ export const useRunStore = create<RunState>((set, get) => {
     },
     clearRunEvents: () => {
       pendingEvents = [];
-      commit({ runEvents: [] });
+      pendingStreams = [];
+      commit({ runEvents: [], snapshots: [], roleStreams: [], focusRole: null, hoverRole: null });
     },
-
-    addChatTurn: (t) => set((s) => commitState(s, { chatTurns: s.chatTurns.concat(t) })),
-    appendToLastAssistant: (delta, surfaceId) => {
-      pendingText += delta;
-      if (surfaceId) pendingSurface = surfaceId;
-      if (!chatRaf) chatRaf = raf(flushChat);
+    pushSnapshot: (snap) =>
+      set((s) => {
+        const snapshots = [...s.snapshots];
+        const index = snapshots.findIndex((item) => item.stage === snap.stage);
+        if (index >= 0) snapshots[index] = snap;
+        else snapshots.push(snap);
+        return commitState(s, { snapshots });
+      }),
+    setSnapshots: (snapshots) => commit({ snapshots }),
+    pushRoleStream: (ev) => {
+      pendingStreams.push(ev);
+      if (!streamsRaf) streamsRaf = raf(flushStreams);
     },
-    flushChat,
-    clearChat: () => {
-      pendingText = '';
-      pendingSurface = undefined;
-      commit({ chatTurns: [] });
+    clearStreams: () => {
+      pendingStreams = [];
+      commit({ roleStreams: [] });
     },
+    setHoverRole: (hoverRole) => commit({ hoverRole }),
+    setFocusRole: (focusRole) => commit({ focusRole }),
   };
 
   /** 供 set 回调内部复用：基于既有状态产出新状态并写回切片。 */
@@ -153,5 +166,12 @@ export const useRunStore = create<RunState>((set, get) => {
 
 /** 从活动状态里提取切片（避免把 activeKey/byKey/方法带进快照）。 */
 function snapshotOf(s: RunState): RunSlice {
-  return { isRunning: s.isRunning, runEvents: s.runEvents, chatTurns: s.chatTurns };
+  return {
+    isRunning: s.isRunning,
+    runEvents: s.runEvents,
+    snapshots: s.snapshots,
+    roleStreams: s.roleStreams,
+    hoverRole: s.hoverRole,
+    focusRole: s.focusRole,
+  };
 }

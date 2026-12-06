@@ -62,28 +62,36 @@ function fakeKernel() {
 
 /** 假路由：每个主体返回一条绑定 `ev_tool_risk_measure` 的数值主张。 */
 function fakeRouter(): SlotRouter {
+  const response = {
+    json: {
+      claims: [
+        {
+          claim_type: 'numeric',
+          subject: 'CFSI 压力指数',
+          text: '时点压力处于中等区间',
+          value: 42,
+          unit: 'score',
+          evidence_ids: ['ev_tool_risk_measure'],
+        },
+      ],
+      recommended_action: 'Watch',
+      risk_level_assessment: 'medium',
+      action_rationale: '测试夹具',
+      headline: '测试夹具结论',
+    },
+    promptTokens: 10,
+    completionTokens: 20,
+    latencyMs: 1,
+  };
   return {
-    generateJson: async () => ({
-      json: {
-        claims: [
-          {
-            claim_type: 'numeric',
-            subject: 'CFSI 压力指数',
-            text: '时点压力处于中等区间',
-            value: 42,
-            unit: 'score',
-            evidence_ids: ['ev_tool_risk_measure'],
-          },
-        ],
-        recommended_action: 'Watch',
-        risk_level_assessment: 'medium',
-        action_rationale: '测试夹具',
-        headline: '测试夹具结论',
-      },
-      promptTokens: 10,
-      completionTokens: 20,
-      latencyMs: 1,
-    }),
+    generateJson: async () => response,
+    // 流式结构化与一次性生成返回同一份夹具；测试侧重阶段产物而非增量。
+    generateJsonStream: async (params: {
+      onFieldDelta?: (ev: { field: 'headline' | 'rationale' | 'claim'; delta: string }) => void;
+    }) => {
+      params.onFieldDelta?.({ field: 'headline', delta: '测试夹具结论' });
+      return response;
+    },
   } as unknown as SlotRouter;
 }
 

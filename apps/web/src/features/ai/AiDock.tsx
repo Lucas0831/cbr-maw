@@ -1,4 +1,4 @@
-import type { AgentMessage } from '@cbr-maw/contracts';
+import type { AgentMessage, PendingAction } from '@cbr-maw/contracts';
 import { IconButton, Tooltip } from '@cbr-maw/design-system';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
@@ -9,20 +9,25 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createAgentSession,
   fetchMonitor,
+  submitAgentAction,
   triggerIntraday,
   triggerKbIndex,
   triggerSweep,
+  uploadDroppedFile,
 } from '../../lib/api';
+import { useAppCommand } from '../../lib/appCommands';
+import { makeEvidenceResolver } from '../../lib/evidenceResolver';
+import { resolveNavIntent } from '../../lib/navIntent';
 import { isSpace, SPACE_META } from '../../lib/spaces';
 import { useResizableWidth } from '../../lib/useResizableWidth';
 import { useAgentSessionStore } from '../../store/agentSession';
 import { useCaseStore } from '../../store/case';
 import { useChatSlice, useChatStore } from '../../store/chat';
-import { usePageContextStore } from '../../store/pageContext';
+import { runPageAction, usePageActionStore } from '../../store/pageActions';
+import { composeViewContext, usePageContextStore } from '../../store/pageContext';
 import { useUiStore } from '../../store/ui';
 import { ChatComposer } from './ChatComposer';
 import { ConversationView } from './ConversationView';
-import type { OpenUiAction } from './openui';
 import { ResourceDetailProvider } from './ResourceDetail';
 import { SuggestionChips } from './SuggestionChips';
 import { usePageSuggestions } from './usePageSuggestions';
@@ -55,6 +60,9 @@ export const AiDock: React.FC = () => {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const space = pathname.replace(/^\//, '');
   const page = usePageContextStore((s) => s);
+  const pageActions = usePageActionStore((s) => s.actions);
+  const runAppCommand = useAppCommand();
+  const evidenceResolver = useMemo(() => makeEvidenceResolver(currentCard), [currentCard]);
 
   const sessionId = useAgentSessionStore((s) => s.activeSessionId);
   const setActiveSessionId = useAgentSessionStore((s) => s.setActiveSessionId);
@@ -72,6 +80,8 @@ export const AiDock: React.FC = () => {
   const [contextOpen, setContextOpen] = useState(false);
   const [dismissedEvent, setDismissedEvent] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [pendingBusy, setPendingBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [editingUser, setEditingUser] = useState<AgentMessage | null>(null);
   const eventRef = useRef<HTMLDivElement>(null);
   const panel = useResizableWidth('cbr_ai_dock_width', { defaultWidth: 372, min: 320, max: 640 });
@@ -159,9 +169,18 @@ export const AiDock: React.FC = () => {
     contextCard: currentCard,
     asOf,
     pageContext: { space: context.space, title: context.title, facts: visibleFacts },
+    viewContext: composeViewContext(context, page.view, asOf, pageActions),
   });
 
-  const handleSend = async (text: string) => {
+  const handleSend = async (text: string, opts: { skipIntent?: boolean } = {}) => {
+    // 明确的导航请求先落地，再读取新的页面上下文；歧义句交给模型。
+    if (!opts.skipIntent) {
+      const command = resolveNavIntent(text);
+      if (command) {
+        runAppCommand(command, 'agent');
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      }
+    }
     let id = sessionId;
     if (!id) {
       const created = await createAgentSession();
@@ -192,50 +211,129 @@ export const AiDock: React.FC = () => {
     void navigate({ to: '/$space', params: { space: 'ai' }, search: {} });
   };
 
-  const runAction = async (action: OpenUiAction) => {
+  const runAction = async (action: string) => {
     if (busyAction) return;
-    if (action === 'open_situation' || action === 'open_library' || action === 'open_doctor') {
-      const target =
-        action === 'open_situation' ? 'situation' : action === 'open_library' ? 'library' : 'doctor';
-      setOpen(false);
-      void navigate({ to: '/$space', params: { space: target }, search: {} });
+    setBusyAction(action);
+    const note = (content: string) => {
+      if (sessionId) useChatStore.getState().appendNote(sessionId, content);
+    };
+    const catalog = composeViewContext(context, page.view, asOf, pageActions).action_catalog;
+    const entry = catalog.find((item) => item.id === action);
+    const label = entry?.label ?? action;
+    // L1/L2 只能经动作卡确认；即使模型误放进 Actions，也不能直接执行。
+    if (entry && entry.risk !== 'L0') {
+      note(`「${label}」需要人工确认，请在动作卡中完成。`);
       return;
     }
-    setBusyAction(action);
+    let result: string | undefined;
     try {
-      const note = (content: string) => {
-        if (sessionId) useChatStore.getState().appendNote(sessionId, content);
-      };
-      if (action === 'sweep') {
-        const result = await triggerSweep();
-        note(result.ran ? '巡检已执行。' : `巡检未执行：${result.reason || '条件未满足'}。`);
+      // 1) 页面真实动作：发起研判、切模式、复核裁决等。
+      const pageResult = await runPageAction(action);
+      if (pageResult.found) {
+        result = pageResult.result;
+      } else if (action === 'open_situation' || action === 'open_library' || action === 'open_doctor') {
+        // 兼容模型仍在使用的旧动作名。
+        const target =
+          action === 'open_situation' ? 'situation' : action === 'open_library' ? 'library' : 'doctor';
+        runAppCommand(`ui.navigate.${target}`, 'agent');
+      } else if (runAppCommand(action, 'agent')) {
+        // 2) L0 全局命令：导航、回到现在、重看引导等。
+        result = '已执行';
+      } else if (action === 'sweep') {
+        const sweep = await triggerSweep();
+        result = sweep.ran ? '巡检已执行' : `巡检未执行：${sweep.reason || '条件未满足'}`;
         void queryClient.invalidateQueries({ queryKey: ['monitor'] });
         void queryClient.invalidateQueries({ queryKey: ['situation-overview'] });
       } else if (action === 'intraday') {
-        const result = await triggerIntraday();
-        note(
-          result.ran
-            ? result.escalated
-              ? '盘中巡检已执行，并触发升级。'
-              : '盘中巡检已执行。'
-            : `盘中巡检未执行：${result.reason || '条件未满足'}。`,
-        );
+        const intraday = await triggerIntraday();
+        result = intraday.ran
+          ? intraday.escalated
+            ? '盘中巡检已执行，并触发升级'
+            : '盘中巡检已执行'
+          : `盘中巡检未执行：${intraday.reason || '条件未满足'}`;
         void queryClient.invalidateQueries({ queryKey: ['monitor'] });
         void queryClient.invalidateQueries({ queryKey: ['situation-overview'] });
       } else if (action === 'reindex') {
-        const result = await triggerKbIndex(true);
-        note(result.ok ? '知识库索引已更新。' : `索引失败：${result.error ?? '未知原因'}。`);
+        const index = await triggerKbIndex(true);
+        result = index.ok ? '知识库索引已更新' : `索引失败：${index.error ?? '未知原因'}`;
         void queryClient.invalidateQueries({ queryKey: ['library-sources'] });
+      } else {
+        note('这个动作在当前页面不可用。');
+        return;
       }
+
+      note(`已执行：${label}${result ? `（${result}）` : ''}`);
+      void handleSend(`【动作结果】已执行「${label}」：${result ?? '完成'}。请基于结果继续。`, {
+        skipIntent: true,
+      });
     } catch (err) {
-      if (sessionId) {
-        useChatStore
-          .getState()
-          .appendNote(sessionId, `动作失败：${err instanceof Error ? err.message : String(err)}`);
-      }
+      note(`动作失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusyAction(null);
     }
+  };
+
+  // agent 挂起等待人工点击：先执行页面真实动作，再把结果回传，同一条 run 继续。
+  const resolvePendingAction = async (
+    pending: PendingAction,
+    decision: 'approve' | 'reject',
+    confirmed: boolean,
+  ) => {
+    if (!sessionId || pendingBusy) return;
+    setPendingBusy(true);
+    const note = (content: string) => useChatStore.getState().appendNote(sessionId, content);
+    try {
+      if (decision === 'reject') {
+        await submitAgentAction({ sessionId, requestId: pending.request_id, decision: 'reject' });
+        return;
+      }
+      const pageResult = await runPageAction(pending.action_id);
+      let result = pageResult.found ? pageResult.result : undefined;
+      // 命令表里的 L1 动作（新建研判等）由人工点击后按 human 权限执行。
+      const commandRan = !pageResult.found && runAppCommand(pending.action_id, 'human');
+      if (commandRan) result = '已执行';
+      if (!pageResult.found && !commandRan) {
+        note(`「${pending.label}」当前不可执行，已跳过本次确认。`);
+        await submitAgentAction({ sessionId, requestId: pending.request_id, decision: 'reject' });
+        return;
+      }
+      await submitAgentAction({
+        sessionId,
+        requestId: pending.request_id,
+        decision: 'approve',
+        confirmed,
+        result,
+      });
+    } catch (err) {
+      note(`动作失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setPendingBusy(false);
+    }
+  };
+
+  // 拖入文件：上传后把回执写进当前会话；无会话时先建一个。
+  const handleFiles = async (files: FileList) => {
+    if (!files.length) return;
+    let id = sessionId;
+    if (!id) {
+      const created = await createAgentSession();
+      setActiveSessionId(created.id);
+      id = created.id;
+    }
+    const note = (content: string) => useChatStore.getState().appendNote(id as string, content);
+    for (const file of Array.from(files)) {
+      try {
+        const res = await uploadDroppedFile(file);
+        note(
+          res.ok === false
+            ? `上传失败：${res.error ?? '未知原因'}`
+            : `已上传 ${file.name}：${res.summary ?? '完成'}`,
+        );
+      } catch (err) {
+        note(`上传失败：${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    void queryClient.invalidateQueries({ queryKey: ['library-sources'] });
   };
 
   if (onAiStage) return null;
@@ -252,6 +350,19 @@ export const AiDock: React.FC = () => {
           </div>
         ))}
       </dl>
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-1.5 text-meta text-[var(--text-tertiary)]">
+        <span>已连接</span>
+        <span aria-hidden>·</span>
+        <span>
+          可用动作 {composeViewContext(context, page.view, asOf, pageActions).action_catalog.length} 个
+        </span>
+        {page.view.selection?.text || page.view.selection?.uri ? (
+          <>
+            <span aria-hidden>·</span>
+            <span className="truncate">选中 {page.view.selection.text ?? page.view.selection.uri}</span>
+          </>
+        ) : null}
+      </div>
     </div>
   );
 
@@ -363,9 +474,39 @@ export const AiDock: React.FC = () => {
                 sessionId && void regenerate(sessionId, message.id, requestContext())
               }
               onSwitchVersion={(id) => sessionId && void switchVersion(sessionId, id)}
+              onResolvePendingAction={(pending, decision, confirmed) =>
+                void resolvePendingAction(pending, decision, confirmed)
+              }
+              pendingBusy={pendingBusy}
+              resolveEvidence={evidenceResolver}
             />
 
-            <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-base)] px-2 pb-2 pt-1.5">
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: 拖拽上传区，非键盘交互入口 */}
+            <div
+              className="relative shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface-base)] px-2 pb-2 pt-1.5"
+              onDragOver={(event) => {
+                if (event.dataTransfer.types.includes('Files')) {
+                  event.preventDefault();
+                  setDragging(true);
+                }
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                  setDragging(false);
+                }
+              }}
+              onDrop={(event) => {
+                if (!event.dataTransfer.files.length) return;
+                event.preventDefault();
+                setDragging(false);
+                void handleFiles(event.dataTransfer.files);
+              }}
+            >
+              {dragging ? (
+                <div className="pointer-events-none absolute inset-1 z-[var(--z-sticky)] flex items-center justify-center rounded-lg border border-dashed border-[var(--accent-primary)] bg-[var(--surface-inset)]/90 text-dense text-[var(--text-secondary)]">
+                  松开以上传文件
+                </div>
+              ) : null}
               {latestEvent ? (
                 <div
                   ref={eventRef}

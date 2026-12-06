@@ -295,7 +295,7 @@ export const StrategyValidation: React.FC<{ asOf: string }> = ({ asOf }) => {
       </div>
 
       {/* A. 结论摘要：P1–P3 如实报告 */}
-      <Surface padding="sm">
+      <Surface padding="sm" data-tutorial="research-validation">
         <div className="text-dense font-semibold text-[var(--text-primary)]">结论摘要</div>
         <div className="mt-2 grid gap-2 md:grid-cols-3">
           <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2">
@@ -304,8 +304,11 @@ export const StrategyValidation: React.FC<{ asOf: string }> = ({ asOf }) => {
               {warning.status === 'ok' ? `已接入 · 评估 ${warning.eval_dates_used ?? 0} 个交易日` : '未接入'}
             </div>
             <div className="meta mt-0.5">
-              {warning.status === 'ok' ? '分期限报告，见下方指标' : (warning.reason ?? '暂无原因')}
+              {warning.status === 'ok' ? '分期限报告，见下方指标' : (warning.reason ?? '预警评估尚未接入')}
             </div>
+            {warning.status !== 'ok' ? (
+              <div className="meta mt-0.5">接入后这里显示命中率、误报率与分期限表现。</div>
+            ) : null}
           </div>
           <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2">
             <div className="text-meta text-[var(--text-tertiary)]">P2 · 结果可信性</div>

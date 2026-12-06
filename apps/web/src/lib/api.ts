@@ -11,7 +11,11 @@ import type {
   LedgerStats,
   MonitorConfig,
   MonitorState,
+  PendingAction,
+  RoleStreamEvent,
   RunEvent,
+  StageSnapshot,
+  ViewContext,
 } from '@cbr-maw/contracts';
 import { createParser } from 'eventsource-parser';
 import { resolveTransport } from './bridge.js';
@@ -137,12 +141,15 @@ export async function runInvestigationStream(params: {
   asOf: string;
   campaignId?: string;
   mode: string;
+  weakEvidence?: boolean;
   signal?: AbortSignal;
   /** 断点续跑线程：同一 threadId 再次提交时从最近检查点继续。 */
   threadId?: string;
   onEvent: (ev: RunEvent) => void;
+  onSnapshot?: (snap: StageSnapshot) => void;
+  onRoleStream?: (ev: RoleStreamEvent) => void;
   onCard: (card: DecisionCard) => void;
-  onError: (msg: string) => void;
+  onError: (msg: string, stopped?: boolean) => void;
 }) {
   await streamSse(
     '/api/investigations/run',
@@ -150,17 +157,96 @@ export async function runInvestigationStream(params: {
       asOf: params.asOf,
       campaignId: params.campaignId,
       threadId: params.threadId,
-      flags: { mode: params.mode },
+      mode: params.mode,
+      weak_evidence: params.weakEvidence ?? false,
     },
     params.signal,
     ({ event, data }) => {
       const parsed = parseData<Record<string, unknown>>(data);
       if (!parsed) return;
-      if (event === 'run_event') params.onEvent(parsed as RunEvent);
-      else if (event === 'decision_card') params.onCard(parsed as DecisionCard);
-      else if (event === 'error') params.onError(String(parsed.message ?? '运行失败'));
+      if (event === 'run_event') params.onEvent(parsed as unknown as RunEvent);
+      else if (event === 'stage_snapshot') params.onSnapshot?.(parsed as unknown as StageSnapshot);
+      else if (event === 'role_stream') params.onRoleStream?.(parsed as unknown as RoleStreamEvent);
+      else if (event === 'decision_card') params.onCard(parsed as unknown as DecisionCard);
+      else if (event === 'error')
+        params.onError(String(parsed.message ?? '运行失败'), Boolean(parsed.stopped));
     },
   );
+}
+
+/** 页面按钮触发：把协同研判并入当前会话的同一 run，不产生可见用户消息。 */
+export async function streamAgentInvestigation(params: {
+  sessionId: string;
+  asOf: string;
+  mode: string;
+  weakEvidence?: boolean;
+  scope?: string;
+  note?: string;
+  signal?: AbortSignal;
+  onSession?: (event: ChatSessionEvent) => void;
+  onEvent?: (ev: RunEvent) => void;
+  onSnapshot?: (snap: StageSnapshot) => void;
+  onRoleStream?: (ev: RoleStreamEvent) => void;
+  onStart?: () => void;
+  onBlockDone?: (payload: {
+    blockId: string;
+    runId: string;
+    card: DecisionCard | null;
+    status: string;
+  }) => void;
+  /** 服务端已落盘 assistant 消息与终态会话。 */
+  onFinished?: (payload: { message?: AgentMessage; session?: AgentSession }) => void;
+  onStopped?: () => void;
+  onError?: (msg: string) => void;
+}) {
+  await streamSse(
+    `/api/agent/sessions/${encodeURIComponent(params.sessionId)}/investigate`,
+    {
+      asOf: params.asOf,
+      mode: params.mode,
+      weak_evidence: params.weakEvidence ?? false,
+      scope: params.scope,
+      note: params.note,
+    },
+    params.signal,
+    ({ event, data }) => {
+      const parsed = parseData<Record<string, unknown>>(data);
+      if (!parsed) return;
+      if (event === 'session') params.onSession?.(parsed as unknown as ChatSessionEvent);
+      else if (event === 'investigation_start') params.onStart?.();
+      else if (event === 'run_event') params.onEvent?.(parsed as unknown as RunEvent);
+      else if (event === 'stage_snapshot')
+        params.onSnapshot?.(parsed.snapshot as unknown as StageSnapshot);
+      else if (event === 'role_stream')
+        params.onRoleStream?.({
+          run_id: String(parsed.run_id ?? ''),
+          stage: 'R0',
+          role: parsed.role as RoleStreamEvent['role'],
+          field: parsed.field as RoleStreamEvent['field'],
+          delta: String(parsed.delta ?? ''),
+          ts: String(parsed.ts ?? ''),
+        });
+      else if (event === 'investigation_done')
+        params.onBlockDone?.({
+          blockId: String(parsed.block_id ?? ''),
+          runId: String(parsed.run_id ?? ''),
+          card: (parsed.card as DecisionCard | null) ?? null,
+          status: String(parsed.status ?? 'done'),
+        });
+      else if (event === 'done')
+        params.onFinished?.(parsed as unknown as { message?: AgentMessage; session?: AgentSession });
+      else if (event === 'stopped') params.onStopped?.();
+      else if (event === 'error') params.onError?.(String(parsed.message ?? '研判失败'));
+    },
+  );
+}
+
+/** 历史阶段快照：只含阶段产物，不含 token 流。 */
+export async function fetchInvestigationSnapshots(runId: string): Promise<StageSnapshot[]> {
+  const data = await request<{ run_id: string; snapshots: StageSnapshot[] }>(
+    `/api/investigations/${encodeURIComponent(runId)}/snapshots`,
+  );
+  return data.snapshots ?? [];
 }
 
 // ---------------------------------------------------------------------------
@@ -287,7 +373,7 @@ export async function stopAgentSession(sessionId: string): Promise<{ ok: boolean
 export interface AgentRunSnapshot {
   run_id: string;
   session_id: string;
-  phase: 'thinking' | 'tool' | 'answering' | 'retry' | 'done' | 'stopped' | 'failed';
+  phase: 'thinking' | 'tool' | 'answering' | 'retry' | 'waiting' | 'done' | 'stopped' | 'failed';
   status_text: string;
   started_at: number;
   user_message: AgentMessage;
@@ -296,6 +382,7 @@ export interface AgentRunSnapshot {
   content: string;
   retry: ChatRetryProgress | null;
   error: string | null;
+  pending_action: PendingAction | null;
 }
 
 export async function fetchAgentRuns(sessionId: string): Promise<AgentRunSnapshot[]> {
@@ -392,6 +479,7 @@ export async function streamAgentChat(params: {
     title: string;
     facts: Array<{ label: string; value: string }>;
   };
+  viewContext?: ViewContext;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   /** 编辑某条历史用户消息：在原位置生成新分支。 */
   editOf?: string;
@@ -406,6 +494,8 @@ export async function streamAgentChat(params: {
   onDelta: (d: string, step: number) => void;
   onReasoning: (d: string, step: number) => void;
   onA2ui: (m: A2uiMessage) => void;
+  onActionRequest?: (pending: PendingAction) => void;
+  onActionResolved?: (event: { request_id: string; status: string; result: string | null }) => void;
   onDone: (payload: { message: AgentMessage; session: AgentSession }) => void;
   onStopped?: (payload: { message: string; session?: AgentSession }) => void;
   onError: (msg: string) => void;
@@ -419,6 +509,7 @@ export async function streamAgentChat(params: {
       contextCard: params.contextCard,
       asOf: params.asOf,
       pageContext: params.pageContext,
+      viewContext: params.viewContext,
       history: params.history,
       editOf: params.editOf,
       regenerateOf: params.regenerateOf,
@@ -440,6 +531,11 @@ export async function streamAgentChat(params: {
         params.onReasoning(String(parsed.delta ?? ''), Number(parsed.step ?? 0));
       else if (event === 'retry') params.onRetry?.(parsed as unknown as ChatRetryProgress);
       else if (event === 'a2ui') params.onA2ui(parsed as unknown as A2uiMessage);
+      else if (event === 'action_request') params.onActionRequest?.(parsed as unknown as PendingAction);
+      else if (event === 'action_resolved')
+        params.onActionResolved?.(
+          parsed as unknown as { request_id: string; status: string; result: string | null },
+        );
       else if (event === 'done')
         params.onDone(parsed as unknown as { message: AgentMessage; session: AgentSession });
       else if (event === 'stopped')
@@ -523,6 +619,20 @@ export async function submitA2uiAction(actionId: string, idempotencyKey: string)
   return request<{ ok: boolean; deduplicated?: boolean; error?: string }>('/api/a2ui/action', {
     method: 'POST',
     body: JSON.stringify({ action_id: actionId, idempotency_key: idempotencyKey }),
+  });
+}
+
+/** 人工确认挂起动作；resolve 后同一条 SSE 会继续输出。 */
+export async function submitAgentAction(params: {
+  sessionId: string;
+  requestId: string;
+  decision: 'approve' | 'reject';
+  confirmed?: boolean;
+  result?: string;
+}) {
+  return request<{ ok: boolean; error?: string }>('/api/agent/action', {
+    method: 'POST',
+    body: JSON.stringify(params),
   });
 }
 

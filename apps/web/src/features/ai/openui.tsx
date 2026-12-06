@@ -20,13 +20,7 @@ import { URI_RE, UriChip } from './UriChip';
  * 改这里时必须同步服务端签名，否则模型会生成不存在的组件。
  */
 
-export type OpenUiAction =
-  | 'sweep'
-  | 'intraday'
-  | 'reindex'
-  | 'open_situation'
-  | 'open_library'
-  | 'open_doctor';
+export type OpenUiAction = string;
 
 interface OpenUiRuntime {
   busyAction: string | null;
@@ -271,16 +265,14 @@ const Steps = defineComponent({
   ),
 });
 
-const ACTIONS = ['sweep', 'intraday', 'reindex', 'open_situation', 'open_library', 'open_doctor'] as const;
-
 const Actions = defineComponent({
   name: 'Actions',
-  description: '可执行的下一步动作',
+  description: '可执行的下一步动作；action 必须来自当前 action_catalog',
   props: z.object({
     items: z.array(
       z.object({
         label: z.string(),
-        action: z.enum(ACTIONS),
+        action: z.string(),
         note: z.string().optional(),
       }),
     ),

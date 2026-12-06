@@ -99,8 +99,7 @@ const SectionHeader: React.FC<{ title: string; description?: string; action?: Re
 );
 
 export const SettingsView: React.FC = () => {
-  const { theme, toggleTheme, colorConvention, setColorConvention, setOnboardingOpen, startTutorial } =
-    useUiStore();
+  const { theme, toggleTheme, colorConvention, setColorConvention, startTutorial } = useUiStore();
   const setSpace = useSetSpace();
   const [section, setSection] = useState<Section>('preferences');
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -204,10 +203,10 @@ export const SettingsView: React.FC = () => {
                     ]}
                   />
                 </Row>
-                <Row label="新手引导">
-                  <Button variant="secondary" size="sm" onClick={() => setOnboardingOpen(true)}>
+                <Row label="新手引导" hint="从态势到研判复核，8 步走一遍">
+                  <Button variant="secondary" size="sm" onClick={startChapter}>
                     <Compass className="size-3" strokeWidth={1.6} />
-                    重新打开
+                    重新开始
                   </Button>
                 </Row>
               </Surface>

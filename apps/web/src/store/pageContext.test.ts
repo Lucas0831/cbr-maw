@@ -40,4 +40,23 @@ describe('composeViewContext · full-space coverage gate', () => {
     );
     expect(ctx.visible_range).toEqual({ start: '2024-01-01', end: '2024-08-05' });
   });
+
+  it('merges page actions into the catalog with their risk and dedupes ids', () => {
+    const ctx = composeViewContext(
+      { space: 'investigation', title: '研判', facts: [] },
+      {},
+      '2024-08-05',
+      [
+        { id: 'page.investigation.start', label: '开始协同研判', risk: 'L1' },
+        { id: 'page.investigation.start', label: '重复项', risk: 'L1' },
+        { id: 'page.investigation.approve', label: '通过并归档研判', risk: 'L1', enabled: false },
+      ],
+    );
+    const startItem = ctx.action_catalog.find((item) => item.id === 'page.investigation.start');
+    const approveItem = ctx.action_catalog.find((item) => item.id === 'page.investigation.approve');
+    expect(startItem).toMatchObject({ label: '开始协同研判', risk: 'L1', enabled: true });
+    expect(approveItem).toMatchObject({ enabled: false });
+    expect(ctx.action_catalog.filter((item) => item.id === 'page.investigation.start')).toHaveLength(1);
+    expect(ctx.actions).toContain('page.investigation.start');
+  });
 });

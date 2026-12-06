@@ -264,9 +264,9 @@ export const WelcomeOverlay: React.FC = () => {
                 <motion.div variants={item} className="mt-4 grid gap-2.5 sm:grid-cols-2">
                   <BranchCard
                     icon={<Sparkles className="size-3.5" strokeWidth={1.8} />}
-                    title="走一遍完整研判"
+                    title="走一遍日工作流"
                     badge={<Badge tone="info">推荐</Badge>}
-                    description="用你自己的数据，六步走完一次研判。"
+                    description="从态势到研判复核，8 步走完。"
                     onClick={startTutorial}
                   />
                   <BranchCard

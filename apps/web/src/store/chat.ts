@@ -1,7 +1,15 @@
 import { useA2uiStore } from '@cbr-maw/a2ui-react';
-import type { AgentMessage, AgentMessagePart, DecisionCard } from '@cbr-maw/contracts';
+import type {
+  AgentMessage,
+  AgentMessagePart,
+  DecisionCard,
+  PendingAction,
+  StageSnapshot,
+  ViewContext,
+} from '@cbr-maw/contracts';
 import { create } from 'zustand';
 import { appendDelta, setStepDuration, upsertToolPart } from '../features/ai/messageParts';
+import { useRunStore } from './run';
 import {
   type AgentRunSnapshot,
   branchAgentSession,
@@ -10,6 +18,7 @@ import {
   fetchAgentSession,
   stopAgentSession,
   streamAgentChat,
+  streamAgentInvestigation,
 } from '../lib/api';
 
 /**
@@ -20,7 +29,16 @@ import {
  * 服务端 run 与连接解耦，刷新后通过 `fetchAgentRuns` 接管快照。
  */
 
-export type ChatPhase = 'idle' | 'thinking' | 'tool' | 'answering' | 'retry' | 'done' | 'stopped' | 'failed';
+export type ChatPhase =
+  | 'idle'
+  | 'thinking'
+  | 'tool'
+  | 'answering'
+  | 'retry'
+  | 'waiting'
+  | 'done'
+  | 'stopped'
+  | 'failed';
 
 export interface ChatSlice {
   sessionId: string;
@@ -44,12 +62,15 @@ export interface ChatSlice {
   stopReason: 'done' | 'stopped' | 'failed';
   /** 最近一次收到真实流事件的时间；用于自动判定连接是否已静默失效。 */
   lastEventAt: number;
+  /** 当前挂起、等待人工点击的页面动作。 */
+  pendingAction: PendingAction | null;
 }
 
 export interface ChatRequestContext {
   contextCard?: DecisionCard | null;
   asOf?: string;
   pageContext?: { space: string; title: string; facts: Array<{ label: string; value: string }> };
+  viewContext?: ViewContext;
 }
 
 interface ChatState {
@@ -59,15 +80,43 @@ interface ChatState {
   load: (id: string) => Promise<void>;
   syncRun: (id: string) => Promise<void>;
   send: (id: string, text: string, ctx: ChatRequestContext) => Promise<void>;
+  /** 页面按钮触发协同研判：同一会话内新增隐藏 run，过程实时进入研判块。 */
+  startInvestigation: (
+    id: string,
+    params: { asOf: string; mode: string; weakEvidence?: boolean },
+  ) => Promise<void>;
   editUser: (id: string, userId: string, text: string, ctx: ChatRequestContext) => Promise<void>;
   regenerate: (id: string, assistantId: string, ctx: ChatRequestContext) => Promise<void>;
   stop: (id: string) => Promise<void>;
   switchVersion: (id: string, messageId: string) => Promise<void>;
   clearError: (id: string) => void;
   appendNote: (id: string, content: string) => void;
+  setPendingAction: (id: string, pending: PendingAction | null) => void;
 }
 
 const controllers = new Map<string, AbortController>();
+
+type InvestigationPart = Extract<AgentMessagePart, { type: 'investigation' }>;
+
+function emptyInvestigationBlock(): InvestigationPart {
+  return {
+    type: 'investigation',
+    step: 0,
+    run_id: '',
+    status: 'running',
+    snapshots: [],
+    streams: [],
+    card: null,
+  };
+}
+
+function mergeSnapshot(list: StageSnapshot[], snap: StageSnapshot): StageSnapshot[] {
+  const next = [...list];
+  const index = next.findIndex((item) => item.stage === snap.stage);
+  if (index >= 0) next[index] = snap;
+  else next.push(snap);
+  return next;
+}
 
 function blank(sessionId: string): ChatSlice {
   return {
@@ -89,6 +138,7 @@ function blank(sessionId: string): ChatSlice {
     draft: '',
     stopReason: 'done',
     lastEventAt: 0,
+    pendingAction: null,
   };
 }
 
@@ -157,6 +207,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       assistantId: null,
       runId: null,
       stopReason: 'done',
+      pendingAction: null,
     }));
   };
 
@@ -174,6 +225,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       retry: run.retry ?? null,
       error: run.error ?? null,
       lastEventAt: Date.now(),
+      pendingAction: run.pending_action ?? null,
       messages: dedupe([...current.messages, run.user_message]),
       optimisticUserId: null,
     }));
@@ -252,6 +304,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         contextCard: ctx.contextCard,
         asOf: ctx.asOf,
         pageContext: ctx.pageContext,
+        viewContext: ctx.viewContext,
         history,
         editOf: mode === 'edit' ? ids?.userId : undefined,
         regenerateOf: mode === 'regen' ? ids?.assistantId : undefined,
@@ -304,6 +357,21 @@ export const useChatStore = create<ChatState>((set, get) => {
             statusText: progress ? `重试中，第 ${progress.attempt}/${progress.max_attempts} 次` : '思考中',
           })),
         onA2ui: (message) => useA2uiStore.getState().applyMessage(message),
+        onActionRequest: (pending) =>
+          update(id, () => ({
+            ...touch(),
+            pendingAction: pending,
+            phase: 'waiting',
+            statusText: '等待确认',
+          })),
+        onActionResolved: (event) =>
+          update(id, (current) => ({
+            ...touch(),
+            pendingAction:
+              current.pendingAction?.request_id === event.request_id ? null : current.pendingAction,
+            phase: 'thinking',
+            statusText: '继续生成',
+          })),
         onDone: () => void reconcile(id),
         onStopped: () => void reconcile(id),
         onError: (message) => {
@@ -368,6 +436,129 @@ export const useChatStore = create<ChatState>((set, get) => {
       adoptRun(id, run);
     },
     send: (id, text, ctx) => run(id, text.trim(), ctx, 'send'),
+    startInvestigation: async (id, params) => {
+      const slice = get().slices[id] ?? ensure(id);
+      if (slice.running) return;
+      // 画布与对话共享同一事件源：run store 同步接收阶段快照与角色增量。
+      const runStore = useRunStore.getState();
+      runStore.clearRunEvents();
+      runStore.setIsRunning(true);
+      update(id, () => ({
+        running: true,
+        attached: true,
+        phase: 'tool',
+        statusText: '协同研判中',
+        parts: [],
+        content: '',
+        retry: null,
+        error: null,
+        assistantId: null,
+        runId: null,
+        stopReason: 'done',
+        lastEventAt: Date.now(),
+      }));
+
+      const withBlock = (fn: (block: InvestigationPart) => InvestigationPart) =>
+        update(id, (current) => {
+          const parts = [...current.parts];
+          const index = parts.findIndex((part) => part.type === 'investigation');
+          const base =
+            index >= 0 && parts[index]?.type === 'investigation'
+              ? (parts[index] as InvestigationPart)
+              : emptyInvestigationBlock();
+          const next = fn({ ...base, snapshots: [...base.snapshots], streams: [...base.streams] });
+          if (index >= 0) parts[index] = next;
+          else parts.push(next);
+          return { ...touch(), parts };
+        });
+
+      const controller = new AbortController();
+      controllers.set(id, controller);
+      try {
+        await streamAgentInvestigation({
+          sessionId: id,
+          asOf: params.asOf,
+          mode: params.mode,
+          weakEvidence: params.weakEvidence,
+          signal: controller.signal,
+          onSession: (event) =>
+            update(id, (current) => ({
+              ...touch(),
+              runId: event.run_id,
+              assistantId: event.assistant_id,
+              // 隐藏指令只用于回溯，不进入可见消息流。
+              messages: event.user_message.hidden_user
+                ? current.messages
+                : dedupe([...current.messages, event.user_message]),
+            })),
+          onStart: () => withBlock((block) => ({ ...block, status: 'running' })),
+          onEvent: (ev) => useRunStore.getState().pushRunEvent(ev),
+          onSnapshot: (snap) => {
+            withBlock((block) => ({
+              ...block,
+              run_id: snap.run_id,
+              status: 'running',
+              snapshots: mergeSnapshot(block.snapshots, snap),
+            }));
+            useRunStore.getState().pushSnapshot(snap);
+            update(id, () => ({ ...touch(), statusText: `${snap.stage} · ${snap.summary ?? '进行中'}` }));
+          },
+          onRoleStream: (ev) => {
+            withBlock((block) => {
+              const streams = block.streams.map((item) => ({ ...item }));
+              const index = streams.findIndex((item) => item.role === ev.role && item.field === ev.field);
+              if (index >= 0) streams[index].text += ev.delta;
+              else streams.push({ role: ev.role, field: ev.field, text: ev.delta });
+              return { ...block, streams };
+            });
+            useRunStore.getState().pushRoleStream(ev);
+          },
+          onBlockDone: ({ card, status, runId }) => {
+            withBlock((block) => ({
+              ...block,
+              run_id: runId || block.run_id,
+              card,
+              status: status === 'stopped' ? 'stopped' : status === 'failed' ? 'failed' : 'done',
+            }));
+            update(id, () => ({
+              ...touch(),
+              phase: status === 'done' ? 'answering' : 'stopped',
+              statusText: status === 'done' ? '研判完成' : '已停止',
+            }));
+          },
+          onFinished: (payload) => {
+            update(id, (current) => ({
+              ...touch(),
+              messages: payload.message
+                ? dedupe([...current.messages, payload.message])
+                : current.messages,
+            }));
+          },
+          onStopped: () => update(id, () => ({ ...touch(), phase: 'stopped' })),
+          onError: (message) => update(id, () => ({ ...touch(), error: message })),
+        });
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          update(id, () => ({ error: err instanceof Error ? err.message : String(err) }));
+        }
+      } finally {
+        controllers.delete(id);
+        useRunStore.getState().setIsRunning(false);
+        update(id, (current) => ({
+          running: false,
+          attached: false,
+          phase: current.error ? 'failed' : 'idle',
+          statusText: '',
+          stopReason: current.error ? 'failed' : 'done',
+        }));
+        try {
+          const detail = await fetchAgentSession(id);
+          update(id, () => ({ messages: detail.messages, versions: detail.versions, loaded: true }));
+        } catch {
+          /* 保留本地流式内容，下次进入会话再同步 */
+        }
+      }
+    },
     editUser: (id, userId, text, ctx) => run(id, text.trim(), ctx, 'edit', { userId }),
     regenerate: (id, assistantId, ctx) => run(id, '', ctx, 'regen', { assistantId }),
     stop: async (id) => {
@@ -397,6 +588,7 @@ export const useChatStore = create<ChatState>((set, get) => {
           },
         ],
       })),
+    setPendingAction: (id, pendingAction) => update(id, () => ({ pendingAction })),
   };
 });
 
@@ -413,7 +605,12 @@ if (typeof window !== 'undefined') {
     const patches: Record<string, ChatSlice> = {};
     let changed = false;
     for (const [id, slice] of Object.entries(slices)) {
-      if (slice.running && slice.attached && now - (slice.lastEventAt || 0) > IDLE_MS) {
+      if (
+        slice.running &&
+        slice.attached &&
+        !slice.pendingAction &&
+        now - (slice.lastEventAt || 0) > IDLE_MS
+      ) {
         patches[id] = { ...slice, attached: false };
         changed = true;
       }
