@@ -1,294 +1,295 @@
-import {
-  Alert,
-  Badge,
-  Button,
-  Dialog,
-  DialogContent,
-  DialogHiddenTitle,
-  Divider,
-  Field,
-  Label,
-} from '@cbr-maw/design-system';
-import { ArrowRight, CircleDot, KeyRound, Play, Sparkles } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
+import { Button, Dialog, DialogContent, DialogHiddenTitle, Kbd } from '@cbr-maw/design-system';
+import { useQuery } from '@tanstack/react-query';
+import { Check, CircleDot } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type React from 'react';
 import { useEffect, useState } from 'react';
 import { WindowControls } from '../../components/WindowControls';
+import { desktopBridge } from '../../lib/desktop';
 import { useSetSpace } from '../../lib/nav';
 import { orpcClient } from '../../lib/orpc';
 import { useUiStore } from '../../store/ui';
+import { ModelRegistryWorkbench } from '../models/ModelRegistryWorkbench';
+import type { RegistryResponse } from '../models/types';
+import { WelcomeStepAppearance } from './WelcomeStepAppearance';
+import { WelcomeStepOverview } from './WelcomeStepOverview';
+import { type StartMode, WelcomeStepReady } from './WelcomeStepReady';
 
-/**
- * 首次启动欢迎页 + 引导分叉。
- *
- * 产品决策：
- * - 全仿真教程只有第一次（独立 demo 库，结束即删）；之后教程降级为轻量指引。
- * - 真实数据优先：不导入任何历史情景，直接进入「今日监测」。
- * - 动效只做一次入场（motion），prefers-reduced-motion 下完全静态。
- */
+type StepId = 'welcome' | 'appearance' | 'key' | 'branch';
 
-type Phase = 'welcome' | 'key' | 'branch';
+const STEPS: ReadonlyArray<{ id: StepId; code: string; label: string; title: string; subtitle: string }> = [
+  { id: 'welcome', code: '01', label: '概览', title: '', subtitle: '' },
+  {
+    id: 'appearance',
+    code: '02',
+    label: '外观',
+    title: '外观与配色',
+    subtitle: '',
+  },
+  {
+    id: 'key',
+    code: '03',
+    label: '模型',
+    title: '接入模型',
+    subtitle: '配置任意平台密钥，或按研判环节分别指定模型。',
+  },
+  {
+    id: 'branch',
+    code: '04',
+    label: '就绪',
+    title: '准备就绪',
+    subtitle: '',
+  },
+];
 
 const EASE = [0.16, 1, 0.3, 1] as const;
-
-const container = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.05, delayChildren: 0.06 } },
-};
-
-const item = {
-  hidden: { opacity: 0, y: 8 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.42, ease: EASE } },
-};
-
-const BranchCard: React.FC<{
-  icon: React.ReactNode;
-  title: string;
-  badge: React.ReactNode;
-  description: string;
-  onClick: () => void;
-}> = ({ icon, title, badge, description, onClick }) => (
-  <Button
-    variant="secondary"
-    onClick={onClick}
-    className="h-auto flex-col items-stretch gap-1.5 rounded-lg p-4 text-left font-normal"
-  >
-    <span className="flex w-full items-center gap-2 text-dense font-medium text-[var(--text-primary)]">
-      {icon}
-      {title}
-      <span className="ml-auto">{badge}</span>
-    </span>
-    <span className="text-dense leading-relaxed text-pretty text-[var(--text-tertiary)]">{description}</span>
-  </Button>
-);
 
 export const WelcomeOverlay: React.FC = () => {
   const reduce = useReducedMotion();
   const {
     welcomeOpen,
-    setWelcomeOpen,
+    themePreference,
+    setThemePreference,
+    colorConvention,
+    setColorConvention,
     completeOnboarding,
-    startTutorial: startSpotlightTutorial,
   } = useUiStore();
   const setSpace = useSetSpace();
 
-  const [phase, setPhase] = useState<Phase>('welcome');
-  const [apiKey, setApiKey] = useState('');
-  const [verifying, setVerifying] = useState(false);
-  const [verifyMsg, setVerifyMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [step, setStep] = useState<StepId>('welcome');
+  const [startMode, setStartMode] = useState<StartMode>('checklist');
+
+  const isMac = desktopBridge()?.platform === 'darwin';
+  const stepIndex = STEPS.findIndex((s) => s.id === step);
+  const currentMeta = STEPS[stepIndex] ?? STEPS[0];
+
+  const {
+    data: status,
+    isFetching: statusFetching,
+    refetch: refetchStatus,
+  } = useQuery({
+    queryKey: ['init-status'],
+    queryFn: () => orpcClient.system.initStatus(),
+    enabled: welcomeOpen,
+  });
+
+  const { data: registryRes } = useQuery({
+    queryKey: ['llm-registry'],
+    queryFn: () => orpcClient.system.llmRegistryGet() as Promise<RegistryResponse>,
+    enabled: welcomeOpen,
+  });
 
   useEffect(() => {
-    if (!welcomeOpen) setPhase('welcome');
+    if (!welcomeOpen) {
+      setStep('welcome');
+    }
   }, [welcomeOpen]);
+
+  const finishOnboarding = () => {
+    completeOnboarding({ mode: startMode });
+    setSpace('situation');
+  };
+
+  const goNext = () => {
+    if (step === 'welcome') setStep('appearance');
+    else if (step === 'appearance') setStep('key');
+    else if (step === 'key') setStep('branch');
+    else finishOnboarding();
+  };
+
+  const goPrev = () => {
+    if (step === 'appearance') setStep('welcome');
+    else if (step === 'key') setStep('appearance');
+    else if (step === 'branch') setStep('key');
+  };
+
+  useEffect(() => {
+    if (!welcomeOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inEditable = Boolean(
+        target?.closest('input, textarea, select, [role="dialog"]:not([aria-label="首次启动配置"])'),
+      );
+      if (inEditable) return;
+
+      if (step === 'appearance') {
+        if (e.key === '1') setThemePreference('dark');
+        else if (e.key === '2') setThemePreference('light');
+        else if (e.key === '3') setThemePreference('system');
+      }
+
+      if (e.key === 'Enter' && !target?.closest('button')) {
+        e.preventDefault();
+        goNext();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   if (!welcomeOpen) return null;
 
-  const hasKeyFromEnv = async () => {
-    try {
-      const s = await orpcClient.system.initStatus();
-      return Boolean(s.llm_configured);
-    } catch {
-      return false;
-    }
-  };
-
-  const handleVerify = async () => {
-    setVerifying(true);
-    setVerifyMsg(null);
-    try {
-      if (apiKey.trim()) {
-        const res = await orpcClient.system.verifyKey({ apiKey: apiKey.trim() });
-        if (res.ok) {
-          setVerifyMsg({ ok: true, text: `连通成功 · ${res.model} · ${res.latencyMs}ms` });
-          setTimeout(() => setPhase('branch'), 420);
-        } else {
-          setVerifyMsg({ ok: false, text: res.error ?? '密钥校验失败' });
-        }
-      } else if (await hasKeyFromEnv()) {
-        setVerifyMsg({ ok: true, text: '已从配置文件读到密钥，可以直接继续' });
-        setTimeout(() => setPhase('branch'), 300);
-      } else {
-        setVerifyMsg({ ok: false, text: '请填入模型密钥。也可以在 .env 文件里配置 DEEPSEEK_API_KEY。' });
-      }
-    } catch (err) {
-      setVerifyMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setVerifying(false);
-    }
-  };
-
-  const startTutorial = () => {
-    // 教程始终在真实数据上运行，不装载演示库。
-    completeOnboarding({ mode: 'tutorial' });
-    setWelcomeOpen(false);
-    setSpace('situation');
-    startSpotlightTutorial();
-  };
-
-  const skipToReal = () => {
-    completeOnboarding({ mode: 'skip' });
-    setWelcomeOpen(false);
-    setSpace('situation');
-  };
-
-  const motionProps = reduce ? {} : { variants: container, initial: 'hidden', animate: 'show' };
+  const primaryLabel = step === 'welcome' ? '开始配置' : step === 'branch' ? '进入工作台' : '继续';
 
   return (
     <Dialog open={welcomeOpen}>
-      <DialogContent variant="fullscreen" dismissible={false} ariaLabel="首次启动引导">
-        <DialogHiddenTitle>首次启动引导</DialogHiddenTitle>
+      <DialogContent
+        variant="fullscreen"
+        dismissible={false}
+        ariaLabel="首次启动配置"
+        className="flex flex-col overflow-hidden bg-[var(--surface-sunken)]"
+      >
+        <DialogHiddenTitle>首次启动配置</DialogHiddenTitle>
 
-        <div className="flex min-h-full items-center justify-center px-6 py-10">
-          <motion.div {...motionProps} className="relative w-full max-w-[640px]">
-            <motion.div variants={item} className="flex items-center gap-2">
-              <span className="inline-flex size-5 items-center justify-center rounded-[5px] bg-[var(--accent-primary)]">
-                <CircleDot className="size-3 text-[var(--accent-ink)]" strokeWidth={2.2} />
-              </span>
-              <span className="text-body font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
-                CBR-MAW
-              </span>
-              <span className="meta">跨境金融风险协同预警工作台</span>
-            </motion.div>
+        {/* 顶部固定步进导航栏 */}
+        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-4 [-webkit-app-region:drag]">
+          <div className={`flex items-center gap-2 ${isMac ? 'pl-20' : ''}`}>
+            <span className="inline-flex size-5 items-center justify-center rounded-[5px] bg-[var(--accent-primary)]">
+              <CircleDot className="size-3 text-[var(--accent-ink)]" strokeWidth={2.2} />
+            </span>
+            <span className="text-body font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+              CBR-MAW
+            </span>
+          </div>
 
-            {phase === 'welcome' ? (
-              <>
-                <motion.h1
-                  variants={item}
-                  className="mt-9 text-display font-semibold leading-[1.16] tracking-[-0.025em] text-balance text-[var(--text-primary)]"
-                >
-                  跨境金融风险
-                  <br />
-                  <span className="text-[var(--text-tertiary)]">每天盯住变化。</span>
-                </motion.h1>
-
-                <motion.p
-                  variants={item}
-                  className="mt-3.5 max-w-[46ch] text-body leading-relaxed text-pretty text-[var(--text-secondary)]"
-                >
-                  三主体协同研判，量化内核给出可追溯的证据。系统每天固定时刻巡检，只有出现
-                  <strong className="font-medium text-[var(--text-primary)]">实质变化</strong>时才提醒你。
-                </motion.p>
-
-                <motion.div variants={item} className="mt-6 flex flex-wrap items-center gap-2.5">
-                  <Button variant="primary" size="lg" onClick={() => setPhase('key')}>
-                    开始配置
-                    <ArrowRight className="size-3.5" strokeWidth={1.8} />
-                  </Button>
-                  <span className="meta">数据只保存在这台电脑上</span>
-                </motion.div>
-
-                <motion.div variants={item} className="mt-9">
-                  <Divider />
-                  <p className="mt-3 text-meta text-[var(--text-tertiary)]">
-                    监管 / 机构 / 投资者三方视角，量化内核给出可复算的证据。
-                  </p>
-                </motion.div>
-              </>
-            ) : null}
-
-            {phase === 'key' ? (
-              <>
-                <motion.h2
-                  variants={item}
-                  className="mt-8 text-display font-semibold tracking-[-0.02em] text-[var(--text-primary)]"
-                >
-                  接入模型
-                </motion.h2>
-                <motion.p
-                  variants={item}
-                  className="mt-1.5 max-w-[48ch] text-body leading-relaxed text-pretty text-[var(--text-secondary)]"
-                >
-                  填入模型密钥。密钥加密后只保存在本地。
-                </motion.p>
-
-                <motion.form
-                  variants={item}
-                  className="mt-5"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handleVerify();
-                  }}
-                >
-                  <Label htmlFor="welcome-key" className="mb-1.5 flex items-center gap-1.5">
-                    <KeyRound className="size-3" strokeWidth={1.8} />
-                    API 密钥
-                  </Label>
-                  <div className="flex items-center gap-1.5">
-                    <Field
-                      id="welcome-key"
-                      type="password"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      placeholder="sk-…"
-                      autoFocus
-                      className="font-mono-code"
-                    />
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      size="md"
-                      loading={verifying}
-                      className="shrink-0"
+          <nav
+            aria-label="配置步骤"
+            className="hidden items-center gap-1.5 [-webkit-app-region:no-drag] sm:flex"
+          >
+            {STEPS.map((s, idx) => {
+              const active = s.id === step;
+              const passed = idx < stepIndex;
+              return (
+                <div key={s.id} className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setStep(s.id)}
+                    aria-current={active ? 'step' : undefined}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-dense transition-colors duration-[var(--dur-fast)] ${
+                      active
+                        ? 'bg-[var(--surface-elevated)] font-medium text-[var(--text-primary)]'
+                        : passed
+                          ? 'text-[var(--text-secondary)] hover:bg-[var(--surface-inset)] hover:text-[var(--text-primary)]'
+                          : 'text-[var(--text-tertiary)] hover:bg-[var(--surface-inset)] hover:text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex size-4 items-center justify-center rounded-full font-mono-code text-meta ${
+                        active
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                          : passed
+                            ? 'bg-[var(--ok-tint)] text-[var(--ok-ink)]'
+                            : 'border border-[var(--border-default)] text-[var(--text-tertiary)]'
+                      }`}
                     >
-                      验证
-                    </Button>
-                  </div>
-                  {verifyMsg ? (
-                    <Alert tone={verifyMsg.ok ? 'ok' : 'danger'} className="mt-2">
-                      {verifyMsg.text}
-                    </Alert>
+                      {passed ? <Check className="size-2.5" strokeWidth={2.4} /> : idx + 1}
+                    </span>
+                    <span>{s.label}</span>
+                  </button>
+                  {idx < STEPS.length - 1 ? (
+                    <span aria-hidden className="h-px w-4 bg-[var(--border-subtle)]" />
                   ) : null}
-                </motion.form>
+                </div>
+              );
+            })}
+          </nav>
 
-                <motion.div variants={item} className="mt-6 flex items-center justify-between gap-2">
-                  <Button variant="ghost" size="sm" onClick={() => setPhase('welcome')}>
-                    返回
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setPhase('branch')}>
-                    稍后配置，先看看界面
-                  </Button>
-                </motion.div>
-              </>
-            ) : null}
+          <div className="flex items-center [-webkit-app-region:no-drag]">
+            <WindowControls />
+          </div>
+        </header>
 
-            {phase === 'branch' ? (
-              <>
-                <motion.h2
-                  variants={item}
-                  className="mt-8 text-display font-semibold tracking-[-0.02em] text-[var(--text-primary)]"
-                >
-                  怎么开始？
-                </motion.h2>
-                <motion.div variants={item} className="mt-4 grid gap-2.5 sm:grid-cols-2">
-                  <BranchCard
-                    icon={<Sparkles className="size-3.5" strokeWidth={1.8} />}
-                    title="走一遍日工作流"
-                    badge={<Badge tone="info">推荐</Badge>}
-                    description="从态势到研判复核，8 步走完。"
-                    onClick={startTutorial}
+        {/* 中部自适应全画布 */}
+        <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--surface-sunken)] bg-grid-hairline">
+          <div className="mx-auto flex min-h-full w-full max-w-[1160px] flex-col justify-center px-6 py-7 lg:px-8">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={step}
+                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: EASE }}
+                className="w-full"
+              >
+                {currentMeta.title ? (
+                  <div className="mb-5 text-left">
+                    <h1 className="text-title font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+                      {currentMeta.title}
+                    </h1>
+                    {currentMeta.subtitle ? (
+                      <p className="mt-1 text-dense text-[var(--text-tertiary)]">{currentMeta.subtitle}</p>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {step === 'welcome' ? (
+                  <WelcomeStepOverview
+                    status={status}
+                    isFetching={statusFetching}
+                    onRefreshStatus={() => void refetchStatus()}
                   />
-                  <BranchCard
-                    icon={<Play className="size-3.5" strokeWidth={1.8} />}
-                    title="直接开始"
-                    badge={<Badge tone="neutral">真实数据</Badge>}
-                    description="直接进入市场态势。数据不全时标为参考级。"
-                    onClick={skipToReal}
-                  />
-                </motion.div>
+                ) : null}
 
-                <motion.p variants={item} className="mt-5 text-meta text-[var(--text-tertiary)]">
-                  之后可随时重看
-                </motion.p>
-              </>
-            ) : null}
-          </motion.div>
+                {step === 'appearance' ? (
+                  <WelcomeStepAppearance
+                    themePreference={themePreference}
+                    onSelectTheme={setThemePreference}
+                    colorConvention={colorConvention}
+                    onSelectConvention={setColorConvention}
+                  />
+                ) : null}
+
+                {step === 'key' ? (
+                  <div className="h-[min(560px,calc(100dvh-230px))] min-h-[420px]">
+                    <ModelRegistryWorkbench />
+                  </div>
+                ) : null}
+
+                {step === 'branch' ? (
+                  <WelcomeStepReady
+                    themePreference={themePreference}
+                    colorConvention={colorConvention}
+                    llmConfigured={Boolean(status?.llm_configured)}
+                    llmProvider={status?.llm_provider}
+                    llmModel={status?.llm_model}
+                    lockModels={registryRes?.registry.lockModels}
+                    obsCount={status?.workspace_obs_count ?? 0}
+                    seriesCount={status?.workspace_series_count ?? 0}
+                    startMode={startMode}
+                    onSelectStartMode={setStartMode}
+                    onJumpStep={(target) => setStep(target)}
+                  />
+                ) : null}
+              </motion.div>
+            </AnimatePresence>
+          </div>
         </div>
-        {/* 全屏引导会盖住主标题栏，这里补一条可拖动区域和窗口按钮。
-            放在内容之后，避免 Dialog 自动聚焦到窗口按钮上。 */}
-        <div aria-hidden className="fixed inset-x-0 top-0 h-12 [-webkit-app-region:drag]" />
-        <WindowControls className="fixed right-0 top-0 z-[var(--z-modal)]" />
+
+        {/* 底部固定操作栏 */}
+        <footer className="flex h-16 shrink-0 items-center justify-between gap-4 border-t border-[var(--border-subtle)] bg-[var(--surface-base)] px-6 lg:px-8">
+          <div className="flex items-center gap-3">
+            {step !== 'welcome' ? (
+              <Button variant="ghost" size="md" onClick={goPrev}>
+                上一步
+              </Button>
+            ) : null}
+            <span className="hidden items-center gap-1.5 text-meta text-[var(--text-tertiary)] sm:inline-flex">
+              <Kbd>Enter</Kbd>
+              继续
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {step === 'key' ? (
+              <Button variant="ghost" size="md" onClick={() => setStep('branch')}>
+                暂不配置
+              </Button>
+            ) : null}
+            <Button variant="primary" size="lg" onClick={goNext}>
+              {primaryLabel}
+            </Button>
+          </div>
+        </footer>
       </DialogContent>
     </Dialog>
   );
