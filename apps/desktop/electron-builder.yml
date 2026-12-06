@@ -12,7 +12,7 @@ directories:
 asar: true
 npmRebuild: false
 files:
-  - dist/**
+  - out/**
   - package.json
 extraResources:
   - from: ../../build/bin
@@ -28,8 +28,6 @@ extraResources:
     to: data/demo
   - from: ../../data/knowledge
     to: data/knowledge
-  - from: ../../apps/web/dist
-    to: apps/web/dist
 win:
   icon: ../../assets/icon.png
   target:

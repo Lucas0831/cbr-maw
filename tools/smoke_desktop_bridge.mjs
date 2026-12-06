@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
  *
  * 验证的是**交付架构本身**，不是单测替身：
  * 1. 用生产构建（`cbr-app://local/`）启动 Electron，渲染层没有 HTTP 兜底；
- * 2. 经 CDP 在渲染层直接调用 `window.cbrBridge`，走 MessagePort 到 utilityProcess；
+ * 2. 经 CDP 在渲染层直接调用 `window.__cbrOrpc`，走 oRPC MessagePort 到 utilityProcess；
  * 3. 真实 key 下激活历史危机档案并跑 R0–R5，记录事件、决策卡、token 与延迟；
  * 4. 在 R0 阶段从外部 SIGKILL utilityProcess，验证守护重启 + 重新握手；
  * 5. 用同一 `threadId` 重新提交，验证 JSONL Checkpointer 从已完成的阶段续跑；
@@ -251,15 +251,16 @@ function findUtilityPid(mainPid) {
   return procs.find((p) => p.cmdline.includes('--utility-sub-type=node.mojom.NodeService')) ?? null;
 }
 
-function bridgeSendExpr(pathname, method = 'GET', body) {
-  const bodyPart = body === undefined ? '' : `, body: ${JSON.stringify(JSON.stringify(body))}`;
-  return `window.cbrBridge.send({ method: ${JSON.stringify(method)}, path: ${JSON.stringify(pathname)}${bodyPart} }, () => {})`;
+function orpcCallExpr(callExpr) {
+  return `(async () => {
+    const start = Date.now();
+    const data = await window.__cbrOrpc.${callExpr};
+    return { status: 200, data, text: JSON.stringify(data), ms: Date.now() - start };
+  })()`;
 }
 
-async function bridgeSend(cdp, pathname, method = 'GET', body, timeoutMs = 180_000) {
-  const start = Date.now();
-  const res = await evaluate(cdp, bridgeSendExpr(pathname, method, body), timeoutMs);
-  return { ...res, ms: Date.now() - start };
+async function orpcCall(cdp, callExpr, timeoutMs = 180_000) {
+  return evaluate(cdp, orpcCallExpr(callExpr), timeoutMs);
 }
 
 function installRunExpr(key, threadId) {
@@ -267,38 +268,33 @@ function installRunExpr(key, threadId) {
     asOf: AS_OF,
     campaignId: CAMPAIGN,
     threadId,
-    flags: { mode: 'collaborative' },
+    mode: 'collaborative',
+    weak_evidence: false,
   };
   return `(() => {
     const s = window.__smoke;
-    const r = { events: [], stages: [], card: null, error: null, done: false, status: null, buf: '' };
+    const r = { events: [], stages: [], card: null, error: null, done: false, status: null };
     s.runs[${JSON.stringify(key)}] = r;
-    window.cbrBridge.stream(
-      { method: 'POST', path: '/api/investigations/run', body: ${JSON.stringify(JSON.stringify(payload))} },
-      () => {},
-      (chunk) => {
-        r.buf += chunk;
-        let i;
-        while ((i = r.buf.indexOf('\\n\\n')) >= 0) {
-          const block = r.buf.slice(0, i);
-          r.buf = r.buf.slice(i + 2);
-          let name = 'message';
-          let data = '';
-          for (const line of block.split('\\n')) {
-            if (line.startsWith('event: ')) name = line.slice(7);
-            else if (line.startsWith('data: ')) data += line.slice(6);
+    (async () => {
+      try {
+        const iter = await window.__cbrOrpc.investigations.run(${JSON.stringify(payload)});
+        for await (const pkt of iter) {
+          if (pkt.event === 'run_event') {
+            r.events.push(pkt.data);
+            if (pkt.data && pkt.data.stage) r.stages.push(pkt.data.stage);
+          } else if (pkt.event === 'decision_card') {
+            r.card = pkt.data;
+          } else if (pkt.event === 'error') {
+            r.error = (pkt.data && pkt.data.message) || String(pkt.data);
           }
-          let parsed = null;
-          try { parsed = JSON.parse(data); } catch {}
-          if (name === 'run_event') {
-            r.events.push(parsed);
-            if (parsed && parsed.stage) r.stages.push(parsed.stage);
-          } else if (name === 'decision_card') r.card = parsed;
-          else if (name === 'error') r.error = (parsed && parsed.message) || data;
         }
-      },
-    ).then((status) => { r.status = status; r.done = true; })
-     .catch((err) => { r.error = String(err); r.done = true; });
+        r.status = 200;
+      } catch (err) {
+        r.error = String(err);
+      } finally {
+        r.done = true;
+      }
+    })();
     return true;
   })()`;
 }
@@ -336,14 +332,23 @@ async function main() {
     cdp = await connectCdp(target.webSocketDebuggerUrl);
 
     await waitFor(
-      'preload 暴露 cbrBridge',
-      async () => evaluate(cdp, 'typeof window.cbrBridge !== "undefined"'),
+      'preload 暴露 cbrDesktop 与 oRPC 客户端',
+      async () =>
+        evaluate(cdp, 'typeof window.cbrDesktop !== "undefined" && typeof window.__cbrOrpc !== "undefined"'),
       30_000,
     );
     const handshakeStart = Date.now();
-    await waitFor('MessagePort 握手完成', async () => evaluate(cdp, 'window.cbrBridge.ready()'), 60_000);
+    await waitFor(
+      'MessagePort 握手完成',
+      async () =>
+        evaluate(
+          cdp,
+          '(async () => { try { await Promise.race([window.__cbrOrpc.system.initStatus(), new Promise((_, r) => setTimeout(() => r(new Error("timeout")), 3000))]); return true; } catch { return false; } })()',
+        ),
+      60_000,
+    );
     metrics.handshake_ms = Date.now() - handshakeStart;
-    check('preload 已暴露 cbrBridge', true);
+    check('preload 已暴露 cbrDesktop 与 oRPC 客户端', true);
     check('MessagePort 握手完成', true, `${metrics.handshake_ms} ms`);
 
     await evaluate(
@@ -360,36 +365,40 @@ async function main() {
     const initStart = Date.now();
     let status = null;
     for (;;) {
-      const res = await bridgeSend(cdp, '/api/init/status');
+      const res = await orpcCall(cdp, 'system.initStatus()');
       if (res.status === 200) {
-        status = JSON.parse(res.text);
+        status = res.data;
         if (status.kernel_ready) break;
       }
       if (Date.now() - initStart > 90_000) break;
       await sleep(1000);
     }
     metrics.init_status_ms = Date.now() - initStart;
-    check('桥 GET /api/init/status 返回 200', Boolean(status), `${metrics.init_status_ms} ms`);
+    check('oRPC system.initStatus 返回正常', Boolean(status), `${metrics.init_status_ms} ms`);
     check('真实模型密钥经密钥通道可见', Boolean(status?.llm_configured), status?.llm_masked_key ?? '');
     check('Rust 内核就绪', Boolean(status?.kernel_ready), `obs=${status?.workspace_obs_count ?? 0}`);
     check('历史危机档案可发现', Boolean(status?.campaigns_ready));
-    metrics.init_status_warm_ms = (await bridgeSend(cdp, '/api/init/status')).ms;
+    metrics.init_status_warm_ms = (await orpcCall(cdp, 'system.initStatus()')).ms;
 
     // 2) 激活档案（真实数据落库，验证写路径也过桥）
-    const activate = await bridgeSend(cdp, `/api/campaigns/${CAMPAIGN}/activate`, 'POST', undefined, 300_000);
+    const activate = await orpcCall(cdp, `campaigns.activate({ id: ${JSON.stringify(CAMPAIGN)} })`, 300_000);
     metrics.activate_ms = activate.ms;
     check('档案激活成功', activate.status === 200, activate.text.slice(0, 140));
 
-    // 3) 分块路径：先找一个大响应，记录其真实体积
-    const largeCandidates = ['/api/investigations', '/api/series/catalog', '/api/library/sources'];
+    // 3) 大响应路径：记录真实体积
+    const largeCandidates = [
+      ['investigations.list', 'investigations.list()'],
+      ['campaigns.list', 'campaigns.list()'],
+      ['knowledge.sources', 'knowledge.sources()'],
+    ];
     metrics.response_sizes = {};
     let largest = { path: '', bytes: 0 };
-    for (const candidate of largeCandidates) {
+    for (const [label, callExpr] of largeCandidates) {
       try {
-        const res = await bridgeSend(cdp, candidate);
+        const res = await orpcCall(cdp, callExpr);
         const bytes = Buffer.byteLength(res.text ?? '', 'utf8');
-        metrics.response_sizes[candidate] = { status: res.status, bytes, ms: res.ms };
-        if (bytes > largest.bytes) largest = { path: candidate, bytes };
+        metrics.response_sizes[label] = { status: res.status, bytes, ms: res.ms };
+        if (bytes > largest.bytes) largest = { path: label, bytes };
       } catch {
         /* 非关键端点，跳过 */
       }
@@ -437,7 +446,15 @@ async function main() {
         20_000,
       );
       const restartingAt = Date.now();
-      await waitFor('重启后重新握手完成', async () => evaluate(cdp, 'window.cbrBridge.ready()'), 60_000);
+      await waitFor(
+        '重启后重新握手完成',
+        async () =>
+          evaluate(
+            cdp,
+            '(async () => { try { await Promise.race([window.__cbrOrpc.system.initStatus(), new Promise((_, r) => setTimeout(() => r(new Error("timeout")), 3000))]); return true; } catch { return false; } })()',
+          ),
+        60_000,
+      );
       metrics.restart_recovery_ms = Date.now() - killAt;
       metrics.restart_status_at_ms = restartingAt - killAt;
       const statuses = await evaluate(cdp, 'window.__smoke.statuses.slice()');
@@ -446,7 +463,7 @@ async function main() {
         statuses.includes('restarting') || metrics.restart_recovery_ms > 0,
       );
       check('重启后重新握手完成', metrics.restart_recovery_ms > 0, `${metrics.restart_recovery_ms} ms`);
-      check('重启后业务请求仍可达', (await bridgeSend(cdp, '/api/init/status')).status === 200);
+      check('重启后业务请求仍可达', (await orpcCall(cdp, 'system.initStatus()')).status === 200);
 
       // 5) 同 threadId 续跑：应从 R0（或之后）继续，不重跑 MI/MEMORY
       const firstRun = await readRun(cdp, 'run1');
@@ -525,7 +542,10 @@ async function main() {
 
       // 6) 续跑完成后的真实大响应体积（过程事件 / 决策卡列表）
       if (run2.card?.run_id) {
-        const events = await bridgeSend(cdp, `/api/investigations/${run2.card.run_id}/events`);
+        const events = await orpcCall(
+          cdp,
+          `investigations.events({ runId: ${JSON.stringify(run2.card.run_id)} })`,
+        );
         metrics.run_events_bytes = Buffer.byteLength(events.text ?? '', 'utf8');
         metrics.run_events_status = events.status;
         check('运行事件可回放', events.status === 200, `${metrics.run_events_bytes} bytes`);

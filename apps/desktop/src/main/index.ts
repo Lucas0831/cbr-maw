@@ -2,9 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { MenuItemConstructorOptions, WebContents } from 'electron';
 import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } from 'electron';
-import { BRIDGE_REQUEST_CHANNEL } from '../shared/bridge.js';
-import { type DesktopBridge, startDesktopBridge } from './bridge.js';
-import { captureOsintPage, captureOsintXhr, openOsintLogin } from './osint-capture.js';
+import { BRIDGE_CONNECT_CHANNEL, type DesktopBridge, startDesktopBridge } from './bridge.js';
 import { isOsintNavigationAllowed, OSINT_PARTITION, osintPermissionGranted } from './osint-sandbox.js';
 import { SafeStorageSecretStore } from './secure-store.js';
 
@@ -117,8 +115,8 @@ function createWindow() {
     if (mainWin && !mainWin.isDestroyed()) mainWin.show();
   });
 
-  const loading = process.env.CBR_DEV_URL
-    ? mainWin.loadURL(process.env.CBR_DEV_URL)
+  const loading = process.env.ELECTRON_RENDERER_URL
+    ? mainWin.loadURL(process.env.ELECTRON_RENDERER_URL)
     : mainWin.loadURL('cbr-app://local/');
   // 开发态 Vite 尚未就绪时 loadURL 会拒绝；不接住就是一条未处理的 Promise 拒绝。
   void loading.catch((err) => {
@@ -156,16 +154,11 @@ app.whenReady().then(() => {
     },
   });
 
-  const webDist = path.join(resourceHome, 'apps/web/dist');
+  const webDist = path.join(import.meta.dirname, '../renderer');
   const webRoot = fs.existsSync(webDist) ? fs.realpathSync(webDist) : path.resolve(webDist);
   const insideRoot = (candidate: string) => candidate === webRoot || candidate.startsWith(webRoot + path.sep);
   protocol.handle('cbr-app', async (request) => {
     const url = new URL(request.url);
-    // `/api/*` 不再由 Main 提供：业务请求必须走 Renderer ↔ utilityProcess 的
-    // MessagePort 桥。此处显式 404，避免误以为业务仍在 Main。
-    if (url.pathname.startsWith('/api/')) {
-      return new Response('Business API is served by the utilityProcess bridge', { status: 404 });
-    }
     const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
     const resolved = path.resolve(webRoot, rel);
     // 目录穿越防线：先查解析路径边界，再用 realpath 防符号链接逃逸。
@@ -195,9 +188,9 @@ app.whenReady().then(() => {
     });
   });
 
-  // 开发态由 Vite 提供页面（HMR 需要 ws），生产态统一注入 CSP。
+  // 开发态由 electron-vite 提供页面（HMR 需要 ws），生产态统一注入 CSP。
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    if (process.env.CBR_DEV_URL) {
+    if (process.env.ELECTRON_RENDERER_URL) {
       callback({ responseHeaders: details.responseHeaders });
       return;
     }
@@ -206,10 +199,9 @@ app.whenReady().then(() => {
     });
   });
 
-  // 渲染层主动请求业务端口：每次请求都新建通道，reload 与 utilityProcess 重启
-  // 后都走同一条握手路径，绝不重复 transfer 已失效的 MessagePortMain。
-  ipcMain.on(BRIDGE_REQUEST_CHANNEL, (event) => {
-    bridge?.connectRenderer(event.sender);
+  ipcMain.on(BRIDGE_CONNECT_CHANNEL, (event) => {
+    const [port] = event.ports ?? [];
+    if (port) bridge?.connectRendererPort(event.sender, port);
   });
 
   ipcMain.handle('cbr:window:minimize', () => mainWin?.minimize());
@@ -219,10 +211,6 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('cbr:window:close', () => mainWin?.close());
   ipcMain.handle('cbr:secrets:hasKey', async () => Boolean(await secrets.get('DEEPSEEK_API_KEY')));
-  // OSINT 抓取执行：安全域 B 的 BrowserWindow 只能由 Main 创建。
-  ipcMain.handle('cbr:osint:capture', (_event, url: string) => captureOsintPage(url));
-  ipcMain.handle('cbr:osint:xhr', (_event, url: string) => captureOsintXhr(url));
-  ipcMain.handle('cbr:osint:login', (_event, url: string) => openOsintLogin(url));
 
   // 安全域 B（OSINT 沙箱）：独立分区、零 preload、权限全拒、导航按源精确比对。
   setupOsintSandbox();
@@ -274,7 +262,7 @@ app.on('web-contents-created', (_event, contents) => {
 function isAppUrl(raw: string): boolean {
   try {
     const url = new URL(raw);
-    const dev = process.env.CBR_DEV_URL;
+    const dev = process.env.ELECTRON_RENDERER_URL;
     if (dev) return url.origin === new URL(dev).origin;
     return url.protocol === 'cbr-app:' && url.host === 'local';
   } catch {
@@ -285,7 +273,7 @@ function isAppUrl(raw: string): boolean {
 /** 原生应用菜单：快捷键走 Electron 菜单，再经 preload 转发给渲染层。 */
 function installMenu() {
   const isMac = process.platform === 'darwin';
-  const isDev = Boolean(process.env.CBR_DEV_URL);
+  const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
   const send = (action: string) => mainWin?.webContents.send('cbr:menu', action);
   // 与 web 端 `lib/spaces.ts` 的顺序保持一致：AI 工作台在最前。
   const spaces: Array<[string, string, string]> = [

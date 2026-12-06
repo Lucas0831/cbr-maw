@@ -81,4 +81,7 @@ export function formatSignedChange(
   };
 }
 
+export * from './a2ui/index.js';
 export * from './components.js';
+export * from './ui/data-table.js';
+export * from './ui/virtual-list.js';
