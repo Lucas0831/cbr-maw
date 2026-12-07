@@ -1,4 +1,5 @@
 import {
+  ContextMenu as RContextMenu,
   Dialog as RDialog,
   DropdownMenu as RDropdownMenu,
   HoverCard as RHoverCard,
@@ -44,9 +45,8 @@ export const DialogContent: React.FC<{
       onPointerDownOutside={dismissible ? undefined : (e) => e.preventDefault()}
       className={cn(
         'fixed z-[var(--z-modal)] bg-[var(--surface-overlay)] focus:outline-none',
-        'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
         variant === 'center'
-          ? 'left-1/2 top-[12vh] w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-xl border border-[var(--border-strong)] shadow-[var(--shadow-e3)]'
+          ? 'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 left-1/2 top-1/2 max-h-[calc(100dvh-3rem)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-strong)] shadow-[var(--shadow-e3)]'
           : 'inset-0 overflow-y-auto bg-[var(--surface-sunken)]',
         variant === 'center' ? width : '',
         className,
@@ -99,7 +99,11 @@ export const PopoverContent: React.FC<{
       align={align}
       sideOffset={sideOffset}
       className={cn(
-        'z-[var(--z-modal)] w-64 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-overlay)] p-2.5 text-[var(--text-primary)] shadow-[var(--shadow-e3)] outline-none',
+        'z-[var(--z-modal)] w-64 origin-[var(--radix-popover-content-transform-origin)] rounded-lg border border-[var(--border-strong)] bg-[var(--surface-overlay)] p-2.5 text-[var(--text-primary)] shadow-[var(--shadow-e3)] outline-none',
+        'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+        'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
+        'data-[side=bottom]:data-[state=open]:slide-in-from-top-1',
+        'data-[side=top]:data-[state=open]:slide-in-from-bottom-1',
         className,
       )}
     >
@@ -276,4 +280,53 @@ export const DropdownMenuItem: React.FC<{
 
 export const DropdownMenuSeparator: React.FC = () => (
   <RDropdownMenu.Separator className="-mx-1 my-1 h-px bg-[var(--border-subtle)]" />
+);
+
+// ---------------------------------------------------------------------------
+// ContextMenu —— 桌面端右键菜单，与 DropdownMenu 同一视觉口径
+// ---------------------------------------------------------------------------
+export const ContextMenu = RContextMenu.Root;
+export const ContextMenuTrigger = RContextMenu.Trigger;
+
+export const ContextMenuContent: React.FC<{
+  children: React.ReactNode;
+  className?: string;
+}> = ({ children, className }) => (
+  <RContextMenu.Portal>
+    <RContextMenu.Content
+      className={cn(
+        'z-[var(--z-modal)] min-w-44 overflow-hidden rounded-lg border border-[var(--border-default)]',
+        'bg-[var(--surface-overlay)] p-1 shadow-[var(--shadow-e3)]',
+        'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+        className,
+      )}
+    >
+      {children}
+    </RContextMenu.Content>
+  </RContextMenu.Portal>
+);
+
+export const ContextMenuItem: React.FC<{
+  children: React.ReactNode;
+  onSelect?: (event: Event) => void;
+  disabled?: boolean;
+  className?: string;
+}> = ({ children, onSelect, disabled, className }) => (
+  <RContextMenu.Item
+    onSelect={onSelect}
+    disabled={disabled}
+    className={cn(
+      'flex cursor-default select-none items-center gap-2 rounded-md px-2.5 py-2 text-body outline-none',
+      'text-[var(--text-secondary)]',
+      'data-[highlighted]:bg-[var(--surface-elevated)] data-[highlighted]:text-[var(--text-primary)]',
+      'data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
+      className,
+    )}
+  >
+    {children}
+  </RContextMenu.Item>
+);
+
+export const ContextMenuSeparator: React.FC = () => (
+  <RContextMenu.Separator className="-mx-1 my-1 h-px bg-[var(--border-subtle)]" />
 );

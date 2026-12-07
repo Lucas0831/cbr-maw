@@ -1,6 +1,6 @@
 //! `capital_linkage` 工具：双序列滚动 Kendall tau 联动性（变化率口径）。
 //!
-//! 为什么用**变化率**而不是水平（docs/18 §3.4）：水平口径实测 lift 1.10、p=0.115（无效）；
+//! 为什么用**变化率**而不是水平：水平口径实测 lift 1.10、p=0.115（无效）；
 //! 压力前是「同步变化」抬升而非「同步水平」。防退化测试见
 //! `tests/golden.rs::capital_linkage_level_mode_would_fail_golden`。
 //!
@@ -28,7 +28,7 @@ pub const HORIZONS: [usize; 6] = [0, 5, 10, 20, 40, 60];
 /// 峰值 h ≥ 此值判为 leading。
 const LEADING_H: usize = 20;
 
-/// 内置三组预设（docs/18 §3.7：默认展示哪几对，以及各自是领先型还是同期型）。
+/// 内置三组预设。
 ///
 /// 领先型与否由数据算出（见 [`lead_profile`]），此处只登记配对关系。
 pub const PRESETS: [(&str, &str, &str); 3] = [
@@ -259,7 +259,7 @@ pub fn compute(
     as_of: &str,
     source: &dyn DataSource,
 ) -> Result<ToolOutput> {
-    // 预设：三组内置配对（docs/18 §3.7）。显式 series_a/series_b 优先于 preset。
+    // 预设：三组内置配对。显式 series_a/series_b 优先于 preset。
     let preset = param_str(params, "preset").map(str::to_string);
     let (default_a, default_b) = match preset.as_deref() {
         Some(name) => preset_pair(name).ok_or_else(|| {

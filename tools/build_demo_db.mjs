@@ -18,7 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const KERNEL = path.join(ROOT, 'build/bin/cbr-kernel');
+const EXT = process.platform === 'win32' ? '.exe' : '';
+const KERNEL = path.join(ROOT, `build/bin/cbr-kernel${EXT}`);
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -70,7 +71,7 @@ const requests = [
     id: '1',
     method: 'initialize',
     params: {
-      contract_version: '1.0.0',
+      contract_version: '2.0.0',
       client_version: '1.0.0',
       workspace: outPath,
       data_home: path.dirname(outPath),
@@ -88,6 +89,50 @@ const requests = [
     id: '3',
     method: 'kb.index',
     params: { corpus_dir: corpusDir, force: true },
+  },
+  {
+    jsonrpc: '2.0',
+    id: '3b',
+    method: 'memory.upsert',
+    params: {
+      rows: [
+        {
+          id: 'mi_crisis_2018_trade',
+          store: 'mi',
+          text: '2018中美贸易摩擦冲击：关税预期升温引发A股波动率与人民币汇率压力上升，跨境资本短线流出，信用利差走阔。',
+          available_at: '2018-10-15T18:00:00+08:00',
+          payload: { crisis: 'trade-friction-2018', risk_level: 'high' },
+        },
+        {
+          id: 'mi_crisis_2019_cny7',
+          store: 'mi',
+          text: '2019人民币汇率破7冲击：离岸汇率突破7.0关口引发跨境资金流动警惕，外汇逆周期调节与流动性维稳工具介入。',
+          available_at: '2019-08-06T18:00:00+08:00',
+          payload: { crisis: 'cny-break7-2019', risk_level: 'high' },
+        },
+        {
+          id: 'mi_crisis_2020_covid',
+          store: 'mi',
+          text: '2020全球疫情流动性冲击：VIX飙升至历史高位，美元流动性紧缩引发全球股债汇同步承压，CFSI跃升至极端压力分位。',
+          available_at: '2020-03-16T18:00:00+08:00',
+          payload: { crisis: 'covid-liquidity-2020', risk_level: 'critical' },
+        },
+        {
+          id: 'mi_crisis_2022_fed',
+          store: 'mi',
+          text: '2022美联储激进加息冲击：美债10Y与2Y倒挂叠加美元走强，新兴市场资本外流压力与跨境融资成本显著抬升。',
+          available_at: '2022-09-26T18:00:00+08:00',
+          payload: { crisis: 'fed-hike-2022', risk_level: 'critical' },
+        },
+        {
+          id: 'mi_crisis_2024_jpy',
+          store: 'mi',
+          text: '2024日元套息交易逆转：日本央行加息叠加美国就业数据走弱，套息平仓触发全球权益与汇率高波动共振。',
+          available_at: '2024-08-05T18:00:00+08:00',
+          payload: { crisis: 'jpy-carry-2024', risk_level: 'high' },
+        },
+      ],
+    },
   },
   { jsonrpc: '2.0', id: '4', method: 'workspace.info', params: {} },
   { jsonrpc: '2.0', id: '5', method: 'shutdown', params: {} },

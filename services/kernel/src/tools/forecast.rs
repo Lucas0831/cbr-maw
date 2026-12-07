@@ -1,6 +1,6 @@
 //! forecast：只读共享多模态风险信号（P1 产物）并输出统一 Evidence。
 //!
-//! 对齐旧版 `commorcial/src/cbr/tools/forecast.py`。信号不可用时**显式失败**，
+//! 对齐参考实现 `commorcial/src/cbr/tools/forecast.py`。信号不可用时**显式失败**，
 //! 不用规则模板冒充模型结论。
 
 use super::source::DataSource;

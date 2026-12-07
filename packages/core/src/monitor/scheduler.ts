@@ -147,7 +147,7 @@ export function decideIntraday(params: {
 
   const escalation = decideEscalation(gate);
   if (!escalation.escalate) {
-    return { action: 'gate_only', reason: '轻量信号未跨档，不升级完整协同' };
+    return { action: 'gate_only', reason: '快速筛查未跨档，不启动完整研判' };
   }
   const why = escalation.reasons.join('；');
 
@@ -157,7 +157,7 @@ export function decideIntraday(params: {
     if (elapsedMin < config.cooldownMinutes) {
       return {
         action: 'gate_only',
-        reason: `${why}；但距上次完整协同仅 ${elapsedMin.toFixed(0)} 分钟，未达冷却 ${config.cooldownMinutes} 分钟`,
+        reason: `${why}；但距上次完整研判仅 ${elapsedMin.toFixed(0)} 分钟，未达冷却 ${config.cooldownMinutes} 分钟`,
       };
     }
   }
@@ -166,7 +166,7 @@ export function decideIntraday(params: {
   if (state.fullRunsToday >= config.maxFullRunsPerDay) {
     return {
       action: 'gate_only',
-      reason: `${why}；但今日完整协同已达上限 ${config.maxFullRunsPerDay} 次，降级为仅确定性信号`,
+      reason: `${why}；但今日完整研判已达上限 ${config.maxFullRunsPerDay} 次，只保留快速筛查`,
     };
   }
 
@@ -174,7 +174,7 @@ export function decideIntraday(params: {
   if (config.dailyTokenBudget > 0 && state.tokensToday + estimatedTokensPerRun > config.dailyTokenBudget) {
     return {
       action: 'gate_only',
-      reason: `${why}；但今日 token 预算将超限（已用 ${state.tokensToday}，预算 ${config.dailyTokenBudget}），降级为仅确定性信号`,
+      reason: `${why}；但今日 token 预算将超限（已用 ${state.tokensToday}，预算 ${config.dailyTokenBudget}），只保留快速筛查`,
     };
   }
 

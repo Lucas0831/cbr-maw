@@ -1,8 +1,8 @@
 //! 分期限压力概率：P(未来 N 交易日内进入高压力 | 当前压力分位)。
 //!
-//! 背景：此前 `signal.compute` 把单一 `value` 直接复制到 5/10/20 三个期限，
-//! 三个数字恒等。对金融客户而言「10 日和 20 日风险一样」是不可辩护的，
-//! 且会让后续的在线命中台账失去语义（无法结算「5 日后是否进入高压力」）。
+//! 背景：`signal.compute` 不能把单一 `value` 复制到 5/10/20 三个期限，
+//! 三个数字恒等会让「10 日和 20 日风险一样」不可辩护，也让在线命中台账
+//! 失去语义（无法结算「5 日后是否进入高压力」）。
 //!
 //! 口径（全部确定性、可复现，不用 LLM）：
 //! 1. 用 `cfsi::series` 取历史 CFSI 轨迹与训练期阈值 τ（q90）。
@@ -81,14 +81,21 @@ fn prior_for(horizon: usize, bucket: usize) -> Option<f64> {
 ///
 /// `cfsi_now` 为当日 CFSI 原始值；`series` 为截至 as_of 的历史轨迹。
 pub fn compute(cfsi_now: f64, series: &cfsi::CfsiSeries) -> Vec<HorizonProb> {
-    let train: Vec<f64> = series.cfsi.iter().filter_map(|v| *v).collect();
+    compute_from_slice(cfsi_now, &series.cfsi, series.tau)
+}
+
+/// 只用给定历史切片（含当日）计算条件概率。
+///
+/// walk-forward 评估必须传 `&series.cfsi[..=i]`，确保在评估日 i 上
+/// 只用当天及以前的历史做标定，不偷看未来。
+pub fn compute_from_slice(cfsi_now: f64, cfsi: &[Option<f64>], tau: f64) -> Vec<HorizonProb> {
+    let train: Vec<f64> = cfsi.iter().filter_map(|v| *v).collect();
 
     let percentile = empirical_percentile(&train, cfsi_now);
     let bucket = percentile.map(bucket_of).unwrap_or(BUCKETS - 1);
 
     // 训练期阈值 τ：达到即视为「高压力」。
-    let tau = series.tau;
-    let len = series.cfsi.len();
+    let len = cfsi.len();
 
     // 预计算：对每个起点 i，未来 N 日内是否曾 >= τ（避免 O(n^2) 重复扫描）。
     let mut hits: Vec<Vec<bool>> = Vec::with_capacity(HORIZONS.len());
@@ -96,9 +103,7 @@ pub fn compute(cfsi_now: f64, series: &cfsi::CfsiSeries) -> Vec<HorizonProb> {
         let mut vec = vec![false; len];
         for i in 0..len {
             let end = (i + h).min(len - 1);
-            vec[i] = (i + 1..=end)
-                .filter_map(|j| series.cfsi[j])
-                .any(|v| v >= tau);
+            vec[i] = (i + 1..=end).filter_map(|j| cfsi[j]).any(|v| v >= tau);
         }
         hits.push(vec);
     }
@@ -106,7 +111,7 @@ pub fn compute(cfsi_now: f64, series: &cfsi::CfsiSeries) -> Vec<HorizonProb> {
     // 每个历史起点的分位桶（用于按桶统计）。
     let mut starts_by_bucket: Vec<Vec<usize>> = vec![Vec::new(); BUCKETS];
     for i in 0..len {
-        let Some(v) = series.cfsi[i] else { continue };
+        let Some(v) = cfsi[i] else { continue };
         if let Some(p) = empirical_percentile(&train, v) {
             starts_by_bucket[bucket_of(p)].push(i);
         }

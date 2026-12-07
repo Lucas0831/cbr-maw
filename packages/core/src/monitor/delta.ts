@@ -12,7 +12,7 @@ export type { Attribution, CardDelta, ConclusionDelta, DataLayerDelta, HorizonDe
 /**
  * 三层差异：数据层 / 结论层 / 归因。
  *
- * 设计约束（来自产品决策）：
+ * 设计约束：
  * - 差异必须**可验证**，不能是 LLM 编的故事。归因只允许建立在
  *   「证据编号集合的增减 + 该编号的实际数值」之上。
  * - 无实质变化时明确静默，不制造噪音告警。

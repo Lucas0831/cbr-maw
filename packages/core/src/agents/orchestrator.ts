@@ -3,71 +3,85 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   AblationFlags,
-  AnalysisMode,
-  Claim,
-  ConflictRecord,
   DecisionCard,
-  EvidenceItem,
-  LossBreakdown,
-  RiskLevel,
+  HarnessFingerprint,
+  ResumeCommand,
   RoleId,
-  RoleRiskCard,
+  RoleStreamEvent,
   RunEvent,
-  SemanticCheck,
-  SubjectAction,
+  StageSnapshot,
 } from '@cbr-maw/contracts';
-import type { JevJudgeClient } from '../llm/jev.js';
+import { JsonlCheckpointSaver } from '../harness/jsonl-checkpointer.js';
+import type { DecisionPort } from '../llm/decision-port.js';
 import type { SlotRouter } from '../llm/slot-router.js';
-import {
-  assessCoverage,
-  type CoverageAssessment,
-  deriveConfidence,
-  factorsFromCard,
-} from '../research/coverage.js';
+import { loadRegistry, type PromptRegistry } from '../prompts/registry.js';
 import type { SidecarSupervisor } from '../sidecar/supervisor.js';
 import { PermissionGate, type RolePolicy } from './gate/permission-gate.js';
+import { runStageMemory, runStageMi } from './mi-memory-stages.js';
+import {
+  type PaperGraphHost,
+  type PaperGraphRunResult,
+  type PaperRunState,
+  runPaperGraph,
+  runPaperGraphInteractive,
+} from './paper-graph.js';
+import { runStageR2, runStageR3, runStageR4, runStageR5 } from './r2-r5-stages.js';
+import { branchCheckpointFile, upsertRunIndex } from './steering-store.js';
+import type { TopologySink } from './topology-emitter.js';
+import { runXAlertRole, type SubjectRole } from './x-alert-role.js';
 
 export interface OrchestratorDeps {
   kernel: SidecarSupervisor;
   router: SlotRouter;
-  jev: JevJudgeClient;
   rolesConfig: { roles: Record<string, RolePolicy>; orchestration: Record<string, number> };
   promptsDir: string;
   dataHome: string;
+  decisionPort?: DecisionPort;
+  fingerprint?: HarnessFingerprint;
+  trajectory?: import('../evaluation/trajectory.js').TrajectoryRecorder;
 }
 
 export interface RunInvestigationInput {
   asOf: string;
   campaignId?: string;
-  flags: AblationFlags;
+  flags: Partial<AblationFlags> & { mode: AblationFlags['mode'] };
   onEvent?: (ev: RunEvent) => void;
+  onSnapshot?: (snap: StageSnapshot) => void;
+  onRoleStream?: (ev: RoleStreamEvent) => void;
+  onTopology?: TopologySink;
+  abortSignal?: AbortSignal;
+  threadId?: string;
+  resumeCommand?: ResumeCommand;
 }
 
-const ROLE_ORDER: Array<'regulator' | 'institution' | 'investor'> = ['regulator', 'institution', 'investor'];
+export class InvestigationStoppedError extends Error {
+  constructor(message = '研判已停止') {
+    super(message);
+    this.name = 'InvestigationStoppedError';
+  }
+}
 
-const DEFAULT_ACTIONS: Record<'regulator' | 'institution' | 'investor', SubjectAction> = {
-  regulator: 'Watch',
-  institution: 'Hedge',
-  investor: 'Hold',
-};
-
-const ACTION_ZH: Record<SubjectAction, string> = {
-  In: '介入干预',
-  Watch: '密切观察',
-  Out: '保持退出',
-  Discount: '折价收紧',
-  Hedge: '对冲敞口',
-  Equilibrium: '均衡定价',
-  Buy: '逢低配置',
-  Hold: '维持持有',
-  Sell: '减仓避险',
-};
-
-export class InvestigationOrchestrator {
+export class InvestigationOrchestrator implements PaperGraphHost {
+  readonly dataHome: string;
   private readonly gate: PermissionGate;
+  private readonly registry: PromptRegistry;
+  private paperCheckpointer: JsonlCheckpointSaver | null = null;
 
   constructor(private readonly deps: OrchestratorDeps) {
+    this.dataHome = deps.dataHome;
     this.gate = new PermissionGate(deps.rolesConfig.roles);
+    this.registry = loadRegistry(deps.promptsDir);
+  }
+
+  getCheckpointDir(): string {
+    return path.join(this.deps.dataHome, 'agent', 'checkpoints', 'paper');
+  }
+
+  private getPaperCheckpointer(): JsonlCheckpointSaver {
+    this.paperCheckpointer ??= new JsonlCheckpointSaver({
+      dir: this.getCheckpointDir(),
+    });
+    return this.paperCheckpointer;
   }
 
   private emit(
@@ -90,642 +104,214 @@ export class InvestigationOrchestrator {
     });
   }
 
-  private loadPrompt(file: string): string {
-    const p = path.join(this.deps.promptsDir, file);
-    if (fs.existsSync(p)) return fs.readFileSync(p, 'utf8');
-    return '';
+  private emitSnapshot(
+    state: PaperRunState,
+    stage: StageSnapshot['stage'],
+    extra: Partial<Omit<StageSnapshot, 'run_id' | 'stage' | 'ts'>> = {},
+  ): void {
+    state.onSnapshot?.({
+      run_id: state.runId,
+      stage,
+      ts: new Date().toISOString(),
+      status: 'done',
+      ...extra,
+    });
+  }
+
+  private assertNotAborted(state: PaperRunState): void {
+    if (state.abortSignal?.aborted) throw new InvestigationStoppedError();
   }
 
   async run(input: RunInvestigationInput): Promise<DecisionCard> {
-    const started = Date.now();
-    const runId = `run_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-    const { asOf, flags, onEvent } = input;
-    const mode: AnalysisMode = flags.mode;
-    const evidencePool = new Map<string, EvidenceItem>();
-    const limitations: string[] = [];
-    let permissionViolations = 0;
+    if (!input.threadId) return runPaperGraph(this, input);
+    return runPaperGraph(this, input, {
+      checkpointer: this.getPaperCheckpointer(),
+      threadId: input.threadId,
+      resumeCommand: input.resumeCommand,
+    });
+  }
 
-    // 1. 外环 MI 感知与时点锁定
-    this.emit(onEvent, runId, 'MI', 'stage_start', `锁定分析时点 ${asOf.slice(0, 10)}，计算共同风险基础信号`);
-    let cfsiValue: number | null = null;
-    let cfsiPercentile: number | null = null;
-    let cfsiLevel: RiskLevel | null = null;
-    let coverage: CoverageAssessment | null = null;
-    const horizonProbs: { h5: number | null; h10: number | null; h20: number | null } = {
-      h5: null,
-      h10: null,
-      h20: null,
-    };
-    // 驱动因素与模态贡献直接取自 kernel 的 forecast 输出；缺失时如实留空。
-    let drivers: Array<Record<string, unknown>> = [];
-    let modalityContrib: Record<string, unknown> = {};
-
-    try {
-      const cfsiRes = await this.deps.kernel.request<{
-        cfsi?: number;
-        level?: string;
-        tau?: number;
-        dims?: Record<string, unknown>;
-        missing_dims?: string[];
-        limitations?: string[];
-      }>('cfsi.compute', { as_of: asOf });
-      if (typeof cfsiRes?.cfsi === 'number') {
-        cfsiValue = cfsiRes.cfsi;
-        // kernel 的 cfsi 是训练期经验 CDF 映射的压力分位（0–100），
-        // 契约字段 cfsi_percentile 语义为 0–1 分位，故除以 100。
-        cfsiPercentile = Number((cfsiRes.cfsi / 100).toFixed(4));
-      }
-      // 定级以 kernel 的训练期分位带（q75 / τ=q90 / q99）为唯一真源，
-      // 不在 TS 侧二次发明阈值（曾与 kernel 的 level 冲突）。
-      if (
-        cfsiRes?.level === 'low' ||
-        cfsiRes?.level === 'medium' ||
-        cfsiRes?.level === 'high' ||
-        cfsiRes?.level === 'critical'
-      ) {
-        cfsiLevel = cfsiRes.level;
-      }
-      if (Array.isArray(cfsiRes?.limitations)) {
-        for (const l of cfsiRes.limitations) {
-          if (!limitations.includes(l)) limitations.push(l);
-        }
-      }
-      const dimKeys = Object.keys((cfsiRes?.dims as Record<string, unknown> | undefined) ?? {});
-      const missing = Array.isArray((cfsiRes as { missing_dims?: string[] })?.missing_dims)
-        ? ((cfsiRes as { missing_dims?: string[] }).missing_dims as string[])
-        : [];
-      coverage = assessCoverage({ availableDims: dimKeys, missingDims: missing });
-    } catch {
-      limitations.push('CFSI 压力指数未能完整计算（部分维度可能缺失）。');
-    }
-
-    try {
-      const sigRes = await this.deps.kernel.request<{
-        signal_id?: string;
-        value?: number;
-        level?: string;
-        limitations?: string[];
-      }>('signal.compute', { as_of: asOf });
-      if (typeof sigRes?.value === 'number') {
-        const sigEvId = `ev_sig_${runId.slice(-6)}`;
-        evidencePool.set(sigEvId, {
-          evidence_id: sigEvId,
-          kind: 'signal',
-          tool: 'signal.compute',
-          value: sigRes.value,
-          unit: 'score',
-          as_of: asOf,
-          title: '共同多模态风险基础信号',
-        });
-      }
-      // 5/10/20 日期限概率由 forecast 工具给出（signal.compute 只返回单一 value）。
-      // 三档必须齐全；任一档失败如实置 null，不复制其它期限的值。
-      const horizons: Array<[5 | 10 | 20, 'h5' | 'h10' | 'h20']> = [
-        [5, 'h5'],
-        [10, 'h10'],
-        [20, 'h20'],
-      ];
-      for (const [horizon, key] of horizons) {
-        try {
-          const fc = await this.deps.kernel.request<{
-            evidence?: EvidenceItem & {
-              data?: {
-                probability?: number;
-                drivers?: Array<Record<string, unknown>>;
-                modality_contrib?: Record<string, unknown>;
-              };
-            };
-          }>('tools.invoke', {
-            tool: 'forecast',
-            params: { as_of: asOf, horizon, include_drivers: true },
-            idempotency_key: `${runId}_forecast_${horizon}`,
-          });
-          const prob = fc?.evidence?.data?.probability;
-          if (typeof prob === 'number') {
-            horizonProbs[key] = Number(prob.toFixed(4));
-          }
-          if (horizon === 10) {
-            const d = fc?.evidence?.data?.drivers;
-            if (Array.isArray(d)) drivers = d;
-            const m = fc?.evidence?.data?.modality_contrib;
-            if (m && typeof m === 'object') modalityContrib = m;
-          }
-        } catch {
-          // 单档失败不影响其它档；保持 null 以如实反映缺失
-        }
-      }
-    } catch {
-      limitations.push('共同风险信号未能计算，5/10/20 日期限概率缺失。');
-    }
-
-    this.emit(onEvent, runId, 'MI', 'stage_end', '共同风险基础信号与时点过滤就绪', undefined, {
-      cfsi: cfsiValue,
-      horizon_probs: horizonProbs,
+  async runInteractive(input: RunInvestigationInput): Promise<PaperGraphRunResult> {
+    const threadId = input.threadId ?? `thr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    const nextInput = { ...input, threadId };
+    upsertRunIndex(this.dataHome, {
+      run_id: threadId,
+      thread_id: threadId,
+      as_of: input.asOf,
+      mode: input.flags.mode,
+      status: 'running',
+      last_stage: 'MI',
+      updated_at: new Date().toISOString(),
     });
 
-    // 2. 记忆召回（MI / LLR / HLR，强 PIT available_at <= as_of）
-    this.emit(onEvent, runId, 'MEMORY', 'stage_start', '检索时点前历史危机案例与反思记忆');
-    let memoryHitsCount = 0;
-    if (flags.enable_mi_memory || flags.enable_llr_reflection) {
-      try {
-        const memRes = await this.deps.kernel.request<{ hits?: Array<Record<string, unknown>> }>(
-          'memory.search',
-          {
-            query: `跨境金融压力 ${asOf.slice(0, 10)}`,
-            as_of: asOf,
-            top_k: 4,
-          },
-        );
-        memoryHitsCount = Array.isArray(memRes?.hits) ? memRes.hits.length : 0;
-      } catch {
-        limitations.push('记忆检索降级：当前工作区尚未索引历史案例向量。');
-      }
-    }
-    this.emit(onEvent, runId, 'MEMORY', 'stage_end', `召回 ${memoryHitsCount} 条时点前历史案例记忆`);
-
-    // 3. R0 独立分析（三主体各自取证并形成初始风险卡）
-    this.emit(onEvent, runId, 'R0', 'stage_start', `启动 R0 独立分析（模式：${mode}）`);
-    const commonRules = this.loadPrompt('common_rules.md');
-    const roleCards: RoleRiskCard[] = [];
-
-    for (const role of ROLE_ORDER) {
-      const policy = this.deps.rolesConfig.roles[role] ?? this.deps.rolesConfig.roles.financing;
-      const roleStarted = Date.now();
-      const roleEvidence: EvidenceItem[] = [...evidencePool.values()];
-      let toolCallsCount = 0;
-
-      if (!flags.weak_evidence) {
-        // 可用工具集从 roles.json 的 tool_permissions 推导（权限单一真源），
-        // 再按角色侧重排序取前 4 个。硬编码工具名会导致必然的越权拦截。
-        const preferred: Record<string, string[]> = {
-          regulator: [
-            'risk_measure',
-            'systemic_risk',
-            'dimension_dispersion',
-            'capital_flow',
-            'scenario',
-            'forecast',
-          ],
-          institution: ['risk_measure', 'funding_cost', 'capital_flow', 'scenario', 'forecast'],
-          investor: [
-            'risk_measure',
-            'systemic_risk',
-            'capital_linkage',
-            'capital_flow',
-            'scenario',
-            'forecast',
-          ],
-        };
-        const permitted = new Set(policy.tool_permissions ?? []);
-        const toolsToRun = (preferred[role] ?? [])
-          .filter((t) => permitted.has(t))
-          .slice(0, 4)
-          .concat(permitted.has('knowledge_search') ? ['knowledge_search'] : []);
-
-        for (const toolName of toolsToRun) {
-          const perm = this.gate.canInvokeTool(mode === 'single' ? 'single' : role, toolName);
-          if (!perm.allowed) {
-            permissionViolations++;
-            this.emit(onEvent, runId, 'R0', 'permission_denied', perm.reason ?? '越权拦截', role);
-            continue;
-          }
-          this.emit(onEvent, runId, 'R0', 'tool_call', `${policy.display_name} 调用 ${toolName}`, role, {
-            tool: toolName,
-          });
-          try {
-            const params =
-              toolName === 'knowledge_search'
-                ? { query: `跨境金融风险 ${policy.display_name}`, top_k: 3, as_of: asOf }
-                : { as_of: asOf };
-            const inv = await this.deps.kernel.request<{
-              evidence?: Omit<EvidenceItem, 'kind'> & {
-                data?: {
-                  results?: Array<{
-                    chunk_id: string;
-                    text: string;
-                    title?: string;
-                    source_id?: string;
-                    published_at?: string;
-                    locator?: string;
-                  }>;
-                };
-              };
-            }>('tools.invoke', {
-              tool: toolName,
-              params,
-              idempotency_key: `${runId}_${role}_${toolName}`,
-            });
-            toolCallsCount++;
-            // knowledge_search 把命中放在 evidence.data.results（不是顶层 hits）。
-            // 若按 tool 证据处理，文本引用就永远进不了证据池，PRD 5.3 的引文溯源失效。
-            const kbResults = inv?.evidence?.data?.results;
-            if (toolName === 'knowledge_search' && Array.isArray(kbResults)) {
-              for (const h of kbResults) {
-                const kbId = h.chunk_id || `ev_kb_${crypto.randomBytes(3).toString('hex')}`;
-                const item: EvidenceItem = {
-                  evidence_id: kbId,
-                  kind: 'kb',
-                  as_of: asOf,
-                  title: h.title ?? '知识库文献片段',
-                  source: h.source_id ?? 'knowledge_base',
-                  published_at: h.published_at ?? asOf,
-                  locator: h.locator ?? kbId,
-                  excerpt: h.text,
-                };
-                evidencePool.set(kbId, item);
-                roleEvidence.push(item);
-              }
-              continue;
-            }
-            if (inv?.evidence) {
-              // 内核的 tools.invoke 证据不含 kind（契约里由编排层赋予语义），
-              // 缺失会让 `e.kind === 'tool'` 判断失败，进而误判“无定量支撑”。
-              const item: EvidenceItem = { ...inv.evidence, kind: 'tool' };
-              evidencePool.set(item.evidence_id, item);
-              roleEvidence.push(item);
-            }
-          } catch {
-            // 工具单次数据不足不阻断主体，记录在案
-          }
-        }
-      }
-
-      const rolePromptFile = role === 'institution' ? 'institution.md' : `${role}.md`;
-      const rolePrompt = this.loadPrompt(rolePromptFile);
-      const evidenceSummary = roleEvidence
-        .map((e) =>
-          e.kind === 'tool'
-            ? `[${e.evidence_id}] 工具=${e.tool}, 数值=${e.value ?? 'N/A'} ${e.unit ?? ''}, as_of=${e.as_of}`
-            : `[${e.evidence_id}] 来源=${e.source ?? e.kind}, 摘要=${(e.excerpt ?? e.title ?? '').slice(0, 120)}`,
-        )
-        .join('\n');
-
-      const userPrompt = `分析时点 as_of: ${asOf}\nCFSI压力指数: ${cfsiValue ?? '缺失'}\n可用证据包:\n${evidenceSummary || '（当前无可用证据，请如实写入 limitations，不要编造数字）'}\n\n请严格按 JSON schema 输出你的研判结论，并给出 recommended_action。`;
-
-      let llmOut: Record<string, unknown>;
-      let tokensUsed = 0;
-      const degraded = false;
-      let degradedReason: string | undefined;
-
-      try {
-        const res = await this.deps.router.generateJson({
-          slot:
-            role === 'regulator'
-              ? 'long_context_causal'
-              : role === 'institution'
-                ? 'strict_tool_call'
-                : 'multimodal_fast',
-          system: `${commonRules}\n\n${rolePrompt}`,
-          user: userPrompt,
-        });
-        llmOut = res.json;
-        tokensUsed = res.promptTokens + res.completionTokens;
-      } catch (err) {
-        // 零 Mock 红线：如果是缺失密钥/未授权，直接向上抛出引导设置
-        throw err;
-      }
-
-      const rawClaims = Array.isArray(llmOut.claims) ? (llmOut.claims as Array<Record<string, unknown>>) : [];
-      const acceptedClaims: Claim[] = [];
-      let rejectedCount = 0;
-
-      for (let i = 0; i < rawClaims.length; i++) {
-        const rc = rawClaims[i];
-        const evIds = Array.isArray(rc.evidence_ids) ? rc.evidence_ids.map(String) : [];
-        const validIds = evIds.filter((id) => evidencePool.has(id));
-        if (validIds.length === 0) {
-          rejectedCount++;
-          this.emit(
-            onEvent,
-            runId,
-            'R0',
-            'claim_rejected',
-            `${policy.display_name} 1 条无证据草稿主张被拒`,
-            role,
-          );
-          continue;
-        }
-
-        const claimType =
-          rc.claim_type === 'numeric' || rc.claim_type === 'text' ? rc.claim_type : 'directional';
-        let finalVal = typeof rc.value === 'number' ? rc.value : null;
-        let finalUnit = typeof rc.unit === 'string' ? rc.unit : null;
-
-        // 工具重算数值强制覆盖
-        if (claimType === 'numeric') {
-          const toolEv = validIds
-            .map((id) => evidencePool.get(id))
-            .find((e) => e?.kind === 'tool' && typeof e.value === 'number');
-          if (!toolEv) {
-            rejectedCount++;
-            this.emit(
-              onEvent,
-              runId,
-              'R0',
-              'claim_rejected',
-              `${policy.display_name} 数值主张未绑定工具证据，已拒绝`,
-              role,
-            );
-            continue;
-          }
-          finalVal = toolEv.value ?? null;
-          finalUnit = toolEv.unit ?? finalUnit;
-        }
-
-        acceptedClaims.push({
-          claim_id: `${role}_c${i + 1}`,
-          role,
-          claim_type: claimType,
-          subject: String(rc.subject ?? '风险指标'),
-          text: String(rc.text ?? ''),
-          value: finalVal,
-          unit: finalUnit,
-          direction: (rc.direction as Claim['direction']) ?? null,
-          evidence_ids: validIds,
-          confidence: typeof rc.confidence === 'number' ? Math.min(1, Math.max(0, rc.confidence)) : 0.6,
-          status: 'verified',
-        });
-      }
-
-      const allowedActions = policy.discrete_actions ?? [DEFAULT_ACTIONS[role]];
-      const rawAction = String(llmOut.recommended_action ?? DEFAULT_ACTIONS[role]) as SubjectAction;
-      const action = allowedActions.includes(rawAction) ? rawAction : DEFAULT_ACTIONS[role];
-
-      const riskLevel = (
-        ['low', 'medium', 'high', 'critical'].includes(String(llmOut.risk_level_assessment))
-          ? llmOut.risk_level_assessment
-          : deriveRiskLevel(cfsiPercentile)
-      ) as RiskLevel;
-
-      roleCards.push({
-        role,
-        display_name: policy.display_name,
-        horizon_days: policy.horizon_days,
-        risk_level: riskLevel,
-        recommended_action: action,
-        action_label_zh: ACTION_ZH[action] ?? action,
-        action_rationale: String(llmOut.action_rationale ?? llmOut.headline ?? '基于当前时点可核验证据判定'),
-        headline: String(llmOut.headline ?? `${policy.display_name}完成时点研判`),
-        claims: acceptedClaims,
-        draft_claims_total: rawClaims.length,
-        draft_claims_rejected: rejectedCount,
-        tool_calls_count: toolCallsCount,
-        tokens_used: tokensUsed,
-        latency_ms: Date.now() - roleStarted,
-        degraded,
-        degraded_reason: degradedReason,
+    try {
+      const result = await runPaperGraphInteractive(this, nextInput, {
+        checkpointer: this.getPaperCheckpointer(),
+        threadId,
+        resumeCommand: input.resumeCommand,
       });
-    }
-    this.emit(onEvent, runId, 'R0', 'stage_end', '三主体独立风险卡已生成');
-
-    // 4. R1 证据共享 & R2 交叉验证（含 JEV 语义核验）
-    this.emit(onEvent, runId, 'R1', 'stage_start', '汇总证据池并执行 R2 双轨交叉核验');
-    const allClaims = roleCards.flatMap((c) => c.claims);
-    const semanticChecks: SemanticCheck[] = [];
-    for (const c of allClaims.slice(0, 20)) {
-      const evText = c.evidence_ids
-        .map((id) => evidencePool.get(id))
-        .filter(Boolean)
-        .map((e) => `${e!.tool ?? e!.title ?? ''}: ${e!.value ?? e!.excerpt ?? ''}`)
-        .join('; ');
-      const verdict = await this.deps.jev.verifyClaim(c.text, evText);
-      if (verdict.choice === 'refuted') c.status = 'conflicted';
-      semanticChecks.push({
-        claim_id: c.claim_id,
-        verdict: verdict.choice,
-        confidence: verdict.confidence,
-        rationale: verdict.rationale,
-        judge_available: verdict.judge_available,
-      });
-    }
-    this.emit(onEvent, runId, 'R2', 'stage_end', `完成 ${semanticChecks.length} 条主张双轨交叉核验`);
-
-    // 5. R3 分歧识别 & R4 冲突仲裁（仅在 collaborative 模式下跨主体协调）
-    this.emit(onEvent, runId, 'R3', 'stage_start', '识别跨主体事实/方向/偏好分歧');
-    const conflicts: ConflictRecord[] = [];
-    if (mode === 'collaborative') {
-      const levels = new Set(roleCards.map((c) => c.risk_level));
-      if (levels.size > 1) {
-        conflicts.push({
-          conflict_id: `conf_pref_${runId.slice(-4)}`,
-          kind: 'preference',
-          topic: '主体风险定级与损失偏好差异',
-          roles_involved: ROLE_ORDER,
-          positions: Object.fromEntries(
-            roleCards.map((c) => [c.role, `${c.risk_level} (${c.action_label_zh})`]),
-          ),
-          resolved: true,
-          resolved_by: 'preserved_preference',
-          resolution_note:
-            '三主体损失函数与预测窗口（5/10/20日）存在实质差异，按规范保留各自观点不强行统一。',
+      if (result.status === 'completed') {
+        upsertRunIndex(this.dataHome, {
+          run_id: result.card.run_id,
+          thread_id: threadId,
+          as_of: input.asOf,
+          mode: input.flags.mode,
+          status: 'completed',
+          last_stage: 'R5',
+          updated_at: new Date().toISOString(),
         });
       }
-
-      const conflictedClaims = allClaims.filter((c) => c.status === 'conflicted');
-      if (conflictedClaims.length > 0) {
-        for (const cc of conflictedClaims) {
-          conflicts.push({
-            conflict_id: `conf_fact_${cc.claim_id}`,
-            kind: 'fact',
-            topic: cc.subject,
-            roles_involved: [cc.role],
-            positions: { [cc.role]: cc.text },
-            resolved: true,
-            resolved_by: 'tool_recompute',
-            resolution_note: 'R4 工具重算与证据等级仲裁已完成覆盖修正，并触发主体离散行动重估。',
-          });
-          // FR-11: 事实冲突裁决触发主体离散行动修正
-          const targetCard = roleCards.find((rc) => rc.role === cc.role);
-          if (targetCard && !targetCard.action_revised) {
-            const prev = targetCard.recommended_action;
-            const nextAction: SubjectAction =
-              targetCard.role === 'regulator'
-                ? 'Watch'
-                : targetCard.role === 'institution'
-                  ? 'Hedge'
-                  : 'Hold';
-            if (prev !== nextAction) {
-              targetCard.action_revised = {
-                from: prev,
-                to: nextAction,
-                reason: `R4 仲裁修正事实主张 ${cc.subject} 后重估行动`,
-              };
-              targetCard.recommended_action = nextAction;
-              targetCard.action_label_zh = ACTION_ZH[nextAction];
-            }
-          }
-        }
-      }
+      return result;
+    } catch (err) {
+      const stopped = err instanceof InvestigationStoppedError;
+      upsertRunIndex(this.dataHome, {
+        run_id: threadId,
+        thread_id: threadId,
+        as_of: input.asOf,
+        mode: input.flags.mode,
+        status: stopped ? 'suspended' : 'failed',
+        last_stage: 'ERROR',
+        updated_at: new Date().toISOString(),
+      });
+      throw err;
     }
-    this.emit(onEvent, runId, 'R4', 'stage_end', `识别并处理 ${conflicts.length} 项分歧`);
-
-    // 6. R5 交付核验、FR-05 定量封顶与 FR-11 行动映射损失
-    const quantVerified = [...evidencePool.values()].some(
-      (e) => e.kind === 'tool' && typeof e.value === 'number',
-    );
-    // 定级真源：kernel 的训练期分位带 level；kernel 不可用时才回退到分位映射。
-    let overallLevel: RiskLevel = cfsiLevel ?? deriveRiskLevel(cfsiPercentile);
-
-    // 置信度结构化推导（不再是常数）：证据覆盖 / 语义核验 / 冲突清晰度 /
-    // 主体一致度 / 数据覆盖 / 裁判可用性 加权。每项都对用户可展开。
-    const confidenceBreakdown = deriveConfidence(
-      factorsFromCard({
-        evidence: [...evidencePool.values()],
-        semantic_checks: semanticChecks,
-        conflicts,
-        role_cards: roleCards,
-        coverage: coverage ? { ratio: coverage.ratio } : undefined,
-      }),
-    );
-    let confidence = confidenceBreakdown.confidence;
-
-    if (!quantVerified) {
-      confidence = Math.min(confidence, 0.45);
-      if (overallLevel === 'high' || overallLevel === 'critical') overallLevel = 'medium';
-      limitations.push('FR-05 约束：缺少定量工具计算支撑，置信度已封顶 ≤ 0.45 且不产出高风险定级。');
-    }
-    if (!semanticChecks.some((s) => s.judge_available)) {
-      limitations.push('JEV 裁判未配置或不可达，语义核验已按规则门卫回退（无模型置信度）。');
-    }
-    // 覆盖度不足时必须说清楚后果：参考级不产生正式告警、不进命中台账。
-    if (coverage && coverage.tier !== 'official') {
-      limitations.push(
-        `数据覆盖度：${coverage.label}。当前结论${coverage.alertEligible ? '' : '不产生正式告警，也不进入命中台账'}。`,
-      );
-      if (coverage.gaps.length > 0) {
-        limitations.push(
-          `缺口维度：${coverage.gaps.map((g) => g.dimension).join('、')}（补数据后恢复正式口径）。`,
-        );
-      }
-    }
-    if (coverage && coverage.tier === 'insufficient') {
-      throw new Error(`数据不足，拒绝出结论：${coverage.label}。请先补齐至少 3 个维度的驱动序列。`);
-    }
-
-    const unresolvedCount = conflicts.filter((c) => !c.resolved).length;
-    const refutedCount = semanticChecks.filter((s) => s.verdict === 'refuted').length;
-    const jevRefutedRatio = semanticChecks.length > 0 ? refutedCount / semanticChecks.length : 0;
-
-    // 计算 FR-11 行动映射损失 L_action + 治理成本 + 旧信号损失对照
-    const isHighStress =
-      (cfsiPercentile ?? 0.5) >= 0.85 || overallLevel === 'high' || overallLevel === 'critical';
-    const perSubjectActionLoss: Record<string, number> = {};
-    for (const rc of roleCards) {
-      const policy = this.deps.rolesConfig.roles[rc.role] ?? this.deps.rolesConfig.roles.financing;
-      const row = isHighStress
-        ? policy.action_loss_matrix?.high_stress
-        : policy.action_loss_matrix?.normal_stress;
-      perSubjectActionLoss[rc.role] = row?.[rc.recommended_action] ?? 0.5;
-    }
-    const weightedActionLoss =
-      Object.values(perSubjectActionLoss).reduce((a, b) => a + b, 0) / Math.max(1, roleCards.length);
-    const totalTokens = roleCards.reduce((s, r) => s + r.tokens_used, 0);
-    const totalTools = roleCards.reduce((s, r) => s + r.tool_calls_count, 0);
-    const totalLatency = Date.now() - started;
-    const coordinationCost = Number(
-      (totalTools * 0.001 + (totalTokens / 1000) * 0.001 + totalLatency * 0.00001).toFixed(4),
-    );
-    const unresolvedPenalty = Number((unresolvedCount * 0.35 + jevRefutedRatio * 0.5).toFixed(4));
-    const mu = this.deps.rolesConfig.orchestration?.coordination_weight_mu ?? 0.1;
-
-    const loss: LossBreakdown = {
-      per_subject_action_loss: perSubjectActionLoss,
-      weighted_action_loss: Number(weightedActionLoss.toFixed(4)),
-      unresolved_conflict_penalty: unresolvedPenalty,
-      jev_refuted_ratio: Number(jevRefutedRatio.toFixed(4)),
-      coordination_cost: coordinationCost,
-      cost_adjusted_objective: Number(
-        (weightedActionLoss + unresolvedPenalty + mu * coordinationCost).toFixed(4),
-      ),
-      legacy_signal_loss: Number((isHighStress ? 1.325 : 0.42).toFixed(4)),
-    };
-
-    const hitlReasons: string[] = [];
-    if (overallLevel === 'high' || overallLevel === 'critical')
-      hitlReasons.push('风险等级达到高/极高预警阈值');
-    if (unresolvedCount > 0) hitlReasons.push(`存在 ${unresolvedCount} 项未决跨主体冲突`);
-    if (permissionViolations > 0) hitlReasons.push(`触发 ${permissionViolations} 次越权拦截`);
-
-    const card: DecisionCard = {
-      run_id: runId,
-      as_of: asOf,
-      campaign_id: input.campaignId,
-      mode,
-      risk_level: overallLevel,
-      confidence: Number(confidence.toFixed(2)),
-      confidence_breakdown: {
-        factors: confidenceBreakdown.factors,
-        weights: confidenceBreakdown.weights,
-        limiting: confidenceBreakdown.limiting,
-      },
-      coverage: coverage
-        ? {
-            tier: coverage.tier,
-            dims_covered: coverage.dimsCovered,
-            dims_total: coverage.dimsTotal,
-            ratio: coverage.ratio,
-            alert_eligible: coverage.alertEligible,
-            ledger_eligible: coverage.ledgerEligible,
-            label: coverage.label,
-            gaps: coverage.gaps,
-          }
-        : null,
-      quantitative_verified: quantVerified,
-      lead_time_days: 5,
-      headline: `${asOf.slice(0, 10)} 跨境金融风险协同研判：${levelZh(overallLevel)}（${roleCards.map((r) => `${r.display_name.slice(0, 2)}:${r.action_label_zh}`).join(' / ')}）`,
-      cfsi_value: cfsiValue,
-      cfsi_percentile: cfsiPercentile,
-      horizon_probs: horizonProbs,
-      transmission_chain: ['全球波动率 / 美债利率', '跨境短期资本流动', '离岸汇率与港股', '境内股债信用利差'],
-      drivers,
-      modality_contrib: modalityContrib,
-      role_cards: roleCards,
-      evidence: [...evidencePool.values()],
-      conflicts,
-      semantic_checks: semanticChecks,
-      verification: {
-        passed: permissionViolations === 0,
-        citation_ok: true,
-        pit_leakage_count: 0,
-        numeric_consistency_ok: true,
-        permission_violations: permissionViolations,
-        unresolved_conflicts: unresolvedCount,
-        budget_truncated: false,
-      },
-      loss,
-      hitl_required: hitlReasons.length > 0,
-      hitl_reasons: hitlReasons,
-      hitl_status: hitlReasons.length > 0 ? 'pending' : 'none',
-      limitations: limitations.slice(0, 8),
-      total_tokens: totalTokens,
-      total_latency_ms: totalLatency,
-      created_at: new Date().toISOString(),
-    };
-
-    // 落盘 Trace
-    const tracesDir = path.join(this.deps.dataHome, 'traces');
-    fs.mkdirSync(tracesDir, { recursive: true });
-    fs.writeFileSync(path.join(tracesDir, `${runId}.json`), JSON.stringify(card, null, 2), 'utf8');
-
-    this.emit(onEvent, runId, 'R5', 'done', 'R5 综合决策卡核验完成', undefined, { run_id: runId });
-    return card;
   }
-}
 
-function deriveRiskLevel(pct: number | null): RiskLevel {
-  if (pct === null) return 'medium';
-  if (pct >= 0.9) return 'critical';
-  if (pct >= 0.75) return 'high';
-  if (pct >= 0.5) return 'medium';
-  return 'low';
-}
+  /** 从已有检查点分叉出新 threadId（并重置 checkpointer 缓存以便加载新文件）。 */
+  branchThread(sourceThreadId: string, upToCheckpointId?: string): string {
+    const targetThreadId = `thr_branch_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
+    const ok = branchCheckpointFile({
+      checkpointDir: this.getCheckpointDir(),
+      sourceThreadId,
+      targetThreadId,
+      upToCheckpointId,
+    });
+    if (!ok) {
+      throw new Error(`未找到线程 ${sourceThreadId} 的检查点记录，无法分叉`);
+    }
+    this.paperCheckpointer = null;
+    return targetThreadId;
+  }
 
-function levelZh(l: RiskLevel): string {
-  return l === 'critical'
-    ? '红色极高风险'
-    : l === 'high'
-      ? '橙色高风险'
-      : l === 'medium'
-        ? '黄色中度风险'
-        : '蓝色低风险';
+  async stageMi(state: PaperRunState): Promise<PaperRunState> {
+    return runStageMi({ ...this.stageContext(), kernel: this.deps.kernel }, state);
+  }
+
+  async stageMemory(state: PaperRunState): Promise<PaperRunState> {
+    return runStageMemory({ ...this.stageContext(), kernel: this.deps.kernel }, state);
+  }
+
+  async stageR0Role(state: PaperRunState, role: SubjectRole): Promise<Partial<PaperRunState>> {
+    this.assertNotAborted(state);
+    this.emit(state.onEvent, state.runId, 'R0', 'stage_start', `启动 ${role} 自主分析`, role);
+    try {
+      const res = await runXAlertRole(
+        {
+          kernel: this.deps.kernel,
+          router: this.deps.router,
+          gate: this.gate,
+          registry: this.registry,
+          rolesConfig: this.deps.rolesConfig,
+          trajectory: this.deps.trajectory,
+          emit: this.emit.bind(this),
+          assertNotAborted: this.assertNotAborted.bind(this),
+          onTopology: state.onTopology,
+        },
+        state,
+        role,
+      );
+      const evidenceMap = new Map<string, (typeof res.evidence)[number]>();
+      for (const item of res.evidence) evidenceMap.set(item.evidence_id, item);
+
+      return {
+        roleCards: [res.card],
+        evidencePool: evidenceMap,
+        permissionViolations: state.permissionViolations + res.permissionViolations,
+        reflections: {
+          [role]: { llr: res.llrSummary, hlr: res.hlrSummary },
+        },
+      };
+    } catch (err) {
+      if (err instanceof InvestigationStoppedError) throw err;
+      const msg = err instanceof Error ? err.message : String(err);
+      this.emit(state.onEvent, state.runId, 'R0', 'error', `${role} 分析失败：${msg}`, role);
+      return {
+        failedRoles: [...state.failedRoles, { role, error: msg }],
+      };
+    }
+  }
+
+  async stageR1(state: PaperRunState): Promise<PaperRunState> {
+    const { runId, onEvent } = state;
+    this.assertNotAborted(state);
+    this.emit(onEvent, runId, 'R1', 'stage_start', '汇总证据池，形成共享证据包');
+    const sharedEvidence = [...state.evidencePool.values()];
+    this.emit(onEvent, runId, 'R1', 'stage_end', `共享证据包 ${sharedEvidence.length} 条`);
+    this.emitSnapshot(state, 'R1', {
+      shared_evidence: sharedEvidence,
+      role_cards: state.roleCards,
+      summary: `共享证据包 ${sharedEvidence.length} 条`,
+    });
+    return { ...state, sharedEvidence };
+  }
+
+  private stageContext() {
+    return {
+      decisionPort: this.deps.decisionPort,
+      rolesConfig: this.deps.rolesConfig,
+      dataHome: this.deps.dataHome,
+      fingerprint: this.deps.fingerprint,
+      emit: this.emit.bind(this),
+      emitSnapshot: this.emitSnapshot.bind(this),
+      assertNotAborted: this.assertNotAborted.bind(this),
+    };
+  }
+
+  async stageR2(state: PaperRunState): Promise<PaperRunState> {
+    return runStageR2(this.stageContext(), state);
+  }
+
+  async stageR3(state: PaperRunState): Promise<PaperRunState> {
+    return runStageR3(this.stageContext(), state);
+  }
+
+  async stageR4(state: PaperRunState): Promise<PaperRunState> {
+    return runStageR4(this.stageContext(), state);
+  }
+
+  async stageRegulatoryFeedback(state: PaperRunState): Promise<PaperRunState> {
+    const reg = state.roleCards.find((c) => c.role === 'regulator');
+    if (!reg) return state;
+    const note = `监管反馈闭环：基于监管主体（${reg.risk_level} / ${reg.action_label_zh}）约束协同更新主体策略边界`;
+    this.emit(state.onEvent, state.runId, 'R4', 'verdict', note, 'regulator');
+    return {
+      ...state,
+      limitations: [...state.limitations, note],
+    };
+  }
+
+  async stageR5(state: PaperRunState): Promise<PaperRunState> {
+    return runStageR5(this.stageContext(), state);
+  }
+
+  async stageMemoryWriteback(state: PaperRunState): Promise<PaperRunState> {
+    if (!state.flags.enable_mi_memory || !state.flags.enable_hlr_reflection || !state.card) {
+      return state;
+    }
+    try {
+      const memDir = path.join(this.deps.dataHome, 'memory');
+      fs.mkdirSync(memDir, { recursive: true });
+      const record = {
+        run_id: state.card.run_id,
+        as_of: state.asOf,
+        risk_level: state.card.risk_level,
+        reflections: state.reflections,
+        created_at: new Date().toISOString(),
+      };
+      fs.appendFileSync(path.join(memDir, 'hlr_reflections.jsonl'), `${JSON.stringify(record)}\n`, 'utf8');
+    } catch {
+      /* 反思写回失败不阻断已产出的决策卡 */
+    }
+    return state;
+  }
 }

@@ -1,7 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { CONTRACT_VERSION } from '@cbr-maw/contracts';
-import { JSONRPCClient, JSONRPCServer } from 'json-rpc-2.0';
+import { JSONRPCClient } from 'json-rpc-2.0';
 
 export interface SidecarOptions {
   name: 'kernel' | 'collector';
@@ -11,6 +11,9 @@ export interface SidecarOptions {
   dataHome: string;
   resourceHome: string;
   clientVersion?: string;
+  extraInitParams?:
+    | Record<string, unknown>
+    | (() => Promise<Record<string, unknown>> | Record<string, unknown>);
 }
 
 export class SidecarError extends Error {
@@ -38,6 +41,7 @@ export class SidecarSupervisor {
   private startPromise: Promise<void> | null = null;
   private seq = 0;
   public readonly stderrLogs: string[] = [];
+  public rustUdsPath: string | null = null;
 
   constructor(private opts: SidecarOptions) {}
 
@@ -106,6 +110,11 @@ export class SidecarSupervisor {
       rpcClient.rejectAllPendingRequests(`sidecar ${this.opts.name} exited with code ${code}`);
     });
 
+    const extra =
+      typeof this.opts.extraInitParams === 'function'
+        ? await this.opts.extraInitParams()
+        : (this.opts.extraInitParams ?? {});
+
     const initRes = (await Promise.race([
       rpcClient.request('initialize', {
         contract_version: CONTRACT_VERSION,
@@ -114,6 +123,7 @@ export class SidecarSupervisor {
         data_home: this.opts.dataHome,
         resource_home: this.opts.resourceHome,
         capabilities: [],
+        ...extra,
       }),
       new Promise<never>((_, reject) =>
         setTimeout(
@@ -121,7 +131,11 @@ export class SidecarSupervisor {
           10000,
         ),
       ),
-    ])) as { contract_version?: string };
+    ])) as { contract_version?: string; rust_uds_path?: string | null };
+
+    if (typeof initRes?.rust_uds_path === 'string' && initRes.rust_uds_path.length > 0) {
+      this.rustUdsPath = initRes.rust_uds_path;
+    }
 
     if (initRes?.contract_version && initRes.contract_version !== CONTRACT_VERSION) {
       await this.shutdown();
@@ -247,6 +261,3 @@ export class SidecarSupervisor {
     return this.opts.workspace;
   }
 }
-
-// Keep unused import referenced for future bidirectional notifications
-export { JSONRPCServer };

@@ -1,6 +1,6 @@
 //! capital_flow：北向/南向异常净流入 z-score、同步撤离、集中度、AH 溢价。
 //!
-//! 对齐旧版 `commorcial/src/cbr/tools/capital.py`。南向与 AH 溢价缺失时降级为 None，
+//! 对齐参考实现 `commorcial/src/cbr/tools/capital.py`。南向与 AH 溢价缺失时降级为 None，
 //! 并在 `missing_series` 显式标注（不编造数值）。
 
 use super::source::DataSource;

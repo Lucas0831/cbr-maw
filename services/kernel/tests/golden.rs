@@ -1,9 +1,9 @@
-//! 黄金向量回归：CFSI 逐日与旧版 Python 实现在真实 PIT 库上的结果逐点一致（容差 1e-8）。
+//! 黄金向量回归：CFSI 逐日与 Python 参考实现在真实 PIT 库上的结果逐点一致（容差 1e-8）。
 //!
 //! 数据源：`data/seed/pit_real_obs.jsonl`（真实 PIT 库导出，27 序列 / 60313 条观测）。
 //! 若该文件不存在，测试跳过（不伪造数据）。
 //!
-//! 派生序列不直接入库，由内核重算 —— 同时验证派生重算与旧版一致。
+//! 派生序列不直接入库，由内核重算 —— 同时验证派生重算与参考实现一致。
 
 use cbr_kernel::{cfsi, ingest, pit, workspace::Workspace};
 use serde_json::Value;
@@ -26,7 +26,7 @@ fn golden_path() -> PathBuf {
 
 /// 把 seed JSONL 原样写入临时工作区（含派生序列的历史值）。
 ///
-/// 说明：旧版 PIT 库里派生序列是**混合精度**的 —— 2615 行由导入落库（`38.05`），
+/// 说明：参考 PIT 库里派生序列是**混合精度**的 —— 2615 行由导入落库（`38.05`），
 /// 262 行由 `derive.recompute_derived` 写回（`38.050000000000004`）。
 /// 黄金向量是在这些存储值上算出来的，因此回归测试必须原样复现输入，
 /// 否则恰好落在并列分位上的 97 天会错位一格。派生重算本身另有独立测试。
@@ -123,7 +123,7 @@ fn cfsi_matches_golden_vector_row_by_row() {
     // 派生重算只会改写「缺失或值变化 >1e-9」的行，因此库内存储值原样保留。
     ingest::recompute_derived(&ws, &catalog).expect("recompute derived");
 
-    // 全量计算（as_of 取未来，等价于旧版全样本）
+    // 全量计算（as_of 取未来，等价于参考实现全样本）
     let computed = cfsi::series(&ws, "2100-01-01", &catalog).expect("compute cfsi series");
 
     let raw = std::fs::read_to_string(&golden).expect("read golden");
@@ -210,7 +210,7 @@ fn cfsi_matches_golden_vector_row_by_row() {
     }
     assert!(checked > 2800, "只比对到 {checked} 行，日历对不上");
 
-    // L3：允许「成对换序」（contracts/README.md §5.1）——
+    // L3：允许「成对换序」——
     // SVD 实现不同（LAPACK gesdd vs 手写 Jacobi）会让近并列得分换序，
     // 差值小于 CDF 分辨率（1/n_train）。只允许成对互换，其余必须严格一致。
     let mut unresolved: Vec<String> = Vec::new();
@@ -263,7 +263,7 @@ fn cfsi_matches_golden_vector_row_by_row() {
         dim_mismatches.join("\n")
     );
 
-    // τ 与旧版训练期冻结分位一致
+    // τ 与训练期冻结分位一致
     let golden_tau = doc["tau"].as_f64().expect("golden tau");
     assert!(
         (computed.tau - golden_tau).abs() <= tolerance,
@@ -293,7 +293,7 @@ fn derived_recompute_matches_legacy_values() {
     let written = ingest::recompute_derived(&ws, &catalog).expect("recompute derived");
     assert_eq!(written.len(), 4, "四条派生序列都应重算: {written:?}");
 
-    // 从 seed 里取派生序列的旧值做对照
+    // 从 seed 里取派生序列的既有值做对照
     let raw = std::fs::read_to_string(&seed).expect("read seed");
     let mut expected: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f64>> =
         std::collections::BTreeMap::new();

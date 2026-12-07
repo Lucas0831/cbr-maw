@@ -6,26 +6,26 @@
   <img alt="CBR-MAW Logo" src="./assets/logo-light.svg" width="360">
 </picture>
 
-<h3>跨境金融风险多模态多智能体协同预警系统</h3>
+<h3>跨境金融风险研判与学术实验工作台</h3>
 
 <p>
-  <strong>Cross-Border Financial Risk Multi-Modal Multi-Agent Early Warning System (<code>X-AlertAgent</code>)</strong><br>
-  确定性数值内核、时点防未来（PIT）数据治理与三主体博弈推演的本地风险研判工作台
+  <strong>CBR-MAW · Cross-Border Risk Workstation</strong><br>
+  一台可核验、可回放、可签字的跨境金融风险预警工作站
 </p>
 
 <p>
-  <a href="./VERSION"><img src="https://img.shields.io/badge/version-1.0.0-09090B?style=flat-square" alt="Version 1.0.0"></a>
+  <a href="./VERSION"><img src="https://img.shields.io/badge/version-1.1.0--alpha.1-09090B?style=flat-square" alt="Version 1.1.0-alpha.1"></a>
+  <img src="https://img.shields.io/badge/stage-alpha-7C3AED?style=flat-square" alt="Alpha release">
   <a href="./package.json"><img src="https://img.shields.io/badge/TypeScript-7.x-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"></a>
   <a href="./services/kernel/Cargo.toml"><img src="https://img.shields.io/badge/Kernel-Rust%20%2B%20DuckDB-DEA584?style=flat-square&logo=rust&logoColor=black" alt="Rust Kernel"></a>
   <a href="./services/collector/go.mod"><img src="https://img.shields.io/badge/Collector-Go%201.27-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go Collector"></a>
-  <a href="./apps/web/package.json"><img src="https://img.shields.io/badge/Web-React%2019%20%2B%20Tailwind%20v4-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19"></a>
-  <a href="./apps/desktop/package.json"><img src="https://img.shields.io/badge/Desktop-Electron%2045-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron"></a>
+  <a href="./apps/desktop/package.json"><img src="https://img.shields.io/badge/Desktop-Electron%2045%20%2B%20React%2019-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 45"></a>
   <a href="./biome.json"><img src="https://img.shields.io/badge/Lint-Biome-60A5FA?style=flat-square" alt="Biome"></a>
   <a href="./pnpm-workspace.yaml"><img src="https://img.shields.io/badge/pnpm-12.23.0-F69220?style=flat-square&logo=pnpm&logoColor=white" alt="pnpm"></a>
 </p>
 
 <p>
-  <a href="#-核心特性">核心特性</a> ·
+  <a href="#-工作区">工作区</a> ·
   <a href="#-界面预览">界面预览</a> ·
   <a href="#-系统架构">系统架构</a> ·
   <a href="#-快速开始">快速开始</a> ·
@@ -36,103 +36,96 @@
 
 <br>
 
-<img src="./docs/assets/screenshots/feat-ai.png" alt="CBR-MAW AI 工作台" width="100%">
+<img src="./docs/assets/screenshots/feat-research.png" alt="CBR-MAW 研究工作区，无历史会话" width="100%">
 
 </div>
 
 ---
 
-## ✨ 核心特性
+## ✨ 工作区
 
-### 1. 三主体多智能体协同推演（R0–R5）
-- **三方视角博弈**：内置 [`regulator`](configs/prompts/regulator.md)（监管：`In / Watch / Out`）、[`institution`](configs/prompts/institution.md)（机构：`Discount / Hedge / Equilibrium`）、[`investor`](configs/prompts/investor.md)（投资者：`Buy / Hold / Sell`）三大主体与 [`cross_validation`](configs/prompts/cross_validation.md) 交叉验证器。
-- **可审计的六阶段**：独立分析 → 证据共享 → 交叉验证 → 分歧识别 → 协调处理 → 交付核验。每一步的输入、引用与工具调用都留痕。
-- **FR-11 行动映射损失**：R4 事实与方向裁决触发受影响主体重新评估离散行动，保留偏好分歧；分主体核算真实行动损失 $L_{\text{action}}$ 与协同治理成本 $\mu \cdot C$，并保留传统信号级损失对照。
-- **确定性置信度约束**：没有定量工具支撑时自动封顶置信度（FR-05），纯文本推断拿不到高置信。
+CBR-MAW 是本地优先的跨境金融风险研判与学术实验工作台。它围绕三个问题组织工作：今天该关注什么、结论凭什么成立、结果能否复现。每项结论都能回到证据与数据时点，重要决策由人复核。
 
-### 2. 本地三进程确定性架构
-- **TypeScript 编排与契约层**（[`packages/core`](packages/core) · [`packages/contracts`](packages/contracts)）：多智能体状态机、权限门卫、数据管线与 JSON-RPC 2.0 契约校验。
-- **Rust 数值内核**（[`services/kernel`](services/kernel)）：静态链接 DuckDB（bundled）与嵌入式 LanceDB，负责 PIT 防未来查询、CFSI 压力指数、特征工程与黄金哈希校验。缺失数据显式报错，不填 0 也不填均值。
-- **Go 采集引擎**（[`services/collector`](services/collector)）：管理 35 源台账、五态健康探测、串行限流抓取与 Inbox 规范化清洗，通过 `stdio NDJSON` 与主控进程通信。
+### 态势：今天关注什么
 
-### 3. 七个工作空间与严格 A2UI
-- **导航即路由**：`AI 工作台`、`态势`、`研判`、`研究`、`资料库`、`诊断`、`设置`。路径是唯一真源，刷新与深链接回到同一视图。
-- **AI 工作台**：会话、记忆与页面感知建议统一在顶部入口，侧栏不重复出现同一功能。支持流式回复、会话沉淀与自动归档。
-- **双端 100% 前端复用**：Web 模式由 [`apps/server`](apps/server)（Hono HTTP + SSE）承载；桌面模式在 Electron 主进程内嵌同一个 Hono 应用，页面走 `cbr-app://local/`，不再占用本地端口。
-- **设计系统与协议门卫**：基于 [`packages/design-system`](packages/design-system)（React 19 + Tailwind CSS v4 原生 OKLCH 灰阶，明暗双套 WCAG 2.2 AA），由 [`packages/a2ui-catalog`](packages/a2ui-catalog) 与 [`packages/a2ui-react`](packages/a2ui-react) 校验生成式界面组件，越权组件不渲染。
+- 查看跨境压力指数（CFSI）分位、未来 5/10/20 日进入高压区间的概率和六维压力结构。
+- 待处理事项汇总采集异常、数据缺口、待复核结论与待审提案。
+- 数据未接入时显示原因，不用默认值补齐。
 
-### 4. 数据三条路径统一落库
-- **种子、采集、上传**都经过同一条 `DataPipeline`，最终写入 PIT 存储；返回值是真实行数，不是「已提交」。
-- 内核派生序列（`term_spread`、`cgb_index` 等）由内核重算，外部提交会被拒绝，避免口径漂移。
-- 采集侧对不可达或无备源的序列标记 `stale` / `notApplicable` 并写明原因，不伪造数据。
+### 研判：结论凭什么成立
 
-### 5. 五大历史危机档案与论文实验
-- 开局即载入五大真实历史危机档案：**2024 日元套息逆转**、**2022 美联储加息**、**2020 疫情冲击**、**2019 汇率破 7**、**2018 贸易摩擦**。
-- 内置消融实验、回测对比与可复现基准流水线（[`tools/build_campaigns.mjs`](tools/build_campaigns.mjs)、[`tools/build_demo_db.mjs`](tools/build_demo_db.mjs)）。
-- 新手引导与教程演示库随包分发，首次进入即可跑通全部工具。
+- 监管、投资与融资三种视角分别分析，再经过证据共享、交叉核验、分歧识别、协调处置和交付核验。
+- 事实、方向和偏好分歧分别保留；数值附确定性工具证据，可从结论追溯到来源。
+- 决策卡呈现三方判断、证据与未解决分歧，支持人工复核、审计记录和简报、案卷、证据包导出。
 
-### 6. 桌面端安全基线
-- `sandbox` 与 `contextIsolation` 常开，`nodeIntegration` 关闭；权限请求一律拒绝。
-- 密钥经 Electron `safeStorage` 加密后落盘，渲染进程拿不到明文。
-- 导航按 URL 源精确比对，`window.open` 只放行 https 外链并交给系统浏览器；生产态注入 CSP，禁止内联脚本。
+### 研究：结果能否复现
+
+- 策略验证展示预警表现、结果可信性和决策价值，并列出样本量、置信区间与显著性。
+- 历史危机回放按研究时点隔离数据，支持 2018–2024 年五个危机档案。
+- 论文实验保留协同、独立和单体方案的消融对照与复现信息。
+
+### 八个工作空间
+
+`AI 工作台`、`市场态势`、`研判工作台`、`研究实验`、`资料库`、`Brainstorm 群聊`、`诊断`、`设置`。AI 工作台会读取当前页面上下文；导航、查询和页面动作共用命令面板。需要写入或触发外部动作时，由用户确认。
+
+### 本地桌面运行
+
+- 产品以 Electron 桌面应用交付，不监听本地 HTTP 端口；业务调用经 oRPC `MessagePort` 在桌面进程间传递。
+- Rust 量化内核负责 PIT 查询、CFSI 和统计计算；Go 采集器负责数据源探测、抓取与清洗。
+- 本地数据库与用户设置留在设备上。桌面默认启用 `sandbox`、`contextIsolation`、权限拒绝和精确导航校验。
 
 ---
 
 ## 🖥️ 界面预览
 
+以下画面来自独立的全新本地配置，左侧会话列表为空；没有展示个人会话或历史对话。
+
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/feat-ai.png" alt="AI 工作台" width="100%">
-      <br><sub><b>AI 工作台</b> · 会话、记忆与页面感知建议</sub>
+      <img src="./docs/assets/screenshots/feat-research.png" alt="研究工作区，空会话列表" width="100%">
+      <br><sub><b>研究实验</b> · 策略验证、样本与结果可信性</sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/feat-investigation.png" alt="研判工作台" width="100%">
-      <br><sub><b>研判</b> · 三栏协同链、A2UI 卡片与 R5 决策抽屉</sub>
+      <img src="./docs/assets/screenshots/feat-investigation.png" alt="研判工作区，空会话列表" width="100%">
+      <br><sub><b>研判工作台</b> · 监管、投资与融资视角的协同核验</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/feat-situation.png" alt="态势" width="100%">
-      <br><sub><b>态势</b> · 跨境压力指数（CFSI）与多维风险热力图</sub>
+      <br><sub><b>市场态势</b> · 当前压力位置、预警窗口与待处理事项</sub>
     </td>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/feat-library.png" alt="资料库" width="100%">
-      <br><sub><b>资料库</b> · 35 源台账健康探测、知识库索引与文档检索</sub>
+      <br><sub><b>资料库</b> · 数据来源、覆盖情况与资料检索</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/feat-experiments.png" alt="研究" width="100%">
-      <br><sub><b>研究</b> · 多智能体与单智能体消融对照、回测指标</sub>
+      <img src="./docs/assets/screenshots/feat-doctor.png" alt="诊断工作区，空会话列表" width="100%">
+      <br><sub><b>诊断</b> · 本机进程与服务状态</sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/feat-doctor.png" alt="诊断" width="100%">
-      <br><sub><b>诊断</b> · 进程、数据与模型连通性检查</sub>
+      <img src="./docs/assets/screenshots/feat-settings.png" alt="设置工作区，空会话列表" width="100%">
+      <br><sub><b>设置</b> · 模型连接与本机偏好</sub>
     </td>
   </tr>
 </table>
 
 <details>
-<summary>展开查看设置页与深色模式</summary>
+<summary>展开查看深色模式</summary>
 <br>
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/feat-settings.png" alt="设置" width="100%">
-      <br><sub><b>设置</b> · 密钥管理、模型路由与采集策略</sub>
-    </td>
-    <td width="50%" align="center">
       <img src="./docs/assets/screenshots/feat-investigation-dark.png" alt="研判深色模式" width="100%">
-      <br><sub><b>研判 · 深色</b> · 同一套令牌的暗色映射</sub>
+      <br><sub><b>研判 · 深色</b></sub>
     </td>
-  </tr>
-  <tr>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/feat-situation-dark.png" alt="态势深色模式" width="100%">
-      <br><sub><b>态势 · 深色</b> · 图表与状态色在暗底下的对比度</sub>
+      <br><sub><b>态势 · 深色</b></sub>
     </td>
-    <td width="50%" align="center"></td>
   </tr>
 </table>
 </details>
@@ -143,38 +136,40 @@
 
 ```mermaid
 flowchart LR
-    subgraph UI["前端交互层（Web / 桌面共用同一份代码）"]
-        W["apps/web<br/>React 19 + Vite + ECharts"]
-        D["apps/desktop<br/>Electron 45 + safeStorage"]
+    subgraph DESKTOP["Electron 桌面应用"]
+        R["Renderer<br/>八个工作空间"]
+        M["Main<br/>窗口 · 系统能力 · 隔离浏览"]
+        U["utilityProcess<br/>业务服务与编排"]
     end
 
-    subgraph ORCH["TypeScript 编排与契约层"]
-        S["apps/server<br/>Hono HTTP + SSE"]
-        C["packages/core<br/>R0–R5 · 权限门卫 · 数据管线"]
-        K["packages/contracts<br/>JSON Schema 契约真源"]
+    subgraph PACKAGES["TypeScript 核心与契约包"]
+        C["packages/core<br/>领域服务 · 助手编排 · 权限校验"]
+        K["packages/contracts<br/>数据与进程通信契约"]
+        DS["packages/design-system<br/>界面组件与可核验内容块"]
     end
 
     subgraph SIDECAR["本地确定性 Sidecar（stdio NDJSON · JSON-RPC 2.0）"]
-        RK["services/kernel (Rust)<br/>DuckDB + LanceDB + PIT + CFSI"]
-        GC["services/collector (Go)<br/>35 源台账 + 五态探测 + Inbox 清洗"]
+        RK["services/kernel (Rust)<br/>时间点查询与确定性计算"]
+        GC["services/collector (Go)<br/>数据源探测、采集与清洗"]
     end
 
-    W <-->|"HTTP / SSE :3847"| S
-    D -->|"cbr-app://local · 进程内调用"| S
-    S <--> C
+    R <-->|"oRPC MessagePort（直连，业务不经 Main）"| U
+    M <-->|"oRPC MessagePort（密钥 / OSINT / 通知）"| U
+    R --- DS
+    U --> C
     C --- K
     C <-->|"stdio NDJSON"| RK
     C <-->|"stdio NDJSON"| GC
 ```
 
 <details>
-<summary>查看四层架构与 R0–R5 推演流程详解图</summary>
+<summary>查看分层架构与研判流程图</summary>
 <br>
 <p align="center">
   <img src="./docs/assets/diagrams/arch_simple_4layer.png" alt="四层架构图" width="85%">
 </p>
 <p align="center">
-  <img src="./docs/assets/diagrams/arch_r0_r5_flow.png" alt="R0–R5 协同推演流程" width="85%">
+  <img src="./docs/assets/diagrams/arch_r0_r5_flow.png" alt="独立分析、证据共享、交叉核验、分歧识别、协调处置与交付核验流程" width="85%">
 </p>
 </details>
 
@@ -186,6 +181,8 @@ flowchart LR
 - **Node.js** `>= 22` 与 **pnpm** `12.23.0`
 - **Rust**（stable）— 编译 `services/kernel`，首次构建 DuckDB 需要 C/C++ 工具链
 - **Go** `1.27` — 编译 `services/collector`
+
+也可以从 GitHub Releases 下载 alpha 安装包；当前安装包未签名，系统可能显示来源确认提示。
 
 ### 1. 克隆与安装依赖
 
@@ -219,17 +216,23 @@ cp services/kernel/target/release/cbr-kernel build/bin/
 
 Windows 下产物需要 `.exe` 后缀。
 
-### 4. 构建演示数据并启动
+### 4. 构建演示数据并启动桌面端
 
 ```bash
 # 生成演示 DuckDB 工作区（data/demo/ 不入库）
 pnpm build:demo
 
-# Web 模式：并行启动 apps/server（3847）与 apps/web（5173）
+# 单命令启动 Electron 桌面端开发（electron-vite 热更新 main / preload / utility / renderer）
 pnpm dev
 
-# 桌面模式：另开终端，先保持 pnpm dev 运行
-pnpm dev:desktop
+# 调试指定界面状态（只做内存临时覆写，不写坏本地偏好）
+CBR_WELCOME=force CBR_WELCOME_STEP=model pnpm dev
+CBR_WELCOME=skip CBR_SPACE=investigation CBR_DEVTOOLS=1 pnpm dev
+
+# CLI 与 stdio MCP Server（桌面在线时自动经 UDS 连入，离线自动无头直连）
+pnpm cbr env
+pnpm cbr situation --as-of 2024-08-05
+pnpm mcp
 ```
 
 ---
@@ -239,23 +242,25 @@ pnpm dev:desktop
 ```text
 CBR-MAW/
 ├── apps/
-│   ├── web/                 # React 19 + Vite + Tailwind v4 前端工作台
-│   ├── server/              # Hono HTTP + SSE 服务端
-│   └── desktop/             # Electron 壳、本地协议与安全存储
+│   └── desktop/             # 唯一交付应用（electron-vite）
+│       └── src/
+│           ├── main/        # 极薄 Electron Main（窗口、safeStorage、OSINT 沙箱、oRPC 主机路由）
+│           ├── preload/     # 窄桥接（仅暴露 MessagePort 握手与最小桌面能力）
+│           ├── utility/     # utilityProcess 业务中心（oRPC 路由聚合，调用 packages/core）
+│           └── renderer/    # React 19 + Tailwind v4 + ECharts 渲染层（8 个工作空间）
 ├── packages/
-│   ├── core/                # 多智能体编排、权限门卫与数据管线
-│   ├── contracts/           # TypeScript 契约类型与校验器
-│   ├── a2ui-catalog/        # A2UI 白名单组件目录
-│   ├── a2ui-react/          # A2UI React 渲染器与门卫路由
-│   └── design-system/       # OKLCH 设计令牌与基础 UI 组件库
+│   ├── contracts/           # Zod v4 契约唯一真源（按领域拆分，自动同步 contracts/generated/）
+│   ├── core/                # 领域服务、助手编排、权限校验与数据管线
+│   └── design-system/       # OKLCH 设计令牌、基础 UI（含 DataTable/VirtualList）与 OpenUI A2UI
 ├── services/
-│   ├── kernel/              # Rust 数值内核（DuckDB + LanceDB + PIT）
-│   └── collector/           # Go 采集引擎（35 源台账 + 五态探测）
-├── configs/                 # 角色配置、数据源台账与 R0–R5 Prompt 模板
-├── contracts/               # JSON-RPC 2.0 Schema 与示例真源
+│   ├── kernel/              # Rust 量化内核（cbr-kernel：DuckDB + LanceDB + PIT + CFSI + eval.*）
+│   └── collector/           # Go 采集器（数据源探测、采集与清洗）
+├── configs/                 # 角色权限（roles.json）、数据源台账与 Prompt Registry
+├── contracts/               # 导出的 JSON-RPC 2.0 Schema 与示例真源
 ├── data/                    # 历史档案、知识库与演示种子
-├── tools/                   # 契约校验、演示库构建与实验脚本
-└── docs/                    # 架构、指南、配图与归档
+├── tools/                   # 契约同步/校验、架构门禁、演示库构建与离线 GEPA 优化脚本
+├── CONTEXT.md               # 全仓领域词典与模块边界总览
+└── docs/                    # ADR、架构设计、指南、配图与只读归档
 ```
 
 ---
@@ -264,19 +269,27 @@ CBR-MAW/
 
 | 命令 | 说明 |
 |---|---|
-| `pnpm dev` | 并行启动 `apps/server` 与 `apps/web` |
-| `pnpm dev:server` | 只启动服务端（`127.0.0.1:3847`） |
-| `pnpm dev:web` | 只启动前端（`localhost:5173`） |
-| `pnpm dev:desktop` | 启动 Electron 桌面端开发环境 |
-| `pnpm build` | 按拓扑顺序构建所有 `packages/*` 与 `apps/*` |
+| `pnpm dev` | 单命令启动 Electron 桌面端开发环境（`electron-vite dev`） |
+| `pnpm dev:desktop` | `pnpm dev` 的等价别名 |
+| `pnpm build` | 按拓扑顺序构建 `packages/*` 与 `apps/desktop`（`main / preload / utility / renderer`） |
 | `pnpm build:desktop` | 构建桌面端产物并打包演示数据库 |
 | `pnpm package:desktop:linux` | 打包 Linux 安装包（AppImage / deb / pacman） |
-| `pnpm --filter @cbr-maw/desktop package:win` | 打包 Windows 安装包 |
+| `pnpm --filter @cbr-maw/desktop package:win` | 打包 Windows NSIS 安装器与 portable 程序 |
 | `pnpm --filter @cbr-maw/desktop package:mac` | 打包 macOS dmg |
 | `pnpm test` | 运行全仓 Vitest 单元测试 |
 | `pnpm typecheck` | 运行全仓 TypeScript 类型检查 |
 | `pnpm check` | 运行 Biome 代码规范与格式化检查 |
-| `pnpm verify:contracts` | 校验 `contracts/` Schema 与示例一致性 |
+| `pnpm knip` | 检查未使用的依赖、文件与导出 |
+| `pnpm arch:check` | 架构门禁（单文件 ≤ 600 行、禁止业务页直调 `localStorage` 与原始 `fetch` 等） |
+| `pnpm contracts:sync` | 从 `packages/contracts` 同步导出 JSON Schema 到 `contracts/generated/` |
+| `pnpm verify:contracts` | 校验 `contracts/` Schema、导出物与示例一致性 |
+| `pnpm prompts:lint` | 校验 Prompt Registry 结构、片段引用与变量一致性 |
+| `pnpm prompts:test` | Prompt 渲染快照与禁用表述断言 |
+| `pnpm smoke:desktop` | 真 Electron 桌面端 oRPC `MessagePort` 端到端烟测（`SMOKE_DRY=1` 只验链路） |
+| `pnpm smoke:gateway` | 内网网关 Function Calling 四用例闭环冒烟 |
+| `pnpm smoke:aci` | ACI 动词、tool_search、门卫、污点传播与信封落盘冒烟 |
+| `pnpm eval:gates` | 扫描决策卡 traces，执行 PIT/数值/证据绑定/越权四项硬门槛 |
+| `pnpm eval:gepa` | 离线运行 `@ax-llm/ax` GEPA Prompt/Skill 优化（产出待审提案） |
 | `pnpm build:demo` | 构建演示用 DuckDB 数据工作区 |
 | `pnpm seed:workspace` | 初始化本地工作区种子数据 |
 
@@ -285,10 +298,18 @@ CBR-MAW/
 ## 📚 文档索引
 
 - **完整文档导航**：[`docs/INDEX.md`](docs/INDEX.md)
+- **代理硬约束与技术栈台账**：[`AGENTS.md`](AGENTS.md)
+- **全仓领域词典**：[`CONTEXT.md`](CONTEXT.md)
+- **架构决策记录（ADR）**：[`docs/adr/`](docs/adr)
 - **架构与产品终稿设计**：[`docs/architecture/final-design.md`](docs/architecture/final-design.md)
+- **态势 / 研判 / 研究产品设计**：[`docs/architecture/core-spaces-product-design.md`](docs/architecture/core-spaces-product-design.md)
+- **编排与桌面进程设计**：[`docs/architecture/harness-redesign.md`](docs/architecture/harness-redesign.md)
+- **数据与推演设计**：[`docs/architecture/domain-data-and-cot-design.md`](docs/architecture/domain-data-and-cot-design.md)
 - **前端设计系统规范**：[`docs/architecture/frontend-design-system.md`](docs/architecture/frontend-design-system.md)
+- **界面文案规范**：[`docs/architecture/copy-style.md`](docs/architecture/copy-style.md)
 - **开发指南**：[`docs/guides/development.md`](docs/guides/development.md)
 - **发布指南**：[`docs/guides/release.md`](docs/guides/release.md)
+- **发布验收记录与规范**：[`docs/guides/release-acceptance-report.md`](docs/guides/release-acceptance-report.md) · [`docs/guides/release-acceptance-spec.md`](docs/guides/release-acceptance-spec.md)
 - **排障**：[`docs/guides/troubleshooting.md`](docs/guides/troubleshooting.md)
 - **Rust 内核文档**：[`services/kernel/README.md`](services/kernel/README.md)
 - **Go 采集器文档**：[`services/collector/README.md`](services/collector/README.md)

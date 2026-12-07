@@ -4,7 +4,7 @@
 
 ## 启动即退出：`缺少内核可执行体`
 
-`apps/server` 与桌面端都只读 `build/bin/cbr-kernel`，不替你编译。确认文件存在：
+桌面端 `utilityProcess` 只读 `build/bin/cbr-kernel`，不替你编译。确认文件存在：
 
 ```bash
 ls build/bin
@@ -22,18 +22,11 @@ DuckDB 以 `bundled` 特性静态链接，第一次编译要编完整个 DuckDB�
 
 1. 没构建演示库：跑 `pnpm build:demo`，确认 `data/demo/demo.duckdb` 存在。
 2. 种子没灌进工作区：`pnpm seed:workspace` 会读 `data/seed/pit_primary_obs.jsonl.gz`。
-3. 数据根不对：服务端的数据根是 `CBR_DATA_HOME`，未设置时开发态用仓库内 `.local-workspace`，生产态用 `~/.cbr`。`pnpm dev` 与桌面端不是同一个数据根，切过去看不到之前的会话。
-
-## 端口被占用
-
-- 服务端默认 `3847`，用 `CBR_SERVER_PORT` 改。
-- Web 默认 `5173`，改端口要同时改 `apps/web/vite.config.ts` 的 `server.port` 与代理目标。
-
-`pnpm dev` 里的两个进程都会占用端口，先确认没有残留进程再重启。
+3. 数据根不对：数据根由 `CBR_DATA_HOME` 指定，未设置时桌面端默认落在 Electron `userData/cbr-maw-data`，CLI 脚本默认用仓库内 `.local-workspace`。若切了数据根，需确认演示库或种子已写入对应目录。
 
 ## 桌面端窗口空白
 
-开发态 Electron 加载 `CBR_DEV_URL`（默认 `http://localhost:5173`），Vite 没起来就是白屏。先 `pnpm dev`，看到 Vite 输出本地地址后再 `pnpm dev:desktop`。控制台出现 `页面加载失败` 也是这个原因。
+开发态由 `pnpm dev`（`electron-vite dev`）统一拉起渲染层与 Electron 窗口。若出现白屏或「业务中心重启中」，先确认没有残留的 Electron / `cbr-kernel` 进程，再检查终端日志中 `utilityProcess` 是否因缺少 `build/bin/cbr-kernel` 或环境变量异常退出。
 
 ## Wayland 下 Electron 闪退
 

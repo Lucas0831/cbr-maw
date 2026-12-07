@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/kernel/eval.paired_ci.request.schema.json",
+  "title": "eval.paired_ci 请求信封",
+  "description": "配对样本均值差的 bootstrap 95% 区间。确定性 PRNG，同 seed 同输入同输出。",
+  "type": "object",
+  "required": ["jsonrpc", "id", "method", "params"],
+  "additionalProperties": false,
+  "properties": {
+    "jsonrpc": { "const": "2.0" },
+    "id": { "type": "string", "minLength": 1 },
+    "method": { "const": "eval.paired_ci" },
+    "params": {
+      "type": "object",
+      "required": ["a", "b"],
+      "additionalProperties": false,
+      "properties": {
+        "a": { "type": "array", "items": { "type": "number" } },
+        "b": { "type": "array", "items": { "type": "number" } },
+        "n_bootstrap": { "type": "integer", "minimum": 100, "maximum": 20000, "default": 1000 },
+        "seed": { "type": "integer", "minimum": 1, "default": 42 }
+      }
+    }
+  }
+}

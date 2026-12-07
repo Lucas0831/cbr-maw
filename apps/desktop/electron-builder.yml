@@ -12,7 +12,7 @@ directories:
 asar: true
 npmRebuild: false
 files:
-  - dist/**
+  - out/**
   - package.json
 extraResources:
   - from: ../../build/bin
@@ -26,19 +26,33 @@ extraResources:
   # 教程演示库：随包分发，教程启动时直接拷贝（现场灌需 2 分钟以上）
   - from: ../../data/demo
     to: data/demo
+    filter:
+      - demo.duckdb
+  - from: ../../data/demo/demo.duckdb.memory
+    to: data/demo/demo.duckdb.memory
+    filter:
+      - '**/*'
+      - '!models'
+      - '!models/**'
   - from: ../../data/knowledge
     to: data/knowledge
-  - from: ../../apps/web/dist
-    to: apps/web/dist
 win:
   icon: ../../assets/icon.png
   target:
     - nsis
     - portable
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: CBR-MAW
+  deleteAppDataOnUninstall: false
 linux:
   icon: ../../assets/icon.png
   category: Office
-  synopsis: 跨境金融风险多模态多智能体协同预警工作台
+  synopsis: 跨境金融风险预警工作站
   syncDesktopName: true
   target:
     - AppImage

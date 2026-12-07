@@ -1,6 +1,6 @@
 //! scenario：给定冲击的情景映射与压力传导（线性 + 历史类比）。
 //!
-//! 对齐旧版 `commorcial/src/cbr/tools/scenario.py`。
+//! 对齐参考实现 `commorcial/src/cbr/tools/scenario.py`。
 
 use super::source::DataSource;
 use super::{history, param_f64, param_i64, param_str, param_usize, rv, ToolOutput};

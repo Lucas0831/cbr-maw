@@ -1,11 +1,11 @@
 //! `dimension_dispersion` 黄金向量回归：逐点一致（容差 1e-8）+ 结构表回归。
 //!
 //! 权威口径：`contracts/golden-vectors/dimension_dispersion_reference.json`
-//! （由旧版 Python `data/seed/gen_tool_golden.py` 在真实 PIT 库上生成）。
+//! （由 Python 参考实现 `data/seed/gen_tool_golden.py` 在真实 PIT 库上生成）。
 //!
 //! 数据源：`data/seed/pit_real_obs.jsonl`（真实 PIT 库导出，27 序列 / 60313 条观测）。
 //!
-//! 说明：种子数据**原样落库**（含旧版混合精度的派生序列），不调用
+//! 说明：种子数据**原样落库**（含既有混合精度的派生序列），不调用
 //! `ingest::recompute_derived` —— 黄金向量就是在这些存储值上算出来的，
 //! 重算只会把「变化 >1e-9」的行改写掉，反而偏离黄金口径。
 //! 派生重算本身的一致性由 `tests/golden.rs` 单独覆盖。

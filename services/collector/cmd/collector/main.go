@@ -22,9 +22,6 @@ import (
 
 func main() {
 	// 自更新子命令必须在 sidecar 主流程之前分流。
-	if len(os.Args) > 1 && os.Args[1] == "--selfupdate" {
-		os.Exit(runSelfUpdate(os.Args[2:]))
-	}
 
 	fs := flag.NewFlagSet("collector", flag.ExitOnError)
 	workspace := fs.String("workspace", "", "工作区绝对路径")
@@ -53,7 +50,7 @@ func main() {
 	done := make(chan struct{})
 	go func() {
 		<-svc.StopCh()
-		// shutdown 后给在途响应 2s 落地时间，然后强退（契约 §1 生命周期）。
+		// shutdown 后给在途响应 2s 落地时间，然后强退。
 		time.Sleep(2 * time.Second)
 		close(done)
 		os.Exit(0)

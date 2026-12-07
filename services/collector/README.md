@@ -1,13 +1,12 @@
 # services/collector · CBR-MAW Go 采集 sidecar
 
 负责契约里归属 Go 的全部方法：`sources.list` / `sources.probe` / `sources.health` /
-`collect.run` / `inbox.ingest` / `events.poll`，以及 `initialize` / `shutdown` / `ping`。
-另提供 `--selfupdate` 子命令（复用同一可执行体，不新增第 4 个 exe）。
+`collect.run` / `crawl.fetch` / `crawl.transform` / `crawl.batch` / `inbox.ingest` / `events.poll`，以及 `initialize` / `shutdown` / `ping`。
 
-- 传输：**stdin/stdout NDJSON，一行一个 JSON-RPC 2.0 消息**；stdout 只出协议消息。
+- 传输：控制面走 **stdin/stdout NDJSON，一行一个 JSON-RPC 2.0 消息**；数据面在收到 `rust_uds_path` 与 `ipc_auth_token` 后经本机 `AF_UNIX` UDS 直投 `cbr-kernel`。
 - 日志：**stderr JSONL**（`{"ts","level","sidecar":"collector","msg",...}`）。
-- **不写 DuckDB**：只产出规范化 NDJSON 中间文件 + 证据，落库交给 kernel 的 `pit.ingest`。
-- 真源：`contracts/README.md`、`contracts/collector/*.schema.json`。
+- **不写 DuckDB**：时序产出规范化 NDJSON 中间文件交给 `pit.ingest`；网页与多模态文档经八阶段预处理器编译为原子 Spool 包交给 `doc.ingest`。
+- 真源：`packages/contracts/src/sidecar.ts`、`contracts/README.md`。
 
 ## 运行
 
@@ -27,7 +26,7 @@ go build -o bin/collector ./cmd/collector
 2. `<resource_home>/configs/sources.json`（安装包只读）
 3. `<repo>/configs/sources.json`
 4. `<repo>/services/collector/configs/sources.json`（本服务自带的迁移产物）
-5. `<repo>/docs/legacy-configs/sources.yaml`（旧 YAML 兼容回退，会写一条 warning）
+5. `<repo>/docs/legacy-configs/sources.yaml`（兼容回退，命中时写一条 warning）
 
 条目格式：
 
@@ -135,7 +134,7 @@ go build -o bin/collector ./cmd/collector
 southbound/credit/repo/usdcny 最新 2025-09-30、vix/sp500 最新 2026-10-27。
 
 ## 错误码
-严格按 `contracts/README.md §2`：`E_INVALID_PARAMS`(-32602)、`E_NOT_INITIALIZED`(-32008)、
+严格按 `contracts/README.md` 的错误码表：`E_INVALID_PARAMS`(-32602)、`E_NOT_INITIALIZED`(-32008)、
 `E_CONTRACT_MISMATCH`(-32005)、`E_NOT_AUTHORIZED`(-32002)、`E_SOURCE_UNAVAILABLE`(-32003)、
 `E_DATA_MISSING`(-32004)、`E_RATE_LIMITED`(-32006)。所有错误 `data.detail.reason` 必填。
 

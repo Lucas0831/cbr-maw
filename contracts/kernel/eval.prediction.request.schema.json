@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/kernel/eval.prediction.request.schema.json",
+  "title": "eval.prediction 请求信封",
+  "description": "预警表现层确定性评估。历史模式从工作区 walk-forward 构造概率与标签；纯输入模式直接给 probabilities/labels。零 LLM、同输入同输出。",
+  "type": "object",
+  "required": ["jsonrpc", "id", "method", "params"],
+  "additionalProperties": false,
+  "properties": {
+    "jsonrpc": { "const": "2.0" },
+    "id": { "type": "string", "minLength": 1 },
+    "method": { "const": "eval.prediction" },
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": ["as_of"],
+          "properties": {
+            "as_of": { "type": "string", "description": "可用观测上限" },
+            "eval_dates": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "固定评估日集合（ISO 日期）；缺省取最近 max_eval_days 个交易日"
+            },
+            "max_eval_days": { "type": "integer", "minimum": 1, "default": 120 },
+            "horizons": {
+              "type": "array",
+              "items": { "type": "integer", "enum": [5, 10, 20] },
+              "default": [5, 10, 20]
+            }
+          }
+        },
+        {
+          "required": ["eval_dates", "probabilities", "labels"],
+          "properties": {
+            "as_of": { "type": "string" },
+            "eval_dates": { "type": "array", "items": { "type": "string" } },
+            "horizons": {
+              "type": "array",
+              "items": { "type": "integer", "enum": [5, 10, 20] },
+              "default": [5, 10, 20]
+            },
+            "probabilities": {
+              "type": "object",
+              "description": "键为期限字符串（\"5\"/\"10\"/\"20\"），值为 0–1 概率数组",
+              "additionalProperties": {
+                "type": "array",
+                "items": { "type": "number", "minimum": 0, "maximum": 1 }
+              }
+            },
+            "labels": {
+              "type": "object",
+              "description": "与 probabilities 对齐的 0/1 标签",
+              "additionalProperties": {
+                "type": "array",
+                "items": { "type": "integer", "enum": [0, 1] }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -45,7 +45,17 @@
         "noNonNullAssertion": "warn",
         "useImportType": "warn",
         "useTemplate": "warn",
-        "useConst": "warn"
+        "useConst": "warn",
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "eventsource-parser": "SSE 已由 oRPC MessagePort 替代，禁止引入。",
+              "@ax-llm/ax": "仅限离线脚本 tools/gepa_optimize.mjs 使用。",
+              "radix-ui": "业务代码请通过 @cbr-maw/design-system 消费组件，禁止直引 radix-ui。"
+            }
+          }
+        }
       },
       "complexity": {
         "useOptionalChain": "warn",
@@ -57,5 +67,17 @@
         "noSvgWithoutTitle": "off"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["packages/design-system/src/ui/**/*.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": "off"
+          }
+        }
+      }
+    }
+  ]
 }

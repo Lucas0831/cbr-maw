@@ -1,5 +1,7 @@
 # 贡献指南
 
+代理与本仓库的硬约束见 [AGENTS.md](AGENTS.md)，本文件只讲人类协作者的流程。
+
 ## 提 issue 前
 
 先在 `main` 上复现一次。`pnpm install && pnpm build:demo && pnpm dev` 是标准复现路径，缺 sidecar 二进制会导致启动直接退出，见 [排障](docs/guides/troubleshooting.md)。
@@ -21,7 +23,7 @@ pnpm test
 
 - **TypeScript**：严格模式，公共 API 显式标注返回类型。Node 侧 tsconfig 显式声明 `"types": ["node"]`，Web 侧用 `"types": ["vite/client"]`（TypeScript 7 不再自动加载 `@types/*`）。
 - **格式化与 lint**：Biome 统一处理，不要手动调格式，也不要引入 ESLint/Prettier。
-- **前端**：业务页禁止直接引用 `radix-ui` 或 `ui/*`，组件一律从 `@cbr-maw/design-system` 取；禁止写 hex 颜色与 `text-[13px]` 这类任意值，用 `var(--…)` 与六档字号工具类。
+- **前端**：先读 [DESIGN.md](DESIGN.md)。业务页禁止直接引用 `radix-ui` 或 `ui/*`，组件一律从 `@cbr-maw/design-system` 取；禁止写 hex 颜色与 `text-[13px]` 这类任意值，用 `var(--…)` 与六档字号工具类。
 - **样式来源**：`apps/web/src/index.css` 必须用 `@source` 登记三个 UI 包，否则包内工具类不生成 CSS。
 - **契约优先**：改 JSON-RPC 方法、字段或错误码，先改 `contracts/README.md`，再改 Schema，最后改三语言实现，并跑 `pnpm verify:contracts`。
 - **数值纪律**：LLM 不产数值。缺失数据显式失败，不填 0、不填均值、不插值。

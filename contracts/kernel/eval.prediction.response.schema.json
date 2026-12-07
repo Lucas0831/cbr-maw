@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/kernel/eval.prediction.response.schema.json",
+  "title": "eval.prediction 响应信封",
+  "description": "分期限的 PR-AUC / 前 10% 召回 / Brier / ECE / 事件级提前期。缺失指标为 null，note 说明原因（不伪造 0 或 100% 命中）。",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "type": "string" },
+        "result": {
+          "type": "object",
+          "required": ["method", "model_version", "label_rule", "n_used", "horizons", "limitations"],
+          "additionalProperties": true,
+          "properties": {
+            "method": { "type": "string", "enum": ["walk_forward", "explicit_input"] },
+            "model_version": { "type": "string" },
+            "label_rule": { "type": "string" },
+            "label_threshold": { "type": ["number", "null"] },
+            "as_of": { "type": ["string", "null"] },
+            "eval_dates": { "type": "array", "items": { "type": "string" } },
+            "n_used": { "type": "integer", "minimum": 0 },
+            "n_skipped": { "type": "integer", "minimum": 0 },
+            "horizons": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "required": ["horizon", "n", "positives"],
+                "properties": {
+                  "horizon": { "type": "integer" },
+                  "n": { "type": "integer" },
+                  "positives": { "type": "integer" },
+                  "prevalence": { "type": ["number", "null"] },
+                  "pr_auc": { "type": ["number", "null"] },
+                  "top10_recall": { "type": ["number", "null"] },
+                  "brier": { "type": ["number", "null"] },
+                  "ece": { "type": ["number", "null"] },
+                  "lead_time_days": { "type": ["number", "null"] },
+                  "fallback_days": { "type": "integer" },
+                  "note": { "type": ["string", "null"] }
+                }
+              }
+            },
+            "limitations": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["jsonrpc", "id", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "type": "string" },
+        "error": {
+          "type": "object",
+          "required": ["code", "message", "data"],
+          "properties": {
+            "code": { "type": "integer" },
+            "message": { "type": "string" },
+            "data": { "type": "object", "additionalProperties": true }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,6 +1,6 @@
-//! 三库记忆（MI / LLR / HLR）：嵌入式 LanceDB 实现（ADR-010）。
+//! 三库记忆（MI / LLR / HLR）：嵌入式 LanceDB 实现。
 //!
-//! 设计决议（docs/24 §D5–D7）：
+//! 设计决议：
 //! - **单表 + `store` 判别列**：`mi` / `llr` / `hlr` 共用一套检索代码，跨库 MMR 可行；
 //! - **kernel 唯一写入者**：Dart 只发 `memory.upsert` / `memory.search`；
 //! - **PIT 硬过滤**：检索前强制 `available_at <= as_of`（LanceDB 标量前过滤）；
@@ -79,7 +79,7 @@ pub trait Embedder: Send + Sync {
     fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>>;
 }
 
-/// LanceDB 句柄 + 专用 tokio runtime（同步门面，见 docs/24 §D11）。
+/// LanceDB 句柄 + 专用 tokio runtime。
 pub struct Memory {
     rt: tokio::runtime::Runtime,
     table: Table,

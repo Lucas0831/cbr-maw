@@ -166,8 +166,13 @@ pub fn python_repr_f64(value: f64) -> String {
 
 /// sha256 十六进制小写摘要。
 pub fn sha256_text(text: &str) -> String {
+    sha256_bytes(text.as_bytes())
+}
+
+/// 任意字节的 sha256 十六进制小写摘要（Spool / CAS 校验用）。
+pub fn sha256_bytes(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(text.as_bytes());
+    hasher.update(bytes);
     hex_lower(&hasher.finalize())
 }
 

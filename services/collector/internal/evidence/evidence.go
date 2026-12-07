@@ -1,6 +1,6 @@
-// Package evidence 实现三级哈希与来源证据（契约 §6）。
+// Package evidence 实现三级哈希与来源证据。
 //
-// 哈希口径与旧版 Python 逐字节一致：
+// 哈希口径与 Python 参考实现逐字节一致：
 //
 //	sha256(json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False))
 //
@@ -19,7 +19,7 @@ import (
 	"unicode/utf8"
 )
 
-// SourceEvidence 是一次取数行为的来源证据（契约 §3 collect.run / §5 PIT）。
+// SourceEvidence 是一次取数行为的来源证据。
 //
 // 每个进入下游的数值都必须携带本结构，否则视为无证据数值。
 type SourceEvidence struct {
@@ -57,18 +57,18 @@ func SHA256Hex(b []byte) string {
 // SHA256String 返回字符串的 64 位小写 hex。
 func SHA256String(s string) string { return SHA256Hex([]byte(s)) }
 
-// InputsHash 计算工具入参哈希（契约 §6 inputs_hash）。
+// InputsHash 计算工具入参哈希。
 func InputsHash(payload map[string]any) string {
 	return SHA256Hex(CanonicalJSON(payload))
 }
 
-// EvidenceID 由 {tool, version, inputs_hash} 生成证据 ID（契约 §6 evidence_id）。
+// EvidenceID 由 {tool, version, inputs_hash} 生成证据 ID。
 func EvidenceID(tool, version, inputsHash string) string {
 	h := SHA256Hex([]byte(fmt.Sprintf("%s|%s|%s", tool, version, inputsHash)))
 	return "ev_" + h[:16]
 }
 
-// Hash 计算证据载荷哈希（契约 §6 evidence_hash）。
+// Hash 计算证据载荷哈希。
 //
 // payload 至少包含 value / unit / as_of / 来源证据。
 func Hash(payload map[string]any) string {
@@ -141,7 +141,7 @@ func writeCanonical(b *strings.Builder, v any) {
 // formatFloat 输出 Python repr 等价的最短往返表示。
 func formatFloat(f float64) string {
 	if math.IsNaN(f) || math.IsInf(f, 0) {
-		return "null" // 与旧版 to_native 一致：NaN/Inf → null
+		return "null" // 与参考实现 to_native 一致：NaN/Inf → null
 	}
 	s := strconv.FormatFloat(f, 'g', -1, 64)
 	// Python repr：指数 >= 16 时用科学计数（1e+16），否则定点（1000000.0）；

@@ -302,6 +302,14 @@
       "alias": "financing"
     }
   },
+  "review_policy": {
+    "human_only_actions": [
+      "review_approve",
+      "review_reject",
+      "request_evidence"
+    ],
+    "note": "复核三动作仅人类点击可执行（人即审批出口）；Copilot 触发须走 ask_human 审批卡，任何 Agent 不得自动审批或放行高风险结论。"
+  },
   "orchestration": {
     "modes": [
       "single",

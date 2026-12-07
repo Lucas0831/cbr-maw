@@ -105,7 +105,7 @@ export async function dispatchAlert(params: {
   if (!meetsLevel(message.level, config.minLevel)) {
     return {
       sent: { native: false, webhook: false },
-      skippedReason: `等级 ${message.level} 低于通知阈值 ${config.minLevel}`,
+      skippedReason: `风险等级${LEVEL_LABEL[message.level] ?? message.level}，低于通知阈值${LEVEL_LABEL[config.minLevel] ?? config.minLevel}`,
       errors,
     };
   }

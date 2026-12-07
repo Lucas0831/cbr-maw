@@ -1,6 +1,6 @@
 //! systemic_risk：ΔCoVaR（分位数回归近似）、MES、简化 Diebold-Yilmaz 溢出指数。
 //!
-//! 对齐旧版 `commorcial/src/cbr/tools/systemic.py`。
+//! 对齐参考实现 `commorcial/src/cbr/tools/systemic.py`。
 
 use super::source::DataSource;
 use super::{history, param_f64, param_str, param_usize, rv, values_of, ToolOutput};

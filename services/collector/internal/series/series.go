@@ -1,6 +1,6 @@
 // Package series 承载规范序列目录（口径真源）与「列名 → 序列 ID」映射规则。
 //
-// 目录字段与旧版 commorcial/src/cbr/data/catalog.py 的 SERIES_SPECS 逐条对齐：
+// 目录字段与参考实现 commorcial/src/cbr/data/catalog.py 的 SERIES_SPECS 逐条对齐：
 // 序列 ID、单位、频率、发布时滞（release_lag_days）是 PIT 推导的输入，不可随意改。
 package series
 
@@ -90,7 +90,7 @@ var overseasSeries = map[string]bool{
 	"market.global.dxy":   true,
 }
 
-// aliases 是旧名 → 规范 ID 的兼容表（对齐旧版 SERIES_ALIASES）。
+// aliases 是别名 → 规范 ID 的兼容表（对齐参考实现 SERIES_ALIASES）。
 var aliases = map[string]string{
 	"market.global.us_equity":         "market.global.sp500",
 	"market.global.equity":            "market.global.sp500",
@@ -162,7 +162,7 @@ type hint struct {
 
 // columnHints 是「列名/文件名 → 规范序列 ID」的映射规则表。
 //
-// 排序规则（与旧版 commorcial/src/cbr/ingest/inbox.py 的 _ORDERED_SERIES_HINTS 对齐）：
+// 排序规则（与参考实现 commorcial/src/cbr/ingest/inbox.py 的 _ORDERED_SERIES_HINTS 对齐）：
 //  1. 海外因子优先——us10y 必须先于 cgb_10y 命中，否则「美国国债10年」会被
 //     境内「国债10年」关键词抢走；
 //  2. 同一序列内按关键词长度从长到短匹配，长关键词优先防误命中
@@ -267,7 +267,7 @@ func ResolveColumn(raw, fileHint string, overrides map[string]string) (string, s
 
 // matchColumn 在规则表内匹配一个名称，返回命中的序列 ID。
 //
-// 匹配采用「子串包含」语义（与旧版一致），但**全局取最长命中关键词**，
+// 匹配采用「子串包含」语义（与参考实现一致），但**全局取最长命中关键词**，
 // 同长时才按规则表顺序（海外因子在前）决胜。这样：
 //   - 「美国国债收益率10年」→ us10y（11 字），不会被「国债10年」抢走；
 //   - 「cnh_cny_gap」→ cnh_cny_gap（11 字），不会被短词「cnh」误判为 usdcnh。

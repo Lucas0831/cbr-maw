@@ -1,0 +1,10 @@
+{
+  "jsonrpc": "2.0",
+  "id": "71",
+  "method": "eval.prediction",
+  "params": {
+    "as_of": "2026-11-25T09:00:00+08:00",
+    "max_eval_days": 120,
+    "horizons": [5, 10, 20]
+  }
+}

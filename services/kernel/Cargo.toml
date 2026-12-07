@@ -1,6 +1,6 @@
 [package]
 name = "cbr-kernel"
-version = "1.0.0"
+version = "1.1.0-alpha.1"
 edition = "2021"
 description = "CBR-MAW 内核 sidecar（DuckDB + 确定性数值工具 + 知识库检索）"
 license = "MIT"
@@ -11,7 +11,7 @@ license = "MIT"
 [dependencies]
 duckdb = { version = "1", features = ["bundled", "chrono"] }
 serde = { version = "1", features = ["derive"] }
-# float_roundtrip：与 Python/旧版一致地解析高精度浮点（默认实现会丢末位，
+# float_roundtrip：与基准向量一致地解析高精度浮点（默认实现会丢末位，
 # 例如 38.050000000000004 → 38.05，直接破坏哈希与分位并列判定）。
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.11"
@@ -22,6 +22,12 @@ tokio = { version = "1", features = ["rt"] }
 futures = "0.3"
 lance-index = { version = "=15.0.0", features = ["tokenizer-jieba"] }
 fastembed = "7.8"
+surrealdb = { version = "2", features = ["kv-surrealkv"] }
+zstd = "0.13"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+ort = { version = "2.0.0-rc.15", features = ["ndarray"] }
+ndarray = "0.17"
+socket2 = "0.6"
 
 # 门禁（clippy / test）统一走 dev profile：DuckDB 是 bundled C++，编译开销远大于
 # 运行时差异。dev 统一 -O1 是折中：C++ 侧约 3 分钟（vs release -O3 的 8–15 分钟），
