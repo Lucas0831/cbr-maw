@@ -83,7 +83,7 @@ Token 数量只有一个展示口径：`formatTokenCount`（过万用「万」�
 ## 5. 桌面端窗口
 
 - macOS：`titleBarStyle: 'hiddenInset'` + `trafficLightPosition {x:14,y:14}`，保留系统红绿灯；内容区左侧留 80px。
-- Windows：`titleBarOverlay` 颜色 `#0a0a0a`、`symbolColor #fafafa`、高度 48；Linux：`hidden` + 自绘按钮。自绘按钮只在 `window.cbrDesktop` 存在且非 darwin 时渲染。
+- Windows 原生标题栏按钮区域高 48px，背景跟随 `--surface-base`，图标跟随 `--text-primary`。主题初始化和切换时，主进程校验主窗口传入的颜色并更新 `titleBarOverlay`。Linux 使用 `hidden` 和自绘按钮。
 - 顶栏 48px，是唯一 `-webkit-app-region: drag` 区域，内部交互元素逐个 `no-drag`。
 - 窗口 `backgroundColor` 与 `--surface-sunken` 一致，`ready-to-show` 后再显示，首帧前由 `index.html` 内联脚本定主题，避免闪白。
 - 默认 `1600×1000`，最小 `960×640`，由主进程持久化窗口尺寸、位置与最大化状态并在恢复时按显示器 `workArea` 钳制。
